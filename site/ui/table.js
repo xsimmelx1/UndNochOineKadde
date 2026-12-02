@@ -1,0 +1,508 @@
+// Der Spieltisch: verbindet Engine, Bots, Animationen und Eingaben. Sitz 0 ist immer der Mensch.
+import { newGame, apply, legal, view, canPlay, snapshot, team } from "../engine/game.js";
+import { decide, wantsCall, wantsCatch, wantsJump } from "../engine/bots.js";
+import { makeRng } from "../engine/rng.js";
+import { COLOR_NAMES, KIND_NAMES, KIND_HELP, isWild, cardLabel } from "../engine/cards.js";
+import { cardSvg, BACK_SVG, PAL, shapeSvg } from "./cardart.js";
+import * as fx from "./fx.js";
+import { play as snd } from "./sound.js";
+import * as modal from "./modal.js";
+
+const ME = 0;
+const BOT_NAMES = ["Ada", "Bo", "Cem", "Dana", "Emil", "Fia", "Gus", "Hanna", "Ivo", "Juna", "Kai", "Lio"];
+const AV = [["#ffb347", "#ff6a3d"], ["#5ee7df", "#2a8fd6"], ["#f78fb3", "#c2418b"], ["#a3e635", "#3f9e3a"]];
+const ROBOT = `<svg class="robot" viewBox="0 0 32 32" fill="#fff" aria-hidden="true"><rect x="6" y="9" width="20" height="16" rx="5"/><rect x="15" y="3" width="2" height="6" rx="1"/><circle cx="16" cy="3" r="2.2"/><circle cx="12" cy="17" r="2.6" fill="#2a1d63"/><circle cx="20" cy="17" r="2.6" fill="#2a1d63"/><rect x="11" y="21.5" width="10" height="2" rx="1" fill="#2a1d63"/><rect x="2.5" y="14" width="3" height="7" rx="1.5"/><rect x="26.5" y="14" width="3" height="7" rx="1.5"/></svg>`;
+const POS = { 2: ["me", "top"], 3: ["me", "left", "right"], 4: ["me", "left", "top", "right"] };
+const kindOrder = ["n", "d2", "skip", "dskip", "rev", "clear", "dclear", "fuse", "w", "w4", "w6", "wr4", "wr6", "trick", "punch", "press", "wclear", "swap", "half"];
+const rotOf = id => ((id * 37) % 25) - 12;                        // feste „Wurf“-Drehung je Karte
+
+let T = null;   // aktueller Tisch
+
+// opts: { cfg, seed, title, sub, levels[], names[], resumeLog, settings, onAction(s), onEnd(s), onInfo() }
+export function startTable(opts) {
+  stopTable();
+  const cfg = { ...opts.cfg, snap: true };
+  let s, ev;
+  if (opts.resumeLog?.length) {
+    ({ s } = newGame({ ...cfg, snap: false }, opts.seed));
+    for (const a of opts.resumeLog) apply(s, a);
+    s.snap = true; ev = [];
+  } else ({ s, ev } = newGame(cfg, opts.seed));
+  // Bot-Zufall: aus dem Seed, nach dem Fortsetzen an der Log-Länge weitergedreht (keine Wiederholung derselben Würfe)
+  const botSeed = opts.seed.slice(32, 56) + (opts.resumeLog?.length || 0).toString(16).padStart(8, "0");
+  T = { s, opts, n: cfg.players.length, gen: 0, timers: [], busy: false, botRng: makeRng(botSeed), handEls: new Map(), turnTimer: null,
+    paused: false, deferred: [], pendingAdvance: false, turnKey: null, turnLeft: 0 };
+  buildDom();
+  if (ev.length) run(ev); else { renderSnap(snapshot(s)); advance(); }
+  autoPause();
+  return T;
+}
+export function stopTable() {
+  if (!T) return;
+  clearTimers(); T.gen++; clearInterval(T.turnTimer); T = null;
+  document.getElementById("layer").innerHTML = "";
+  document.querySelectorAll("body > .bubble, body > .wave").forEach(el => el.remove());
+}
+// Pause: solange ein Dialog (Menü, Regeln, Fairness) offen oder die App im Hintergrund ist, ziehen keine Bots und die Zugzeit steht.
+// Laufende Timer werden mit ihrer Restzeit angehalten (z. B. das 3-s-Ruf-Fenster) und danach fortgesetzt.
+function pause(on) {
+  if (!T || T.paused === on) return;
+  T.paused = on;
+  const now = Date.now();
+  if (on) { for (const j of T.timers) { clearTimeout(j.id); j.left = Math.max(0, j.at - now); T.deferred.push(j); } T.timers = []; return; }
+  const due = T.deferred.filter(d => d.g === T.gen).sort((a, b) => a.left - b.left); T.deferred = [];
+  due.forEach(d => later(250 + d.left, d.f));
+  if (T.pendingAdvance) { T.pendingAdvance = false; advance(); }
+  // Eine Auswahl (Farbe, Tauschpartner, Karten abgeben) wurde von einem anderen Dialog verdrängt → wieder öffnen
+  else if (!T.busy && !modal.isOpen() && ["color", "target", "give"].includes(T.s.pend?.type) && T.s.pend.p === ME) humanTurn();
+}
+// Automatisch anhalten: App im Hintergrund (Tab gewechselt, Handy gesperrt) oder Handy quer gedreht (dann steht ein Hinweis
+// „hochkant drehen“ über dem Tisch). Eine Pause durch das Menü bleibt davon unberührt.
+const LANDSCAPE = window.matchMedia?.("(orientation: landscape) and (max-height: 500px)");
+function autoPause() {
+  if (!T) return;
+  const want = document.hidden || !!LANDSCAPE?.matches;
+  if (want && !T.paused) { T.autoPaused = true; pause(true); }
+  else if (!want && T.autoPaused) { T.autoPaused = false; pause(false); }
+}
+document.addEventListener("visibilitychange", autoPause);
+LANDSCAPE?.addEventListener?.("change", autoPause);
+addEventListener("resize", () => { if (T && !T.busy) renderHand(T.s.hands[ME]); });
+export const tableState = () => T?.s;
+
+// ---------- DOM ----------
+const $ = sel => document.querySelector(sel);
+function seatPos(p) { return POS[T.n][p]; }
+function buildDom() {
+  const scr = $("#screen"); scr.className = "full";
+  const { s, opts } = T;
+  const seats = s.hands.map((_, p) => p === ME ? "" : `
+    <div class="seat pos-${seatPos(p)}" data-seat="${p}">
+      <div class="avatar" style="--a1:${AV[p][0]};--a2:${AV[p][1]}">${ROBOT}<div class="ring"></div><div class="cnt">0</div></div>
+      <div class="nm">${esc(opts.names[p])}</div>
+      <div class="badge ${isPartner(p) ? "team" : ""}">${isPartner(p) ? "Partner · " : ""}Bot · ${opts.levels[p]}</div>
+      <div class="fan"></div>
+    </div>`).join("");
+  scr.innerHTML = `<div class="table">
+    <div class="rotate-hint" role="status"><div><svg viewBox="0 0 24 24" width="56" height="56" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/></svg><p>Bitte dreh dein Gerät hochkant.<br><small>Das Spiel ist so lange angehalten.</small></p></div></div>
+    <div class="felt"></div>
+    <div class="tbar">
+      <button class="icon-btn" id="tMenu" aria-label="Menü"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"><path d="M5 7h14M5 12h14M5 17h14"/></svg></button>
+      <button class="info" id="tInfo"><b>${esc(opts.title)}</b><br><small>${esc(opts.sub)}</small></button>
+      <button class="icon-btn" id="tFair" aria-label="Fairness"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg></button>
+    </div>
+    <div class="arena">
+      ${seats}
+      <div class="dirring"><svg viewBox="0 0 100 100" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"><path d="M50 6A44 44 0 0 1 94 50"/><path d="M88 41l6 9 7-8"/><path d="M50 94A44 44 0 0 1 6 50"/><path d="M12 59l-6-9-7 8"/></svg></div>
+      <div class="colorring"></div>
+      <div class="mid">
+        <div class="pile drawpile" id="drawpile" role="button" aria-label="Nachziehstapel"><div class="c">${BACK_SVG}</div><div class="c">${BACK_SVG}</div><div class="c">${BACK_SVG}</div><div class="n"></div></div>
+        <div class="pile discard" id="discard"></div>
+      </div>
+      <div class="colortag" id="colortag"></div>
+      <div class="stackbadge" id="stackbadge" hidden></div>
+      <div class="extras" id="extras"></div>
+      <div id="offer"></div>
+    </div>
+    <div class="hint" id="hint" aria-live="polite"></div>
+    <div class="actions" id="actions"></div>
+    <div class="hand" id="hand"></div>
+    <div class="me-info" id="meinfo"><div class="avatar" style="--a1:${AV[0][0]};--a2:${AV[0][1]}">${esc((opts.names[0] || "D")[0])}</div><span>${esc(opts.names[0])}</span></div>
+    <div class="timer" id="timer" hidden><span></span></div>
+  </div>`;
+  $("#drawpile").onclick = () => tapDraw();
+  keyActivate($("#drawpile"));
+  $("#tMenu").onclick = () => menu();
+  $("#tInfo").onclick = () => paused(() => opts.onInfo?.());
+  $("#tFair").onclick = () => paused(() => opts.onFair?.());
+}
+// Dialog öffnen und das Spiel so lange anhalten
+function paused(openFn) { pause(true); openFn(); if (modal.isOpen()) modal.whenClosed(() => pause(false)); else pause(false); }
+// Tastatur: Enter/Leertaste lösen „Klick“ aus (für role=button)
+function keyActivate(el) { el.tabIndex = 0; el.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); el.click(); } }; }
+const esc = t => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const isPartner = p => !!T.s.cfg.teams && p !== ME && team(T.s, p) === team(T.s, ME);
+const seatEl = p => p === ME ? $("#meinfo .avatar") : $(`.seat[data-seat="${p}"] .avatar`);
+const seatRect = p => fx.rectOf(seatEl(p));
+const cardW = () => $("#discard")?.getBoundingClientRect().width / 1.15 || 62;
+const cardRectAt = (r, k = 1) => r && fx.centerRect(r, cardW() * k, cardW() * 1.5 * k);
+const faceHtml = id => cardSvg(T.s.cards[id]);
+
+// ---------- Darstellung eines Zwischenstands ----------
+function renderSnap(sn) {
+  if (!T) return;
+  const { s } = T;
+  for (let p = 1; p < T.n; p++) {
+    const el = $(`.seat[data-seat="${p}"]`); if (!el) continue;
+    const k = sn.hands[p].length;
+    el.classList.toggle("out", sn.out[p]);
+    el.classList.toggle("turn", sn.cur === p && !s.finished);
+    const cnt = el.querySelector(".cnt"); cnt.textContent = k; cnt.classList.toggle("one", k === 1);
+    const fan = el.querySelector(".fan"), show = Math.min(k, 9);
+    if (fan.childElementCount !== show) fan.innerHTML = Array.from({ length: show }, (_, i) => { const a = (i - (show - 1) / 2) * 9; return `<i style="transform:translateX(-50%) rotate(${a}deg)">${BACK_SVG}</i>`; }).join("");
+  }
+  $("#meinfo").classList.toggle("turn", sn.cur === ME && !s.finished);
+  // Ablage: die obersten Karten leicht verdreht
+  const d = $("#discard");
+  d.innerHTML = sn.top.map((id, i) => `<div class="c" style="transform:rotate(${rotOf(id)}deg)${i < sn.top.length - 1 ? ";filter:brightness(.8)" : ""}">${faceHtml(id)}</div>`).join("");
+  const dp = $("#drawpile"); dp.querySelector(".n").textContent = sn.drawN;
+  dp.style.opacity = sn.drawN ? 1 : 0.35;
+  const col = PAL[sn.color] || PAL[0];
+  $(".colorring").style.setProperty("--cc", col.b);
+  $(".colorring").hidden = $("#colortag").hidden = !sn.top.length;
+  $("#colortag").innerHTML = `${shapeSvg(sn.color, 9, `transform="translate(12 12)" fill="${col.b}"`).replace("<g", `<svg viewBox="0 0 24 24"><g`)}</svg>${COLOR_NAMES[sn.color]}`;
+  $(".dirring").classList.toggle("ccw", sn.dir < 0);
+  const sb = $("#stackbadge"); sb.hidden = !sn.stack; sb.textContent = "+" + sn.stack;
+  const ex = [];
+  if (sn.trick) ex.push(`<span>Falle ×${sn.trick}</span>`);
+  if (sn.fuses.length) ex.push(`<span>Zündschnur ${sn.fuses.map(f => "💣" + f).join(" ")}</span>`);
+  if (sn.countdown != null) ex.push(`<span>Countdown ${sn.countdown}</span>`);
+  $("#extras").innerHTML = ex.join("");
+  renderHand(sn.hands[ME]);
+}
+
+function sortHand(ids) {
+  const c = id => T.s.cards[id];
+  return [...ids].sort((a, b) => { const x = c(a), y = c(b);
+    return (isWild(x) - isWild(y)) || (x.c - y.c) || (kindOrder.indexOf(x.k) - kindOrder.indexOf(y.k)) || (x.v - y.v) || (a - b); });
+}
+function renderHand(ids) {
+  const box = $("#hand"); if (!box) return;
+  const sorted = sortHand(ids);
+  const keep = new Set(sorted);
+  for (const [id, el] of T.handEls) if (!keep.has(id)) { el.remove(); T.handEls.delete(id); }
+  const W = box.clientWidth, cw = cardW() * 1.22, n = sorted.length, pad = 8 + cw * 0.28;   // äußere Karten sind gedreht und ragen über
+  const gap = n > 1 ? Math.min(cw * 0.72, (W - 2 * pad - cw) / (n - 1)) : 0;
+  const x0 = (W - (cw + gap * (n - 1))) / 2;
+  const st = uiState();
+  sorted.forEach((id, i) => {
+    let el = T.handEls.get(id);
+    if (!el) { el = document.createElement("div"); el.className = "c"; el.innerHTML = faceHtml(id); el.dataset.id = id; el.onclick = () => tapCard(id); el.setAttribute("role", "button"); el.setAttribute("aria-label", cardLabel(T.s.cards[id])); keyActivate(el); box.appendChild(el); T.handEls.set(id, el); }
+    const a = n > 1 ? (i - (n - 1) / 2) * Math.min(3.5, 28 / n) : 0;
+    const lift = st.play.has(id) ? -16 : 0;
+    el.style.zIndex = i + 1;
+    el.style.transform = `translate(${x0 + i * gap}px, ${Math.abs(a) * 1.6 + lift}px) rotate(${a}deg)`;
+    el.classList.toggle("dim", st.myTurn && !st.play.has(id) && !st.jump.has(id));
+    el.classList.toggle("jump", st.jump.has(id));
+    el.classList.toggle("ok", st.play.has(id));
+    el.setAttribute("aria-label", cardLabel(T.s.cards[id]) + (st.play.has(id) ? ", spielbar" : st.jump.has(id) ? ", reinwerfen möglich" : ""));
+  });
+}
+
+// Was darf der Mensch gerade? (nur im Ruhezustand)
+function uiState() {
+  const out = { play: new Set(), jump: new Set(), myTurn: false, acts: [] };
+  if (!T || T.busy || T.s.finished) return out;
+  const L = legal(T.s, ME);
+  out.acts = L;
+  const pd = T.s.pend;
+  out.myTurn = (pd ? pd.p === ME : T.s.cur === ME) && !T.s.lastOpen;
+  for (const a of L) { if (a.t === "play" && out.myTurn) out.play.add(a.id); if (a.t === "jump") out.jump.add(a.id); }
+  return out;
+}
+
+// ---------- Steuerung ----------
+function clearTimers() { if (!T) return; T.timers.forEach(j => clearTimeout(j.id)); T.timers = []; T.deferred = []; clearInterval(T.turnTimer); T.turnTimer = null; const tm = $("#timer"); if (tm) tm.hidden = true; }
+// Zeitgesteuerte Aufrufe gehören genau zu diesem Tisch und dieser Generation; während der Pause werden sie zurückgestellt
+function later(ms, f) {
+  const t = T, g = t.gen, job = { at: Date.now() + ms, left: ms, f, g, id: 0 };
+  if (t.paused) { t.deferred.push(job); return; }
+  job.id = setTimeout(() => { t.timers = t.timers.filter(j => j !== job); if (T !== t || t.gen !== g) return; if (t.paused) t.deferred.push({ ...job, left: 0 }); else f(); }, ms);
+  t.timers.push(job);
+}
+const think = (base = 1) => fx.pace((650 + Math.random() * 650) * base);
+
+function act(a) {
+  if (!T || T.s.finished && a.t !== "resign") return;
+  if (T.busy && a.t === "pick") return;                          // Doppeltipp auf Angebotskarten
+  clearTimers(); T.gen++;
+  if (!T.paused) modal.close();                                   // Auswahl-Dialoge schließen, Pause-Dialoge nicht
+  const ev = apply(T.s, { ...a });
+  T.opts.onAction?.(T.s);
+  run(ev);
+}
+async function run(ev) {
+  const t = T, g = t.gen;
+  t.busy = true; controls();
+  for (const e of ev) { if (T !== t || t.gen !== g) return; try { await animate(e); } catch (err) { console.error(err); } }
+  if (T !== t || t.gen !== g) return;
+  t.busy = false;
+  renderSnap(snapshot(t.s));
+  advance();
+}
+
+function advance() {
+  if (!T) return;
+  const { s } = T;
+  controls();
+  if (T.paused) { T.pendingAdvance = true; return; }
+  if (s.finished) { later(fx.pace(900), () => T.opts.onEnd(s)); return; }
+  if (s.lastOpen) return lastWindow();
+  const actor = s.pend ? s.pend.p : s.cur;
+  // Bots werfen ggf. rein
+  if (s.cfg.rules?.jumpIn && !s.pend && !s.stack) {
+    for (let q = 1; q < T.n; q++) {
+      if (q === s.cur || s.out[q]) continue;
+      const j = wantsJump(view(s, q), T.botRng, T.opts.levels[q]);
+      if (j) { later(actor === ME ? fx.pace(1500 + Math.random() * 1200) : think(0.6), () => act({ ...j, p: q })); break; }
+    }
+  }
+  if (actor === ME) return humanTurn();
+  later(think(), () => botAct(actor));
+}
+
+function botAct(p) {
+  const { s } = T;
+  const lv = T.opts.levels[p];
+  let v = view(s, p);
+  if (v.hand.length === 2 && v.legal.some(a => a.t === "call") && wantsCall(v, T.botRng, lv)) {
+    apply(s, { t: "call", p });                                  // Ruf ist still, erst beim Legen sichtbar
+  }
+  v = view(s, p);
+  act({ ...decide(v, T.botRng, lv), p });
+}
+
+// „Letzte!“-Fenster: 3 Sekunden. Bots erwischen mit Verzögerung je nach Stufe; der Mensch kann rufen oder erwischen.
+function lastWindow() {
+  const { s } = T, owner = s.lastOpen.p;
+  for (let q = 1; q < T.n; q++) {
+    if (q === owner || s.out[q] || (s.cfg.teams && team(s, q) === team(s, owner))) continue;   // den eigenen Partner erwischt man nicht
+    const lv = T.opts.levels[q];
+    if (!wantsCatch(view(s, q), T.botRng, lv)) continue;
+    const [lo, hi] = lv === "stark" ? [900, 2000] : lv === "leicht" ? [1700, 2900] : [1250, 2600];
+    later(lo + Math.random() * (hi - lo), () => { if (T.s.lastOpen?.p === owner) act({ t: "catch", p: q }); });
+  }
+  later(3000, () => { if (T.s.lastOpen?.p === owner) { apply(T.s, { t: "lapse", p: owner }); T.opts.onAction?.(T.s); controls(); renderSnap(snapshot(T.s)); advance(); } });
+}
+
+function humanTurn() {
+  const { s } = T, pd = s.pend;
+  if (pd?.type === "color") return colorPicker(null);
+  if (pd?.type === "target") return targetPicker(pd.why);
+  if (pd?.type === "give") return givePicker(pd.n);
+  if (pd?.type === "pick") renderOffer();
+  // Derselbe Zug (z. B. nach „Letzte!“) läuft mit der Restzeit weiter, statt neu zu starten
+  const key = `${s.turn}:${s.cur}:${pd?.type || ""}:${s.log.filter(a => a.p === ME && a.t !== "call").length}`;
+  const fresh = key !== T.turnKey;
+  if (fresh) snd("turn");
+  const secs = T.opts.settings?.turnTime || 0;
+  if (!secs || s.out[ME]) return;
+  if (fresh) { T.turnKey = key; T.turnLeft = secs * 1000; }
+  const tm = $("#timer"); tm.hidden = false;
+  clearInterval(T.turnTimer);
+  let last = Date.now();
+  T.turnTimer = setInterval(() => {
+    const now = Date.now(), dt = now - last; last = now;
+    if (T.paused || T.busy) return;
+    T.turnLeft = Math.max(0, T.turnLeft - dt);
+    tm.style.setProperty("--t", (T.turnLeft / (secs * 1000) * 100).toFixed(1)); tm.querySelector("span").textContent = Math.ceil(T.turnLeft / 1000);
+    if (!T.turnLeft) { clearInterval(T.turnTimer); T.turnKey = null; fx.bubble("Zeit! Automatischer Zug", seatRect(ME), "gold"); act({ ...decide(view(s, ME), T.botRng, "mittel"), p: ME }); }
+  }, 200);
+}
+
+// ---------- Eingaben ----------
+function tapCard(id) {
+  if (!T || T.busy || T.paused) return;
+  const st = uiState(), c = T.s.cards[id];
+  if (st.jump.has(id) && !st.myTurn) return act({ t: "jump", p: ME, id });
+  if (!st.play.has(id)) { fx.shake(T.handEls.get(id)); return; }
+  if (isWild(c)) return colorPicker(id);
+  act({ t: "play", p: ME, id });
+}
+function tapDraw() {
+  if (!T || T.busy || T.paused) return;
+  const st = uiState();
+  if (!st.myTurn || !st.acts.some(a => a.t === "draw")) return;
+  act({ t: "draw", p: ME });
+}
+function controls() {
+  if (!T) return;
+  const { s } = T, st = uiState(), pd = s.pend, box = $("#actions"), hint = $("#hint");
+  if (!box) return;
+  if (!T.busy) renderHand(s.hands[ME]);
+  const b = [];
+  const name = p => p === ME ? "Du" : T.opts.names[p];
+  let h = "";
+  if (s.finished) h = "Partie beendet";
+  else if (s.out[ME] && !T.busy) h = "Du bist raus – die anderen spielen weiter (Menü: Partie beenden)";
+  else if (T.busy) h = "";
+  else if (s.lastOpen) {
+    if (s.lastOpen.p === ME) { h = "Eine Karte übrig – schnell rufen!"; b.push(`<button class="btn last-btn" data-a="call">Letzte!</button>`); }
+    else { h = `${name(s.lastOpen.p)} hat eine Karte und nicht gerufen!`; if (st.acts.some(a => a.t === "catch")) b.push(`<button class="btn gold" data-a="catch">Erwischt!</button>`); }
+  } else if (st.myTurn) {
+    if (pd?.type === "pick") h = `Wähle eine Karte (Runde ${pd.round + 1} von 4)`;
+    else if (pd?.type === "drawn") { h = "Gezogene Karte gleich legen?"; b.push(`<button class="btn green" data-a="playdrawn">Legen</button>`, `<button class="btn ghost" data-a="keep">Behalten</button>`); }
+    else if (pd?.type === "stack") {
+      h = `+${pd.amount} auf dich – ` + [st.play.size && (s.cfg.rules?.stack ? "weitergeben" : "kontern"), "ziehen", pd.canChallenge && "prüfen"].filter(Boolean).join(" oder ");
+      b.push(`<button class="btn red" data-a="draw">+${pd.amount} ziehen</button>`);
+      if (pd.canChallenge) b.push(`<button class="btn gold" data-a="challenge">+4 prüfen</button>`);
+    } else if (!pd) { h = st.play.size ? "Du bist dran" : "Keine passende Karte – zieh eine"; b.push(`<button class="btn ${st.play.size ? "ghost" : "gold"}" data-a="draw">Ziehen</button>`); }
+    if (st.acts.some(a => a.t === "call")) b.push(`<button class="btn last-btn" data-a="call">Letzte!</button>`);
+  } else {
+    const actor = pd ? pd.p : s.cur;
+    h = `${name(actor)} ${pd?.type === "pick" ? "wählt" : "ist dran"}…`;
+    if (st.jump.size) h += " – du kannst reinwerfen!";
+  }
+  hint.textContent = h; hint.classList.toggle("me", st.myTurn);
+  box.innerHTML = b.join("");
+  box.querySelectorAll("[data-a]").forEach(el => el.onclick = () => {
+    const a = el.dataset.a;
+    if (a === "playdrawn") { const id = s.pend.id; return isWild(s.cards[id]) ? colorPicker(id) : act({ t: "play", p: ME, id }); }
+    if (a === "call") { fx.bubble("Letzte!", seatRect(ME), "gold"); snd("last"); }
+    act({ t: a, p: ME });
+  });
+  $("#drawpile").classList.toggle("can", st.myTurn && !pd && !st.play.size);
+}
+
+function colorPicker(id) {
+  const sh = modal.open(`<h2>Farbe wählen</h2><div class="colors">${[0, 1, 2, 3].map(c => `<button data-c="${c}" style="background:linear-gradient(145deg,${PAL[c].a},${PAL[c].b})"><svg viewBox="-12 -12 24 24">${shapeSvg(c, 10, 'fill="#fff"')}</svg>${COLOR_NAMES[c]}</button>`).join("")}</div>
+    ${id != null ? `<button class="btn ghost wide" style="margin-top:12px" data-x>Abbrechen</button>` : ""}`, { center: true, dismiss: id != null });
+  sh.querySelectorAll("[data-c]").forEach(b => b.onclick = () => {
+    const color = +b.dataset.c; modal.close();
+    if (id == null) act({ t: "color", p: ME, color }); else act({ t: "play", p: ME, id, color });
+  });
+  sh.querySelector("[data-x]")?.addEventListener("click", () => modal.close());
+}
+function targetPicker(why) {
+  const { s } = T;
+  const opts = [...Array(T.n).keys()].filter(q => q !== ME && !s.out[q]);
+  const sh = modal.open(`<h2>${why === "seven" ? "7: Hand tauschen mit…" : "Handtausch mit…"}</h2><div class="targets">${opts.map(q => `<button class="target" data-q="${q}"><div class="avatar" style="--a1:${AV[q][0]};--a2:${AV[q][1]}">${ROBOT}</div><div><b>${esc(T.opts.names[q])}</b><br><small>${s.hands[q].length} Karte${s.hands[q].length === 1 ? "" : "n"}${isPartner(q) ? " · Partner" : ""}</small></div></button>`).join("")}</div>`, { center: true, dismiss: false });
+  sh.querySelectorAll("[data-q]").forEach(b => b.onclick = () => act({ t: "target", p: ME, q: +b.dataset.q }));
+}
+function givePicker(n) {
+  const { s } = T, sel = new Set();
+  const ids = sortHand(s.hands[ME]);
+  const sh = modal.open(`<h2>${n} Karte${n > 1 ? "n" : ""} abgeben</h2><p>Die Karten gehen reihum an die Gegner.</p>
+    <div class="row wrap" id="gv" style="gap:6px;justify-content:center">${ids.map(id => `<div class="c" data-id="${id}" style="width:48px;height:72px;cursor:pointer;transition:transform .15s">${faceHtml(id)}</div>`).join("")}</div>
+    <div class="row" style="margin-top:14px"><button class="btn ghost" data-auto style="flex:1">Automatisch</button><button class="btn green" data-ok style="flex:1" disabled>Abgeben (0/${n})</button></div>`, { center: true, dismiss: false });
+  const ok = sh.querySelector("[data-ok]");
+  sh.querySelectorAll("#gv .c").forEach(el => el.onclick = () => {
+    const id = +el.dataset.id;
+    if (sel.has(id)) sel.delete(id); else if (sel.size < n) sel.add(id);
+    el.style.transform = sel.has(id) ? "translateY(-10px)" : ""; el.classList.toggle("pick", sel.has(id));
+    ok.disabled = sel.size !== n; ok.textContent = `Abgeben (${sel.size}/${n})`;
+  });
+  sh.querySelector("[data-auto]").onclick = () => act({ t: "give", p: ME, ids: null });
+  ok.onclick = () => act({ t: "give", p: ME, ids: [...sel] });
+}
+function renderOffer() {
+  if (!T) return;
+  const { s } = T, box = $("#offer");
+  if (!box) return;
+  if (s.pend?.type !== "pick") { box.innerHTML = ""; return; }
+  const mine = s.pend.p === ME && !T.busy;
+  box.innerHTML = `<div class="offerbox"><div class="offer-title">${mine ? "Nimm eine Karte" : esc(T.opts.names[s.pend.p]) + " wählt…"} <small>· Runde ${s.pend.round + 1}/4</small></div><div class="offer">${s.offer.map(id => `<div class="c" data-id="${id}">${faceHtml(id)}</div>`).join("")}</div></div>`;
+  if (mine) box.querySelectorAll(".c").forEach(el => { el.setAttribute("role", "button"); el.setAttribute("aria-label", cardLabel(s.cards[+el.dataset.id])); keyActivate(el);
+    el.onclick = () => { box.querySelectorAll(".c").forEach(x => x.onclick = null); act({ t: "pick", p: ME, id: +el.dataset.id }); }; });
+}
+function menu() {
+  if (!T || T.s.finished) return;
+  const out = T.s.out[ME];
+  pause(true);
+  const sh = modal.open(`<h2>Pause</h2><div class="stack">
+    <button class="btn wide" data-m="on">Weiterspielen</button>
+    <button class="btn ghost wide" data-m="rules">Regeln dieser Partie</button>
+    <button class="btn red wide" data-m="resign">${out ? "Partie beenden (dein Platz bleibt)" : "Aufgeben"}</button></div>`, { center: true, onclose: () => pause(false) });
+  sh.querySelector('[data-m="on"]').onclick = () => modal.close();
+  sh.querySelector('[data-m="rules"]').onclick = () => { modal.whenClosed(null); modal.close(); T.opts.onInfo?.(); if (modal.isOpen()) modal.whenClosed(() => pause(false)); else pause(false); };
+  sh.querySelector('[data-m="resign"]').onclick = () => {
+    if (out) { modal.close(); return act({ t: "resign", p: ME }); }
+    const c = modal.open(`<h2>Wirklich aufgeben?</h2><p>${esc(T.opts.resignNote || "Aufgeben zählt als letzter Platz.")}</p>
+      <div class="row"><button class="btn ghost" style="flex:1" data-n>Weiterspielen</button><button class="btn red" style="flex:1" data-y>Aufgeben</button></div>`, { center: true, onclose: () => pause(false) });
+    c.querySelector("[data-n]").onclick = () => modal.close();
+    c.querySelector("[data-y]").onclick = () => { modal.close(); act({ t: "resign", p: ME }); };
+  };
+}
+
+// ---------- Animation je Ereignis ----------
+async function animate(e) {
+  const sn = e.snap, D = $("#discard"), P = $("#drawpile");
+  const dr = () => fx.rectOf(D), pr = () => fx.rectOf(P.querySelector(".c"));
+  const handTarget = () => { const r = fx.rectOf($("#hand")); return r && cardRectAt(new DOMRect(r.left + r.width / 2 - 1, r.top + r.height / 2 - 1, 2, 2), 1.22); };
+  const target = p => p === ME ? handTarget() : cardRectAt(seatRect(p), 0.5);
+  switch (e.e) {
+    case "deal": {
+      const empty = { ...sn, hands: sn.hands.map(() => []), top: [] };
+      renderSnap(empty);
+      const per = sn.hands[0].length, jobs = [];
+      snd("shuffle");
+      for (let r = 0; r < per; r++) for (let i = 0; i < T.n; i++) {
+        const p = (e.first + i) % T.n, k = r * T.n + i;
+        jobs.push(fx.fly(BACK_SVG, pr(), target(p), { ms: 300, delay: k * 32, arc: -20, rot: p === ME ? 0 : 10 }));
+      }
+      setTimeout(() => snd("deal"), fx.dur(200));
+      await Promise.all(jobs);
+      break;
+    }
+    case "start": await fx.fly(BACK_SVG, pr(), cardRectAt(dr(), 1.15), { ms: 420, rot: rotOf(e.card), flipTo: faceHtml(e.card) }); snd("card"); break;
+    case "play": case "jump": {
+      if (e.e === "jump") { fx.bubble("Reingeworfen!", seatRect(e.p), "gold"); break; }
+      const el = e.p === ME ? T.handEls.get(e.id) : null;
+      const from = el ? fx.rectOf(el) : cardRectAt(seatRect(e.p), 0.5);
+      if (el) el.style.visibility = "hidden";
+      await fx.fly(faceHtml(e.id), from, cardRectAt(dr(), 1.15), { ms: 360, rot: rotOf(e.id), rot0: el ? 0 : -20, arc: -30 });
+      snd("card");
+      break;
+    }
+    case "clear": {
+      renderSnap(sn);
+      const src = cardRectAt(seatRect(e.p), 0.5);
+      await Promise.all(e.ids.slice(0, 10).map((id, i) => fx.fly(faceHtml(id), src, cardRectAt(dr(), 1.15), { ms: 300, delay: i * 70, rot: rotOf(id) })));
+      fx.bubble(`${e.ids.length} Karte${e.ids.length > 1 ? "n" : ""} weg!`, dr(), "green");
+      break;
+    }
+    case "draw": {
+      const ids = e.ids.slice(0, 8), to = target(e.p);
+      if (!ids.length) break;
+      snd("draw");
+      await Promise.all(ids.map((id, i) => fx.fly(BACK_SVG, pr(), to, { ms: 320, delay: i * 75, arc: -25, flipTo: e.p === ME ? faceHtml(id) : null })));
+      if (e.ids.length >= 3) fx.bubble("+" + e.ids.length, seatRect(e.p), "red");
+      break;
+    }
+    case "color": snd("color"); fx.wave(PAL[e.color].b, dr()); renderSnap(sn); await fx.wait(250); break;
+    case "reverse": snd("reverse"); renderSnap(sn); fx.pulse($(".dirring"), 1.2); fx.bubble("Richtung!", dr(), "gold", 800); await fx.wait(250); break;
+    case "skip": snd("skip"); fx.bubble(e.n === 2 ? "2× Aussetzen" : "Aussetzen", seatRect(e.p), "red"); fx.shake(seatEl(e.p)); await fx.wait(350); break;
+    case "hit": snd("hit"); fx.bubble("+" + e.n, seatRect(e.p), "red"); await fx.wait(200); break;
+    case "stack": renderSnap(sn); snd("hit"); fx.pulse($("#stackbadge"), 1.3); await fx.wait(200); break;
+    case "trick": fx.bubble(`Falle! +${e.extra}`, seatRect(e.p), "red"); await fx.wait(300); break;
+    case "trickset": fx.bubble("Falle gestellt", dr(), "gold"); await fx.wait(250); break;
+    case "fuse": fx.bubble("Zündschnur brennt", dr(), "gold"); await fx.wait(250); break;
+    case "pop": snd("boom"); fx.shake($(".table")); fx.bubble(`Bumm! +${2 * e.n}`, seatRect(e.p), "red", 1300); await fx.wait(450); break;
+    case "countdown": renderSnap(sn); break;
+    case "forced": fx.bubble("Countdown: alle ziehen", dr(), "red"); await fx.wait(400); break;
+    case "out": renderSnap(sn); fx.bubble("Raus!", seatRect(e.p), "red", 1400); snd("lose"); await fx.wait(500); break;
+    case "bonus": fx.bubble("Nochmal dran!", seatRect(e.p), "gold"); await fx.wait(350); break;
+    case "punch": snd("hit"); fx.bubble("Konter!", seatRect(e.p), "gold"); await fx.wait(300); break;
+    case "swap": case "rotate": case "give": {
+      const pairs = e.e === "swap" ? [[e.a, e.b], [e.b, e.a]] : e.e === "give" ? e.given.slice(0, 8).map(g => [e.p, g.to]) : [...Array(T.n).keys()].filter(q => !sn.out[q]).map(q => [q, (q + e.dir + T.n) % T.n]);
+      snd("shuffle");
+      fx.bubble(e.e === "swap" ? "Handtausch!" : e.e === "give" ? "Karten verteilt" : "Alle Hände weiter!", dr(), "gold");
+      await Promise.all(pairs.map(([a, b], i) => fx.fly(BACK_SVG, cardRectAt(seatRect(a), 0.5), cardRectAt(seatRect(b), 0.5), { ms: 450, delay: i * 60 })));
+      break;
+    }
+    case "caught": snd("caught"); fx.bubble("Erwischt! +2", seatRect(e.p), "red", 1300); fx.shake(seatEl(e.p)); await fx.wait(350); break;
+    case "called": case "call": if (e.p !== ME) { fx.bubble("Letzte!", seatRect(e.p), "gold"); snd("last"); } await fx.wait(250); break;
+    case "challenge": fx.bubble(e.ok ? "Prüfung: unerlaubt! +4" : "Prüfung: war erlaubt – +6", seatRect(e.ok ? e.off : e.p), e.ok ? "green" : "red", 1600); snd(e.ok ? "caught" : "hit"); await fx.wait(600); break;
+    case "offer": renderSnap(sn); break;
+    case "pick": {
+      const el = $(`#offer .c[data-id="${e.id}"]`);
+      const from = fx.rectOf(el);
+      if (el) el.style.visibility = "hidden";
+      await fx.fly(e.p === ME ? faceHtml(e.id) : BACK_SVG, from, target(e.p), { ms: 320 });
+      break;
+    }
+    case "reshuffle": snd("shuffle"); fx.bubble("Neu gemischt", pr(), "", 900); await fx.wait(300); break;
+    case "end": renderSnap(sn); break;
+  }
+  renderSnap(sn);
+  if (e.e === "offer" || e.e === "pickturn" || e.e === "pick") renderOffer();
+  if (e.e === "start" || e.e === "end") { const o = $("#offer"); if (o) o.innerHTML = ""; }
+}
+
+// Regeln dieser Partie als Text (für Info-Dialog)
+export function rulesHtml(s) {
+  const r = s.cfg.rules || {}, kinds = [...new Set(s.cards.map(c => c.k))].filter(k => k !== "n");
+  const on = [r.stack && "Stapeln (+2 auf +2, +4 auf +2 nur ohne eigenes +2, kein +2 auf +4)", r.sevenZero && "0-7-Tausch", r.force && "Zwangsspiel", r.jumpIn && "Reinwerfen", r.draft && "Startauswahl", r.survival && "Überleben (ab 16 Karten raus, Countdown ab Zug 40)"].filter(Boolean);
+  return `<h3>Regeln</h3><p>${on.length ? on.join(" · ") : "Klassische Regeln ohne Hausregeln."}</p><p>${s.cards.length} Karten. „Letzte!“ rufen, sobald du nur noch eine Karte hast – sonst kann man dich 3 Sekunden lang erwischen (+2).</p>
+  <h3>Sonderkarten</h3>${kinds.map(k => { const c = s.cards.find(x => x.k === k); return `<div class="cardrow"><div class="c">${cardSvg(c)}</div><div><b>${KIND_NAMES[k]}</b>${KIND_HELP[k] || ""}</div></div>`; }).join("")}`;
+}

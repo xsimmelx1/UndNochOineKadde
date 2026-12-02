@@ -1,0 +1,9 @@
+Farbkaskade – Lizenzen
+======================
+
+Programmcode und Grafiken (Karten, Symbole, Logo): eigene Arbeit.
+Klänge: werden zur Laufzeit per Web Audio erzeugt, keine Tondateien.
+
+Schrift „Fredoka“
+  Quelle: Google Fonts (https://fonts.google.com/specimen/Fredoka), heruntergeladen am 02.12.2026
+  Lizenz: SIL Open Font License 1.1 – vollständiger Text in assets/fonts/OFL.txt

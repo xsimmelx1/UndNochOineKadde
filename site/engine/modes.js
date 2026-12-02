@@ -1,0 +1,62 @@
+// Spielmodi als Daten. Jeder Modus = Deck + Zusatzkarten + Regeln + Sitzordnung.
+export const HOUSE_RULES = [
+  { key: "stack", name: "Stapeln", help: "Auf eine Zieh-Karte darf eine gleich hohe oder höhere: +2 auf +2, +4 auf +2 oder +4 (mit Sonderkarten auch +6). +2 auf +4 geht nicht. Wer selbst ein +2 hat, muss auf +2 mit +2 antworten. Wer nicht stapelt, zieht alles und setzt aus." },
+  { key: "sevenZero", name: "0-7-Tausch", help: "Bei einer 0 geben alle ihre Hand an den Nächsten weiter. Bei einer 7 tauschst du die Hand mit einem Spieler deiner Wahl." },
+  { key: "force", name: "Zwangsspiel", help: "Ziehst du eine passende Karte, wird sie sofort gelegt." },
+  { key: "clear", name: "Farbräumer", help: "16 Farbräumer im Deck: Damit legst du alle Karten dieser Farbe auf einmal ab.", extra: "clear" },
+  { key: "jumpIn", name: "Reinwerfen", help: "Liegt genau deine Karte (gleiche Farbe und Zahl/Art) oben, darfst du sie außer der Reihe werfen." },
+];
+
+// Regel der Woche – 13 feste Varianten, die Woche des Jahres entscheidet (für alle gleich, nachvollziehbar)
+export const WEEKLY = [
+  { name: "Volles Doppeldeck", extras: ["clear"], rules: { stack: true } },
+  { name: "Doppelräumer", extras: ["dclear"], rules: { stack: true } },
+  { name: "Falle", extras: ["trick", "clear"], rules: { stack: true } },
+  { name: "Zündschnur & Wende", extras: ["fuse", "wr4", "wclear", "clear"], rules: { stack: true } },
+  { name: "Konter", extras: ["punch", "clear"], rules: { stack: true } },
+  { name: "Falle & Doppelräumer", extras: ["trick", "dclear"], rules: { stack: true } },
+  { name: "Zündschnur & Doppelräumer", extras: ["fuse", "dclear"], rules: { stack: true } },
+  { name: "Konter & Doppelräumer", extras: ["punch", "dclear"], rules: { stack: true } },
+  { name: "Farbdruck", extras: ["press", "clear"], rules: { stack: true } },
+  { name: "Joker +6", extras: ["w6", "clear"], rules: { stack: true } },
+  { name: "Wende-Chaos", extras: ["wr6", "wr4", "w6", "clear"], rules: { stack: true } },
+  { name: "Räum-Joker", extras: ["wclear", "w6", "clear"], rules: { stack: true } },
+  { name: "Tausch-Eskalation", extras: ["wr4", "w6", "clear"], rules: { stack: true, sevenZero: true } },
+];
+export function weekIndex(date = new Date()) {
+  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  const day = d.getUTCDay() || 7; d.setUTCDate(d.getUTCDate() + 4 - day);
+  const y0 = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  const week = Math.ceil(((d - y0) / 86400000 + 1) / 7);
+  return week % WEEKLY.length;
+}
+
+export const MODES = {
+  grund: { name: "Grundspiel", short: "108 Karten, klassische Regeln", deck: "basis", extras: [], rules: {}, houseRules: true, level: 1, ladder: "grund" },
+  doppel: { name: "Doppeldeck", short: "160 Karten, Stapeln, Farbräumer", deck: "doppel", extras: ["clear"], rules: { stack: true }, level: 2, ladder: "doppel" },
+  paar: { name: "Paartisch", short: "2 gegen 2 mit Bot-Partner gegenüber", deck: "basis", extras: [], rules: {}, teams: "gegenueber", houseRules: true, level: 3, ladder: "grund" },
+  startwahl: { name: "Startauswahl", short: "3 Karten + 4 Wahlrunden aus offenen Karten", deck: "doppel", extras: ["clear"], rules: { stack: true, draft: true }, level: 5, ladder: "doppel" },
+  woche: { name: "Regel der Woche", short: "Wöchentlich wechselnde Sonderkarten", deck: "doppel", weekly: true, level: 6, ladder: "doppel" },
+  eskalation: { name: "Eskalation", short: "224 Karten, +6, Wende +4, 0-7", deck: "eskalation", extras: ["wr4", "w6", "clear"], rules: { stack: true, sevenZero: true }, level: 8, ladder: "doppel" },
+  nachbar: { name: "Nachbarteam", short: "2 gegen 2, Partner sitzt neben dir", deck: "nachbar", extras: [], rules: { stack: true }, teams: "nachbar", level: 9, ladder: "doppel" },
+  ueberleben: { name: "Überleben", short: "Ab 16 Karten raus, Countdown-Zwangskarten", deck: "ueberleben", extras: [], rules: { stack: true, survival: true }, level: 9, ladder: null },
+  labor: { name: "Sonderkarten-Labor", short: "Stell dir Sonderkarten und Regeln selbst zusammen", deck: "doppel", extras: [], rules: {}, custom: true, houseRules: true, level: 4, ladder: null },
+};
+export const SPECIALS = [
+  { key: "trick", name: "Falle" }, { key: "fuse", name: "Zündschnur" }, { key: "punch", name: "Konter" }, { key: "press", name: "Farbdruck" },
+  { key: "w6", name: "Joker +6" }, { key: "wr4", name: "Wende +4" }, { key: "wr6", name: "Wende +6" }, { key: "wclear", name: "Joker-Räumer" },
+  { key: "dclear", name: "Doppelräumer" }, { key: "dskip", name: "Doppel-Aussetzen" },
+];
+
+// Konfiguration für die Engine bauen
+export function buildConfig(modeKey, opts = {}) {
+  const m = MODES[modeKey];
+  let extras = [...(m.extras || [])], rules = { ...(m.rules || {}) };
+  if (m.weekly) { const w = WEEKLY[opts.week ?? weekIndex()]; extras = [...w.extras]; rules = { ...w.rules }; }
+  if (m.houseRules || m.custom) {
+    for (const h of HOUSE_RULES) if (opts.house?.[h.key]) { if (h.extra) { if (!extras.includes(h.extra)) extras.push(h.extra); } else rules[h.key] = true; }
+  }
+  if (m.custom && opts.specials) for (const k of opts.specials) if (!extras.includes(k)) extras.push(k);
+  const players = opts.players || [{ name: "Du", bot: false }, { name: "Bot Ada", bot: "mittel" }, { name: "Bot Bo", bot: "mittel" }, { name: "Bot Cem", bot: "mittel" }];
+  return { mode: modeKey, deck: m.deck, extras, rules, teams: m.teams || null, players };
+}

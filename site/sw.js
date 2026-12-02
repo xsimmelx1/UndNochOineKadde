@@ -1,0 +1,27 @@
+// Offline-Betrieb: Netz zuerst (damit Updates sofort ankommen), Cache als Rückfall ohne Verbindung.
+// Beim Installieren wird alles frisch vom Server geholt (nicht aus dem HTTP-Cache), damit kein alter Stand eingefroren wird.
+const V = "fk-0.2.1";
+const FILES = ["./", "index.html", "manifest.webmanifest", "ui/style.css", "ui/app.js", "ui/table.js", "ui/cardart.js", "ui/fx.js", "ui/sound.js", "ui/store.js", "ui/modal.js",
+  "engine/game.js", "engine/cards.js", "engine/rng.js", "engine/bots.js", "engine/modes.js", "engine/economy.js", "engine/progress.js",
+  "assets/fonts/fredoka-latin.woff2", "assets/fonts/fredoka-latin-ext.woff2", "assets/icon.svg", "assets/icon-192.png", "assets/icon-512.png", "assets/icon-maskable-512.png",
+  "assets/LIZENZEN.txt", "assets/fonts/OFL.txt"];
+self.addEventListener("install", e => {
+  e.waitUntil(caches.open(V).then(c => c.addAll(FILES.map(f => new Request(f, { cache: "reload" })))).then(() => self.skipWaiting()));
+});
+self.addEventListener("activate", e => {
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== V).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+});
+self.addEventListener("fetch", e => {
+  if (e.request.method !== "GET" || new URL(e.request.url).origin !== location.origin) return;
+  e.respondWith((async () => {
+    // Netz zuerst – aber bei sehr langsamer Verbindung nach 4 s auf den Cache ausweichen (falls vorhanden)
+    const net = fetch(e.request, { cache: "no-cache" }).then(async res => { if (res.ok) { const c = await caches.open(V); c.put(e.request, res.clone()); } return res; });
+    net.catch(() => {});
+    try {
+      const slow = new Promise(r => setTimeout(r, 4000)).then(async () => (await caches.match(e.request, { ignoreSearch: true })) || net);
+      return await Promise.race([net, slow]);
+    } catch {
+      return (await caches.match(e.request, { ignoreSearch: true })) || (e.request.mode === "navigate" ? caches.match("index.html") : Response.error());
+    }
+  })());
+});

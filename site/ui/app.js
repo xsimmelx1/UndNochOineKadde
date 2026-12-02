@@ -1,0 +1,472 @@
+// App-Hülle: Lobby, Tischwahl, Ergebnis, Profil, Regeln & Zahlen, Fairness, Einstellungen, Stufenturnier.
+import { MODES, WEEKLY, HOUSE_RULES, SPECIALS, buildConfig, weekIndex } from "../engine/modes.js";
+import { LADDERS, fee, maxLoss, settle, supplyState, claimSupply, dailyState, claimDaily, canEnter, START_CHIPS, FEE_FACTOR, MIN_LOSS, SUPPLY, DAILY } from "../engine/economy.js";
+import { levelOf, expFor, expNeed, recordGame, checkAchievements, ACHIEVEMENTS, UNLOCKS, unlocked, EXP_FFA, EXP_TEAM, TOURNEY, newTourney, tourneyResult, tourneyPrize } from "../engine/progress.js";
+import { newGame, apply, team, handPoints } from "../engine/game.js";
+import { randomHex, commitment, gameSeed } from "../engine/rng.js";
+import { buildDeck, KIND_NAMES, KIND_HELP, cardPoints } from "../engine/cards.js";
+import { cardSvg, LOGO_SVG, PAL, installDefs } from "./cardart.js";
+import { startTable, stopTable, rulesHtml, tableState } from "./table.js";
+import * as store from "./store.js";
+import * as fx from "./fx.js";
+import * as modal from "./modal.js";
+import { play as snd, setSound, unlock } from "./sound.js";
+
+installDefs();
+const P = store.load();
+const $ = s => document.querySelector(s);
+const esc = t => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const fmt = n => Math.round(n).toLocaleString("de-DE");
+const lvl = () => levelOf(P.exp);
+const BOTS = ["Ada", "Bo", "Cem", "Dana", "Emil", "Fia", "Gus", "Hanna", "Ivo", "Juna", "Kai", "Lio"];
+const MODE_ART = {
+  grund: [["#7b5cff", "#4528c9"], [{ k: "n", c: 0, v: 7 }, { k: "n", c: 3, v: 2 }]],
+  doppel: [["#ff7a59", "#d6336c"], [{ k: "clear", c: 1 }, { k: "w4", c: -1 }]],
+  paar: [["#19b884", "#0b7a72"], [{ k: "d2", c: 2 }, { k: "n", c: 2, v: 5 }]],
+  startwahl: [["#2fa4ff", "#2948c9"], [{ k: "n", c: 1, v: 9 }, { k: "w", c: -1 }]],
+  woche: [["#ffb020", "#e2541c"], [{ k: "punch", c: -1 }, { k: "fuse", c: 0 }]],
+  eskalation: [["#ff4d6d", "#9b1b5a"], [{ k: "w6", c: -1 }, { k: "wr4", c: -1 }]],
+  nachbar: [["#00c2b8", "#1d6fa3"], [{ k: "rev", c: 3 }, { k: "skip", c: 0 }]],
+  ueberleben: [["#7d8590", "#2d3340"], [{ k: "swap", c: -1 }, { k: "half", c: -1 }]],
+  labor: [["#c56bff", "#6a2bc9"], [{ k: "trick", c: -1 }, { k: "press", c: -1 }]],
+};
+const ICON = {
+  gear: `<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>`,
+  cup: `<svg viewBox="0 0 24 24" fill="none" stroke="#ffc23d" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3M12 14v4M8 21h8M9 18h6"/></svg>`,
+  user: `<svg viewBox="0 0 24 24" fill="none" stroke="#9ff5c8" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4.5-6 8-6s7 2 8 6"/></svg>`,
+  book: `<svg viewBox="0 0 24 24" fill="none" stroke="#8ec5ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 19V5M8 7h7M8 11h7"/></svg>`,
+  shield: `<svg viewBox="0 0 24 24" fill="none" stroke="#f7a8ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg>`,
+};
+
+// ---------- Rahmen ----------
+function topbar(mode = "app") {
+  const tb = $("#topbar");
+  if (mode === "none") { tb.hidden = true; return; }
+  tb.hidden = false;
+  const L = lvl();
+  tb.innerHTML = `<button class="logo" data-go="lobby">${LOGO_SVG(30)}<span>Farbkaskade</span></button><div class="grow"></div>
+    <div class="pill"><span class="chip-ico"></span><span id="chips">${fmt(P.wallet.chips)}</span></div>
+    <button class="lvl" style="--p:${(L.into / L.need * 100).toFixed(0)}" data-go="profil" aria-label="Level ${L.level}"><span>${L.level}</span></button>
+    <button class="icon-btn" data-go="einst" aria-label="Einstellungen">${ICON.gear}</button>`;
+  bindGo(tb);
+}
+function bindGo(root) { root.querySelectorAll("[data-go]").forEach(b => b.onclick = () => go(b.dataset.go)); }
+// tischPushed: der Tisch wurde von einer App-Seite aus als neuer Verlaufseintrag geöffnet → nach der Partie per „Zurück“ dorthin
+let tischPushed = false, pendingResult = null;
+function go(r) { if (location.hash !== "#" + r) { if (r === "tisch") tischPushed = true; location.hash = r; } else route(); }
+// Umleitung ohne neuen Verlaufseintrag – sonst landet „Zurück“ immer wieder auf derselben Seite
+function redirect(r) { if (location.hash !== "#" + r) location.replace("#" + r); else route(); }
+const pl = (n, one, many) => `${fmt(n)} ${n === 1 ? one : many}`;
+function screen(html, cls = "") { const s = $("#screen"); s.className = cls; s.innerHTML = html; s.scrollTop = 0; bindGo(s); return s; }
+const backLink = `<button class="back" data-go="lobby">‹ Zurück</button>`;
+let saveWarned = false;
+function save() { if (store.save()) { saveWarned = false; return; } if (!saveWarned) { saveWarned = true; fx.toast("Speichern im Browser nicht möglich – Spielstand geht beim Schließen verloren.", 5000); } }
+// Zweiter Tab/zweites Fenster hat gespeichert: neu laden, damit kein alter Stand zurückgeschrieben wird
+addEventListener("storage", e => { if (e.key === store.STORE_KEY) location.reload(); });
+
+window.addEventListener("hashchange", route);
+document.addEventListener("pointerdown", unlock, { once: true });
+setSound(P.settings.sound); fx.setSpeed(P.settings.speed);
+
+function route() {
+  if (pendingResult) { const d = pendingResult; pendingResult = null; stopTable(); modal.close(); results(d); return; }
+  const r = (location.hash || "#lobby").slice(1);
+  if (r !== "tisch") { stopTable(); modal.close(); }
+  ({ lobby, profil, regeln, fair: fairness, einst: settings, turnier, tisch: () => (tableState() ? null : resume() || redirect("lobby")) }[r] || lobby)();
+}
+
+// ---------- Lobby ----------
+function whenText(t) {
+  const d = new Date(t), now = new Date(), tm = d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+  if (d.toDateString() === now.toDateString()) return "um " + tm;
+  const tomorrow = new Date(now); tomorrow.setDate(now.getDate() + 1);
+  return (d.toDateString() === tomorrow.toDateString() ? "morgen " : d.toLocaleDateString("de-DE", { day: "numeric", month: "numeric" }) + " ") + tm;
+}
+function lobby() {
+  topbar();
+  const L = lvl(), sup = supplyState(P.wallet), day = dailyState(P.wallet);
+  const modes = Object.entries(MODES).map(([k, m]) => {
+    const [g, cards] = MODE_ART[k], lock = L.level < m.level;
+    return `<button class="mode ${lock ? "locked" : ""}" data-mode="${k}" style="--m1:${g[0]};--m2:${g[1]}">
+      ${lock ? `<span class="lock">ab Level ${m.level}</span>` : ""}
+      <div class="art">${cards.map((c, i) => `<div class="mini" style="right:${8 + i * 26}px;top:${10 + i * 6}px;transform:rotate(${i ? -14 : 12}deg)">${cardSvg({ v: 0, ...c })}</div>`).join("")}</div>
+      <b>${m.name}</b><small>${k === "woche" ? "Diese Woche: " + WEEKLY[weekIndex()].name : m.short}</small></button>`;
+  }).join("");
+  const s = screen(`
+    ${P.running ? `<button class="hero" data-resume style="width:100%;margin-bottom:10px;border-color:rgba(255,194,61,.6)"><div class="grow" style="text-align:left"><b>Partie läuft</b><br><small>${P.running.tourney ? "Turnier – " + tourneyLabel(P.tourney) : esc(MODES[P.running.mode]?.name)} – tippen zum Fortsetzen</small></div><span class="btn gold small">Weiter</span></button>` : ""}
+    <div class="hero"><div class="avatar" style="--a1:#ffb347;--a2:#ff6a3d">${esc(P.name[0] || "D")}</div>
+      <div class="grow"><b style="font-size:18px">${esc(P.name)}</b> <small>· Level ${L.level}</small>
+        <div class="bar" style="margin:6px 0 3px"><i style="width:${(L.into / L.need * 100).toFixed(0)}%"></i></div>
+        <small>${L.into}/${L.need} EXP · ${pl(P.stats.wins, "Sieg", "Siege")} aus ${pl(P.stats.games, "Partie", "Partien")}</small></div></div>
+    <div class="gifts">
+      <button class="gift ${day.can && unlocked(L.level, "daily") ? "on" : ""}" data-daily><b>Tagesbonus</b><small>${!unlocked(L.level, "daily") ? "ab Level 3" : day.can ? `Tag ${day.day}: +${day.amount} Chips abholen` : "heute schon abgeholt"}</small></button>
+      <button class="gift ${sup.eligible ? "on" : ""}" data-supply><b>Nachschub</b><small>${sup.eligible ? `+${SUPPLY.amount} Chips abholen` : P.wallet.chips < SUPPLY.below ? "wieder " + whenText(sup.nextAt) : `unter ${SUPPLY.below} Chips: +${SUPPLY.amount} (${sup.left}× frei)`}</small></button>
+    </div>
+    <h2>Spielen</h2><div class="modes">${modes}</div>
+    <div class="tiles">
+      <button class="tile" data-go="turnier">${ICON.cup}Turnier</button>
+      <button class="tile" data-go="profil">${ICON.user}Profil</button>
+      <button class="tile" data-go="regeln">${ICON.book}Regeln</button>
+      <button class="tile" data-go="fair">${ICON.shield}Fairness</button>
+    </div>
+    <p class="note">Nur Spielgeld – nicht kaufbar, nicht auszahlbar. Keine Werbung. Alle Gegner sind als Bots markiert und sehen nur, was du auch siehst.</p>`);
+  s.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => {
+    const m = MODES[b.dataset.mode];
+    if (L.level < m.level) { fx.shake(b); fx.toast(`${m.name} wird mit Level ${m.level} frei.`); return; }
+    setupSheet(b.dataset.mode);
+  });
+  s.querySelector("[data-resume]")?.addEventListener("click", () => go("tisch"));
+  s.querySelector("[data-daily]").onclick = e => {
+    if (!unlocked(L.level, "daily")) return;
+    const got = claimDaily(P.wallet); if (!got) return;
+    save(); snd("chip"); fx.confetti({ n: 40, chips: true, x: e.clientX, y: e.clientY }); lobby();
+  };
+  s.querySelector("[data-supply]").onclick = e => {
+    const got = claimSupply(P.wallet); if (!got) return;
+    save(); snd("chip"); fx.confetti({ n: 40, chips: true, x: e.clientX, y: e.clientY }); lobby();
+  };
+}
+
+// ---------- Tischwahl ----------
+let pendingFair = null;
+async function freshFair() { const serverSeed = randomHex(32); pendingFair = { serverSeed, commit: await commitment(serverSeed) }; return pendingFair; }
+
+async function setupSheet(modeKey, preset = null) {
+  const m = MODES[modeKey], L = lvl();
+  if (P.running) return runningSheet();
+  const same = P.last.mode === modeKey;                              // Hausregeln/Sonderkarten nur vom selben Modus übernehmen
+  const ladder = m.ladder ? LADDERS[m.ladder] : null;
+  const sel = { table: preset?.table ?? P.last.table?.[modeKey] ?? (ladder ? 1 : 0), house: { ...(same ? P.last.house : {}) }, specials: [...(same ? P.last.specials || [] : [])], bots: P.settings.botLevel };
+  const ok = i => ladder[i] && ladder[i].level <= L.level && canEnter(P.wallet, ladder[i]);
+  if (!Number.isInteger(sel.table) || sel.table < 0) sel.table = ladder ? 1 : 0;
+  if (ladder && !ok(sel.table)) { let i = Math.min(sel.table, ladder.length - 1); while (i > 0 && !ok(i)) i--; sel.table = Math.max(0, i); }
+  const fair = await freshFair();
+  const draw = () => {
+    const t = ladder ? ladder[sel.table] : { m: 0, entry: 0 };
+    const wk = m.weekly ? WEEKLY[weekIndex()] : null;
+    const html = `<h2>${m.name}</h2><p>${wk ? `Diese Woche: <b>${wk.name}</b> – ${wk.extras.map(e => KIND_NAMES[e] || e).join(", ")}` : m.short}</p>
+      ${ladder ? `<h3>Tisch</h3><div class="ladder">${ladder.map((x, i) => {
+        const off = x.level > L.level || !canEnter(P.wallet, x);
+        return `<button class="tbl ${i === sel.table ? "sel" : ""} ${off ? "off" : ""}" data-t="${i}"><b>${x.m ? "×" + x.m : "Übung"}</b><small>${x.m ? `Gebühr ${fmt(fee(x.m))}<br>ab ${fmt(x.entry)}` : "ohne Einsatz"}</small>${x.level > L.level ? `<small>Level ${x.level}</small>` : ""}</button>`; }).join("")}</div>` : `<p class="muted">Ohne Einsatz – hier geht es nur um Ehre und Erfahrung.</p>`}
+      ${m.houseRules || m.custom ? `<h3>Hausregeln</h3><div class="toggles">${HOUSE_RULES.map(h => `<button class="tg ${sel.house[h.key] ? "on" : ""}" data-h="${h.key}"><div><b>${h.name}</b><small>${h.help}</small></div><span class="sw"></span></button>`).join("")}</div>` : ""}
+      ${m.custom ? `<h3>Sonderkarten</h3><div class="toggles">${SPECIALS.map(x => `<button class="tg ${sel.specials.includes(x.key) ? "on" : ""}" data-sp="${x.key}"><div><b>${x.name}</b><small>${KIND_HELP[x.key] || ""}</small></div><span class="sw"></span></button>`).join("")}</div>` : ""}
+      <h3>Gegner</h3><div class="seg">${["leicht", "gemischt", "stark"].map(b => `<button class="${sel.bots === b ? "sel" : ""}" data-b="${b}">${b[0].toUpperCase() + b.slice(1)}</button>`).join("")}</div>
+      <dl class="facts">${t.m ? `<dt>Gebühr</dt><dd>${fmt(fee(t.m))} Chips</dd><dt>Verlust höchstens</dt><dd>${fmt(Math.min(maxLoss(t), P.wallet.chips))} Chips</dd><dt>Abrechnung</dt><dd>${m.teams ? `Teampunkte × ${t.m}, je Verlierer mind. ${MIN_LOSS.team} × ${t.m}, Siegerteam teilt` : `Handpunkte × ${t.m}, Platz 3/4 mind. ${MIN_LOSS.third}/${MIN_LOSS.fourth} × ${t.m}`}</dd>` : `<dt>Einsatz</dt><dd>keiner</dd>`}
+        <dt>Dein Guthaben</dt><dd>${fmt(P.wallet.chips)} Chips</dd></dl>
+      <details><summary class="muted" style="font-size:13px">Fairness-Fingerabdruck dieser Partie</summary>
+        <p style="font-size:13px">Das Deck wird aus einem geheimen Seed gemischt. Sein SHA-256-Fingerabdruck steht schon jetzt fest; nach der Partie wird der Seed gezeigt und du kannst alles nachrechnen.</p>
+        <div class="hash">${fair.commit}</div>
+        <label class="field">Dein Seed (optional, mischt mit)<input id="pseed" maxlength="64" value="${esc(P.settings.playerSeed)}" placeholder="zufällig"></label></details>
+      <button class="btn gold wide" data-start style="margin-top:14px">Spielen</button>`;
+    const sh = modal.open(html);
+    sh.querySelectorAll("[data-t]").forEach(b => b.onclick = () => { const x = ladder[+b.dataset.t]; if (x.level > L.level || !canEnter(P.wallet, x)) return; sel.table = +b.dataset.t;
+      const ps = sh.querySelector("#pseed").value, op = sh.querySelector("details").open, y = sh.scrollTop; draw();
+      const n = $("#modal .sheet"); n.querySelector("#pseed").value = ps; n.querySelector("details").open = op; n.scrollTop = y; });
+    sh.querySelectorAll("[data-h]").forEach(b => b.onclick = () => { sel.house[b.dataset.h] = !sel.house[b.dataset.h]; b.classList.toggle("on"); });
+    sh.querySelectorAll("[data-sp]").forEach(b => b.onclick = () => { const k = b.dataset.sp; sel.specials = sel.specials.includes(k) ? sel.specials.filter(x => x !== k) : [...sel.specials, k]; b.classList.toggle("on"); });
+    sh.querySelectorAll("[data-b]").forEach(b => b.onclick = () => { sel.bots = b.dataset.b; sh.querySelectorAll("[data-b]").forEach(x => x.classList.toggle("sel", x === b)); });
+    sh.querySelector("[data-start]").onclick = () => {
+      const ps = sh.querySelector("#pseed")?.value.trim() || "";
+      P.settings.botLevel = sel.bots;
+      P.last = { mode: modeKey, table: { ...(P.last.table || {}), [modeKey]: sel.table }, house: sel.house, specials: sel.specials }; save();
+      modal.close();
+      begin({ modeKey, tableIdx: sel.table, house: sel.house, specials: sel.specials, bots: sel.bots, playerSeed: ps });
+    };
+  };
+  draw();
+}
+
+function botLevels(kind, n, rnd) {
+  if (kind === "leicht" || kind === "stark" || kind === "mittel") return [null, ...Array(n - 1).fill(kind)];
+  const mix = ["mittel", "leicht", "stark", "mittel"];
+  return [null, ...Array.from({ length: n - 1 }, (_, i) => mix[(i + rnd) % mix.length])];
+}
+
+// Eine laufende Partie kann man fortsetzen oder aufgeben – aber nicht durch eine neue ersetzen (sonst ließe sich jede Niederlage verwerfen)
+function runningSheet() {
+  const run = P.running, t = tableOf(run);
+  const sh = modal.open(`<h2>Es läuft noch eine Partie</h2><p>${run.tourney ? "Turnier – " + esc(tourneyLabel(P.tourney)) : esc(MODES[run.mode]?.name)}${t.m ? ` · ×${t.m}` : ""}. Erst fortsetzen oder aufgeben, dann geht eine neue.</p>
+    <div class="row"><button class="btn red" style="flex:1" data-y>Aufgeben</button><button class="btn gold" style="flex:1" data-c>Fortsetzen</button></div>`, { center: true });
+  sh.querySelector("[data-c]").onclick = () => { modal.close(); go("tisch"); };
+  sh.querySelector("[data-y]").onclick = () => { modal.close(); resignRunning(); };
+}
+function resignRunning() {
+  const run = P.running; if (!run) return;
+  const { s } = newGame({ ...run.cfg, snap: false }, run.seed);
+  for (const a of run.log) apply(s, a);
+  if (!s.finished) apply(s, { t: "resign", p: 0 });
+  finishGame(s);
+}
+let starting = false;
+async function begin(o) { if (starting) return; starting = true; try { await beginInner(o); } finally { starting = false; } }
+async function beginInner({ modeKey, tableIdx = 0, house = {}, specials = [], bots = "gemischt", playerSeed = "", tourney = false }) {
+  if (P.running) return runningSheet();
+  const lad = MODES[modeKey].ladder ? LADDERS[MODES[modeKey].ladder] : null, L = lvl().level;
+  if (L < MODES[modeKey].level) return;
+  if (lad && (!lad[tableIdx] || lad[tableIdx].level > L || !canEnter(P.wallet, lad[tableIdx]))) tableIdx = 0;
+  const fair = pendingFair || await freshFair(); pendingFair = null;
+  const pseed = playerSeed || randomHex(8);
+  const gameNo = ++P.gameNo;
+  const seed = await gameSeed(fair.serverSeed, pseed, gameNo);
+  const start = (gameNo * 5) % BOTS.length;
+  const botNames = [0, 1, 2].map(i => BOTS[(start + i * 4) % BOTS.length]);
+  const levels = botLevels(bots, 4, gameNo);
+  const players = [{ name: P.name, bot: false }, ...botNames.map((nm, i) => ({ name: nm, bot: levels[i + 1] }))];
+  const cfg = buildConfig(modeKey, { house, specials, players });
+  P.running = { mode: modeKey, tableIdx, ladder: MODES[modeKey].ladder, cfg, seed, serverSeed: fair.serverSeed, commit: fair.commit, playerSeed: pseed, gameNo, chips0: P.wallet.chips, log: [], names: [P.name, ...botNames], levels: [P.settings.botLevel, ...levels.slice(1)], tourney, started: Date.now() };
+  save();
+  go("tisch");
+}
+function resume() { if (!P.running) return false; openTable(); return true; }
+
+function tableOf(run) { const l = run.ladder ? LADDERS[run.ladder] : null; return l ? l[run.tableIdx] || l[0] : { m: 0, entry: 0 }; }
+function openTable() {
+  const run = P.running; if (!run) return go("lobby");
+  topbar("none");
+  const t = tableOf(run), m = MODES[run.mode], cap = Math.min(maxLoss(t), run.chips0 ?? P.wallet.chips);
+  startTable({
+    cfg: run.cfg, seed: run.seed, resumeLog: run.log, names: run.names, levels: run.levels, settings: P.settings,
+    title: run.tourney ? `Turnier – ${tourneyLabel(P.tourney)}` : m.name, sub: t.m ? `×${t.m} · Gebühr ${fmt(fee(t.m))} · max. −${fmt(cap)}` : "ohne Einsatz",
+    resignNote: run.tourney ? "Aufgeben zählt im Turnier als letzter Platz." : t.m ? `Aufgeben zählt als letzter Platz und kostet bis zu ${fmt(cap)} Chips.` : "Aufgeben zählt als letzter Platz (ohne Erfahrung).",
+    onAction: s => { run.log = s.log; save(); },
+    onEnd: s => finishGame(s),
+    onInfo: () => modal.open(`<h2>${esc(m.name)}</h2>${rulesHtml(tableState())}`),
+    onFair: () => modal.open(`<h2>Fairness</h2><p>Das Deck dieser Partie steht seit dem Start fest. Fingerabdruck (SHA-256 des geheimen Seeds):</p><div class="hash">${esc(run.commit)}</div>
+      <p>Dein Seed: <b>${esc(run.playerSeed)}</b> · Partie Nr. ${run.gameNo}</p><p>Nach der Partie wird der geheime Seed gezeigt. Dann lässt sich die komplette Partie Zug für Zug nachrechnen.</p>`, { center: true }),
+  });
+}
+
+// ---------- Partie-Ende ----------
+function finishGame(s) {
+  const run = P.running; if (!run) return;
+  P.running = null;                               // sofort: selbst bei einem Fehler weiter unten wird nie doppelt abgerechnet
+  modal.close(); stopTable();
+  const t = tableOf(run), n = s.hands.length, resigned = s.endReason === "resign";
+  const points = s.hands.map((_, q) => handPoints(s, q));
+  const st = settle({ ranking: s.ranking, points, table: t, balances: [Math.min(P.wallet.chips, run.chips0 ?? Infinity), ...Array(n - 1).fill(Infinity)], teams: s.cfg.teams, teamOf: q => team(s, q) });
+  const before = P.wallet.chips, Lb = lvl().level;
+  P.wallet.chips = Math.max(0, P.wallet.chips + st.delta[0]);
+  const place = s.ranking.indexOf(0), teams = !!s.cfg.teams, teamWon = teams ? s.winTeam === team(s, 0) : null;
+  // Aufgeben bringt keine Erfahrung; auf dem Übungstisch zählt eine aufgegebene Partie gar nicht (kein Erfolge-Sammeln durch Aufgeben)
+  const gain = resigned && !s.out[0] ? 0 : expFor({ place, n, teams, teamWon });
+  P.exp += gain;
+  const me = s.stats[0];
+  const count = !(resigned && !t.m && !s.out[0]);
+  if (!count) P.stats.streak = 0;                  // Aufgeben beendet trotzdem die Siegesserie
+  const won = count && recordGame(P.stats, { mode: run.mode, m: t.m, place, n, teams, teamWon, played: me.played, specials: me.specials, drawn: me.drawn, catches: me.catches, caught: me.caught,
+    challengesWon: me.challengesWon, challengesLost: me.challengesLost, calls: me.calls, maxHand: me.maxHand, maxDrawOnce: me.maxDraw, stackMax: me.stackMax, delta: st.delta[0], fee: st.fee[0], out: s.out[0], resigned: s.endReason === "resign", chips: P.wallet.chips });
+  let tour = null;
+  if (run.tourney && P.tourney) {
+    P.tourney = tourneyResult(P.tourney, place);
+    tour = { ...P.tourney, prize: tourneyPrize(P.tourney) };
+    if (P.tourney.phase === "done") { P.stats.tournaments++; if (P.tourney.place === 0) P.stats.tournamentWins++; P.wallet.chips += tour.prize; }
+  }
+  const achs = checkAchievements(P);
+  for (const a of achs) P.wallet.chips += a.reward;
+  const h = P.stats.history.at(-1); if (count && h) h.chips = P.wallet.chips;   // Verlauf mit dem Stand nach Belohnungen
+  const La = lvl().level;
+  const unlocks = UNLOCKS.filter(u => u.level > Lb && u.level <= La);
+  P.fair.unshift({ t: Date.now(), mode: run.mode, cfg: run.cfg, seed: run.seed, serverSeed: run.serverSeed, commit: run.commit, playerSeed: run.playerSeed, gameNo: run.gameNo, log: s.log, ranking: s.ranking, names: run.names });
+  P.fair = P.fair.slice(0, 20);
+  save();
+  // Ergebnis erscheint auf dem Eintrag vor dem Tisch (Lobby/Turnier): kein Tisch im Verlauf, keine wirkungslosen „Zurück“-Drücke
+  const data = { s, st, run, t, before, gain, Lb, La, unlocks, achs, won, place, tour };
+  if (tischPushed && location.hash === "#tisch") {
+    tischPushed = false; pendingResult = data; history.back();
+    setTimeout(() => { if (pendingResult === data) { pendingResult = null; history.replaceState(null, "", "#lobby"); results(data); } }, 600);
+  } else { tischPushed = false; if (location.hash === "#tisch") history.replaceState(null, "", "#lobby"); results(data); }
+}
+
+function results({ s, st, run, t, before, gain, Lb, La, unlocks, achs, won, place, tour }) {
+  topbar();
+  const n = s.hands.length, teams = !!s.cfg.teams;
+  const title = s.endReason === "resign" && !s.out[0] ? "Aufgegeben" : won ? (teams ? "Team-Sieg!" : "Gewonnen!") : teams ? "Team verloren" : `${place + 1}. Platz`;
+  const L = lvl();
+  const scr = screen(`<div class="result">
+    <h2>${title}</h2><p style="text-align:center">${s.endReason === "survivor" ? `${s.winner === 0 ? "Du bist" : esc(run.names[s.winner]) + " ist"} als Letzter übrig geblieben.` : s.endReason === "empty" ? `${esc(run.names[s.winner])} hat alle Karten abgelegt.` : ""}</p>
+    ${t.m ? `<div class="gain"><span class="chip-ico"></span><span id="gainv" class="${st.delta[0] >= 0 ? "pos" : "neg"}">0</span></div><p style="text-align:center"><small>Guthaben: <span id="balv">${fmt(before)}</span> Chips${st.broke[0] ? " · Verlust auf dein Guthaben begrenzt" : ""}</small></p>` : ""}
+    <div class="ranks">${s.ranking.map((q, i) => `<div class="rank ${q === 0 ? "me" : ""}"><span class="pl">${i + 1}</span><div class="nm">${esc(run.names[q])}${q ? ` <span class="badge">Bot</span>` : ""}<small>${s.out[q] ? "ausgeschieden · " : ""}${s.hands[q].length} Karte${s.hands[q].length === 1 ? "" : "n"} · ${handPoints(s, q)} Punkt${handPoints(s, q) === 1 ? "" : "e"}${teams ? ` · Team ${team(s, q) + 1}` : ""}</small></div>${t.m ? `<span class="dl ${st.delta[q] >= 0 ? "pos" : "neg"}">${st.delta[q] >= 0 ? "+" : ""}${fmt(st.delta[q])}</span>` : ""}</div>`).join("")}</div>
+    <p><b>+${gain} EXP</b> · Level ${L.level}${La > Lb ? " – Aufstieg!" : ""}</p><div class="bar"><i style="width:${(L.into / L.need * 100).toFixed(0)}%"></i></div>
+    <div class="unlocks">${unlocks.map(u => `<div class="unlock">Neu frei: <b>${esc(u.what)}</b></div>`).join("")}
+      ${achs.map(a => `<div class="unlock">Erfolg: <b>${esc(a.name)}</b> – ${esc(a.desc)} · +${a.reward} Chips</div>`).join("")}
+      ${tour ? `<div class="unlock">Turnier: ${tour.phase === "done" ? (tour.place != null ? `Platz ${tour.place + 1}` : tour.out === "semi" ? "im Halbfinale ausgeschieden" : "ausgeschieden") + (tour.prize ? ` · +${fmt(tour.prize)} Chips` : "") : `${tourneyLabel(tour)} · ${tour.score} Punkte`}</div>` : ""}</div>
+    <details style="margin:10px 0"><summary class="muted">Fairness: geheimer Seed dieser Partie</summary><div class="hash" style="margin-top:6px">${esc(run.serverSeed)}</div>
+      <p style="font-size:13px">Fingerabdruck vorher: ${esc(run.commit).slice(0, 16)}…</p><button class="btn ghost small" data-verify>Jetzt nachrechnen</button><p id="vres" style="font-size:14px"></p></details>
+    <div class="row" style="margin-top:8px"><button class="btn ghost" style="flex:1" data-go="lobby">Lobby</button><button class="btn gold" style="flex:1" data-again>${run.tourney ? "Weiter" : "Nochmal"}</button></div></div>`);
+  if (won) { snd("win"); fx.confetti(); if (t.m) setTimeout(() => fx.confetti({ n: 50, chips: true }), 400); } else snd("lose");
+  if (La > Lb) setTimeout(() => snd("level"), 700);
+  if (t.m) { fx.countUp(scr.querySelector("#gainv"), 0, st.delta[0], 900, v => (v >= 0 ? "+" : "") + fmt(v)); fx.countUp(scr.querySelector("#balv"), before, P.wallet.chips, 1200); setTimeout(() => snd("chip"), 300); }
+  scr.querySelector("[data-verify]").onclick = async () => { const r = await verify(P.fair[0]); scr.querySelector("#vres").innerHTML = verifyText(r); };
+  scr.querySelector("[data-again]").onclick = () => { if (run.tourney) return go("turnier"); setupSheet(run.mode, { table: run.tableIdx }); };
+}
+
+// ---------- Fairness ----------
+async function verify(rec) {
+  try { return await verifyInner(rec); } catch { return { commitOk: false, seedOk: false, runOk: false, hand0: [] }; }
+}
+async function verifyInner(rec) {
+  const commitOk = (await commitment(rec.serverSeed)) === rec.commit;
+  const seedOk = (await gameSeed(rec.serverSeed, rec.playerSeed, rec.gameNo)) === rec.seed;
+  const { s } = newGame({ ...rec.cfg, snap: false }, rec.seed);
+  for (const a of rec.log) apply(s, a);
+  const runOk = s.finished && JSON.stringify(s.ranking) === JSON.stringify(rec.ranking);
+  return { commitOk, seedOk, runOk, hand0: s.initial.hands[0].map(id => s.cards[id]) };
+}
+const verifyText = r => `${r.commitOk ? "✔" : "✘"} Fingerabdruck passt zum Seed<br>${r.seedOk ? "✔" : "✘"} Partie-Seed richtig berechnet<br>${r.runOk ? "✔" : "✘"} Partie Zug für Zug nachgespielt – gleiches Ergebnis
+  <div class="row wrap" style="gap:4px;margin-top:8px">${r.hand0.map(c => `<div class="c" style="width:34px;height:51px">${cardSvg(c)}</div>`).join("")}</div><small>deine Starthand</small>`;
+function fairness() {
+  topbar();
+  const s = screen(`${backLink}<h2>Fairness</h2>
+    <p>So stellt Farbkaskade sicher, dass niemand dreht – auch die App selbst nicht:</p>
+    <div class="stack" style="font-size:15px">
+      <p><b>1. Vor dem Austeilen:</b> Ein geheimer Zufalls-Seed wird erzeugt. Sein SHA-256-Fingerabdruck wird dir sofort gezeigt. Ändern lässt er sich danach nicht mehr, ohne dass der Fingerabdruck nicht mehr passt.</p>
+      <p><b>2. Dein Seed:</b> Du kannst eigenen Text beisteuern. Gemischt wird mit SHA-256(geheimer Seed : dein Seed : Partie-Nr.).</p>
+      <p><b>3. Nach der Partie:</b> Der geheime Seed wird offengelegt. „Nachrechnen“ mischt neu und spielt alle Züge nach.</p>
+      <p><b>Bots</b> sehen nur ihre Hand, die offenen Karten und die Kartenzahlen. Es gibt keine Gewinnquoten-Steuerung, keine Kopplung an dein Guthaben, keine Werbung und keine Käufe.</p>
+    </div>
+    <h3>Letzte Partien</h3>
+    ${P.fair.length ? P.fair.map((r, i) => `<div class="rank"><div class="nm">${esc(MODES[r.mode]?.name)} · Nr. ${esc(r.gameNo)}<small>${new Date(r.t).toLocaleString("de-DE")} · Platz ${r.ranking.indexOf(0) + 1}</small><div class="hash" style="margin-top:4px">${esc(r.commit)}</div><p data-res="${i}" style="font-size:13px"></p></div><button class="btn ghost small" data-v="${i}">Prüfen</button></div>`).join("") : `<p class="muted">Noch keine Partie gespielt.</p>`}`);
+  s.querySelectorAll("[data-v]").forEach(b => b.onclick = async () => { const i = +b.dataset.v; s.querySelector(`[data-res="${i}"]`).innerHTML = verifyText(await verify(P.fair[i])); });
+}
+
+// ---------- Profil ----------
+function profil() {
+  topbar();
+  const st = P.stats, L = lvl();
+  const done = ACHIEVEMENTS.filter(a => P.achievements[a.key]).length;
+  const hist = st.history.slice(-60).map(h => h.chips).filter(x => x != null);
+  const spark = hist.length > 1 ? (() => { const mn = Math.min(...hist), mx = Math.max(...hist), w = 300, h = 70, k = (mx - mn) || 1;
+    const pts = hist.map((v, i) => `${(i / (hist.length - 1) * w).toFixed(1)},${(h - 6 - (v - mn) / k * (h - 12)).toFixed(1)}`).join(" ");
+    return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="#ffc23d" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg><small>Chips der letzten ${hist.length} Partien: ${fmt(mn)} – ${fmt(mx)}</small>`; })() : "";
+  const S = (v, l) => `<div class="stat"><b>${v}</b><small>${l}</small></div>`;
+  const s = screen(`${backLink}
+    <div class="hero"><div class="avatar" style="--a1:#ffb347;--a2:#ff6a3d">${esc(P.name[0] || "D")}</div><div class="grow"><b style="font-size:18px">${esc(P.name)}</b><br><small>Level ${L.level} · ${fmt(P.exp)} EXP gesamt · ${fmt(P.wallet.chips)} Chips</small></div></div>
+    <h2>Statistik</h2><div class="stats">
+      ${S(fmt(st.games), "Partien")}${S(fmt(st.wins), "Siege")}${S(st.games ? Math.round(st.wins / st.games * 100) + " %" : "–", "Siegquote")}
+      ${S(st.bestStreak, "beste Serie")}${S(st.top2, "Platz 1–2")}${S(st.last, "Letzter")}
+      ${S(fmt(st.played), "Karten gelegt")}${S(fmt(st.specials), "Sonderkarten")}${S(fmt(st.drawn), "gezogen")}
+      ${S(st.maxHand, "größte Hand")}${S(st.maxDrawOnce, "max. auf einmal")}${S("+" + st.stackMax, "höchster Stapel")}
+      ${S(st.catches, "erwischt")}${S(st.caught, "erwischt worden")}${S(`${st.challengesWon}/${st.challengesWon + st.challengesLost}`, "Prüfungen gewonnen")}
+      ${S(fmt(st.bigWin), "größter Gewinn")}${S(fmt(st.chipsWon - st.chipsLost), "Chips netto")}${S(fmt(st.feesPaid), "Gebühren")}</div>
+    ${spark ? `<h3>Chip-Verlauf</h3>${spark}` : ""}
+    <h3>Modi</h3><table class="t"><tr><th>Modus</th><th class="r">Partien</th><th class="r">Siege</th></tr>${Object.entries(MODES).map(([k, m]) => `<tr><td>${m.name}</td><td class="r">${st.modes[k]?.games || 0}</td><td class="r">${st.modes[k]?.wins || 0}</td></tr>`).join("")}</table>
+    <h2>Erfolge <small>${done}/${ACHIEVEMENTS.length}</small></h2><div class="achs">${ACHIEVEMENTS.map(a => `<div class="ach ${P.achievements[a.key] ? "done" : ""}"><div class="medal">${P.achievements[a.key] ? "★" : "☆"}</div><div><b>${esc(a.name)}</b><small>${esc(a.desc)}</small></div><small>+${a.reward}</small></div>`).join("")}</div>`);
+  void s;
+}
+
+// ---------- Regeln & Zahlen ----------
+function regeln() {
+  topbar();
+  const kinds = Object.keys(KIND_NAMES).filter(k => k !== "n");
+  const sample = k => ({ k, c: ["w", "w4", "w6", "wr4", "wr6", "trick", "punch", "press", "wclear", "swap", "half"].includes(k) ? -1 : 2, v: 0, c2: 3 });
+  const lad = (name, l) => `<h3>${name}</h3><table class="t"><tr><th>Tisch</th><th class="r">Gebühr</th><th class="r">Einlass</th><th class="r">max. Verlust</th><th class="r">Level</th></tr>${l.map(x => `<tr><td>${x.m ? "×" + x.m : "Übung"}</td><td class="r">${fmt(fee(x.m))}</td><td class="r">${fmt(x.entry)}</td><td class="r">${fmt(maxLoss(x))}</td><td class="r">${x.level}</td></tr>`).join("")}</table>`;
+  const decks = [["basis", "Grundspiel"], ["doppel", "Doppeldeck (ohne Zusatzkarten)"], ["eskalation", "Eskalation"], ["nachbar", "Nachbarteam"], ["ueberleben", "Überleben"]].map(([k, n]) => {
+    const d = buildDeck(k); const cnt = {}; d.forEach(c => cnt[c.k] = (cnt[c.k] || 0) + 1);
+    return `<tr><td>${n}</td><td class="r">${d.length}</td><td>${Object.entries(cnt).map(([kk, v]) => `${KIND_NAMES[kk]} ${v}`).join(", ")}</td></tr>`; }).join("");
+  screen(`${backLink}<h2>Regeln & Zahlen</h2>
+    <p>Hier steht jede Zahl, nach der das Spiel rechnet. Es gibt keine versteckten Werte.</p>
+    <h3>Ablauf</h3><p>Jeder bekommt 7 Karten. Gelegt wird auf gleiche Farbe, gleiche Zahl oder gleiches Symbol. Joker gehen immer. Statt zu legen darfst du 1 Karte ziehen (wer nicht kann, muss) und sie sofort legen, wenn sie passt. Wer zuerst keine Karten mehr hat, gewinnt.</p>
+    <p>Bei nur noch einer Karte rufst du <b>„Letzte!“</b>. Vergessen? Dann können dich die anderen 3 Sekunden lang erwischen: +2 Karten.</p>
+    <p><b>+4-Prüfung:</b> Ein Joker +4 ist nur erlaubt, wenn man keine Karte der aktuellen Farbe hat. Der Getroffene darf prüfen: war er unerlaubt, zieht der Leger 4. War er erlaubt, zieht der Prüfer 6.</p>
+    <p><b>Stapeln</b> (wenn an): ${HOUSE_RULES.find(h => h.key === "stack").help}</p>
+    <h3>Wertung</h3><p>Zahlkarte = Augenwert, farbige Aktionskarte = 20, schwarze Karte = 50. Platz 2–4 nach Handpunkten (bei Gleichstand: weniger Karten, dann Sitz). Aufgeben zählt als letzter Platz und bringt keine Erfahrung (Ausnahme Überleben: Wer schon ausgeschieden ist, beendet die Partie mit seinem Platz). Auf dem Übungstisch zählt eine aufgegebene Partie nicht, beendet aber eine Siegesserie.</p>
+    <h3>Abrechnung</h3><p>Platz 3 zahlt Handpunkte × M, mindestens ${MIN_LOSS.third} × M. Platz 4 zahlt Handpunkte × M, mindestens ${MIN_LOSS.fourth} × M. Kein Verlust ist größer als der Einlass des Tischs oder dein Guthaben.</p>
+    <p>Platz 1 bekommt die Hälfte (abgerundet) plus Bonus: 1,5 × (Punkte Platz 2 − Punkte Platz 1), mindestens 20, höchstens 0,25 × max(P3 + P4 − 2·P1, 100) – jeweils × M. Platz 2 bekommt den Rest. Teams (Paartisch, Nachbarteam): Jeder Verlierer zahlt die Teampunkte × M (mind. ${MIN_LOSS.team} × M), das Siegerteam teilt.</p>
+    <p>Dazu zahlt jeder die Gebühr ${FEE_FACTOR} × M. Gegen gleich starke Gegner verliert man also im Schnitt genau die Gebühr – mehr nicht.</p>
+    ${lad("Grundspiel-Tische", LADDERS.grund)}${lad("Doppeldeck-Tische", LADDERS.doppel)}
+    <h3>Chips</h3><p>Start: ${START_CHIPS} Chips. Nachschub: unter ${SUPPLY.below} Chips gibt es ${SUPPLY.amount}, höchstens ${SUPPLY.perDay}× in 24 Stunden. Tagesbonus ab Level 3: ${DAILY.join(" / ")} (Tag 1–7, dann von vorn, ohne Zurücksetzen). Chips sind Spielgeld: nicht kaufbar, nicht auszahlbar.</p>
+    <h3>Erfahrung & Level</h3><p>EXP je Partie: Vierertisch ${EXP_FFA[4].join(" / ")} nach Platz, Teams ${EXP_TEAM.win} (Sieg) / ${EXP_TEAM.lose}. Nächstes Level braucht max(8 + 4·L, 10·L − 30) EXP.</p>
+    <table class="t"><tr><th>Level</th><th>Freischaltung</th></tr>${UNLOCKS.map(u => `<tr><td>${u.level}</td><td>${esc(u.what)}</td></tr>`).join("")}</table>
+    <h3>Stufenturnier</h3><p>Start mit ${TOURNEY.start} Punkten, je Partie ${TOURNEY.delta.map(d => (d > 0 ? "+" : "") + d).join(" / ")} nach Platz. Nach Runde 1–8 musst du mindestens ${TOURNEY.targets.join(" / ")} haben. Dann Halbfinale (Platz 1–2 kommen weiter) und Finale. Preise: ${TOURNEY.prizes.map(fmt).join(" / ")} Chips, Halbfinale ${TOURNEY.semiPrize}. Kein Startgeld, Neustart gratis.</p>
+    <h3>Decks</h3><table class="t"><tr><th>Deck</th><th class="r">Karten</th><th>Inhalt</th></tr>${decks}</table>
+    <h3>Alle Karten</h3>${kinds.map(k => `<div class="cardrow"><div class="c">${cardSvg(sample(k))}</div><div><b>${KIND_NAMES[k]}</b>${KIND_HELP[k] || ""}${["n"].includes(k) ? "" : ` <small>(${cardPoints(sample(k))} Punkte)</small>`}</div></div>`).join("")}
+    <h3>Bots</h3><p>Drei Stufen. Sie sehen nur ihre eigene Hand, die offenen Karten und wie viele Karten jeder hat. Unterschiede: wie gut sie Karten wählen, wie oft sie „Letzte!“ rufen (60 / 85 / 98 %), andere erwischen (30 / 60 / 90 %) und +4 prüfen.</p>`);
+}
+
+// ---------- Einstellungen ----------
+function settings() {
+  topbar();
+  const st = P.settings;
+  const s = screen(`${backLink}<h2>Einstellungen</h2>
+    <label class="field">Dein Name<input id="nm" maxlength="16" value="${esc(P.name)}"></label>
+    <div class="toggles">
+      <button class="tg ${st.sound ? "on" : ""}" data-k="sound"><div><b>Ton</b><small>Klänge beim Legen, Ziehen, Gewinnen</small></div><span class="sw"></span></button>
+    </div>
+    <h3>Tempo</h3><div class="seg" data-seg="speed">${["normal", "schnell"].map(v => `<button class="${st.speed === v ? "sel" : ""}" data-v="${v}">${v[0].toUpperCase() + v.slice(1)}</button>`).join("")}</div>
+    <h3>Zugzeit</h3><div class="seg" data-seg="turnTime">${[[0, "Aus"], [10, "10 s"], [15, "15 s"], [25, "25 s"]].map(([v, l]) => `<button class="${st.turnTime === v ? "sel" : ""}" data-v="${v}">${l}</button>`).join("")}</div>
+    <label class="field">Eigener Seed für alle Partien (optional)<input id="ps" maxlength="64" value="${esc(st.playerSeed)}" placeholder="leer = zufällig"></label>
+    <h3>Spielstand</h3><p>Alles liegt nur auf diesem Gerät. Zum Umziehen exportieren und auf dem neuen Gerät importieren.</p>
+    <div class="row wrap"><button class="btn ghost small" data-x="export">Exportieren</button><button class="btn ghost small" data-x="import">Importieren</button><button class="btn red small" data-x="reset">Zurücksetzen</button></div>
+    <input type="file" id="file" accept="application/json,.json" hidden>
+    <h3>Datenschutz</h3><p>Farbkaskade sammelt keine Daten, hat keine Werbung und kein Tracking. Es gibt kein Konto. Der Spielstand bleibt im Speicher dieses Browsers bzw. dieser App.</p>
+    <h3>Lizenzen</h3><p>Eigener Code und eigene Grafik. Schrift „Fredoka“ unter SIL Open Font License 1.1. Klänge werden im Gerät erzeugt.</p><p><button class="btn ghost small" data-lic>Lizenztexte anzeigen</button></p>
+    <p class="note">Farbkaskade · Version 0.2.1</p>`);
+  s.querySelector("[data-lic]").onclick = async () => {
+    let txt = "";
+    for (const f of ["assets/LIZENZEN.txt", "assets/fonts/OFL.txt"]) { try { txt += (await (await fetch(f)).text()) + "\n\n"; } catch { /* offline ohne Cache */ } }
+    modal.open(`<h2>Lizenzen</h2><pre style="white-space:pre-wrap;font-size:12px;max-height:60vh;overflow:auto">${esc(txt.trim() || "Lizenztexte gerade nicht ladbar.")}</pre><button class="btn wide" data-ok>Schließen</button>`, { center: true })
+      .querySelector("[data-ok]").onclick = () => modal.close();
+  };
+  s.querySelector("#nm").oninput = e => { P.name = e.target.value.trim().slice(0, 16) || "Du"; save(); };
+  s.querySelector("#ps").onchange = e => { st.playerSeed = e.target.value.trim(); save(); };
+  s.querySelectorAll("[data-k]").forEach(b => b.onclick = () => { const k = b.dataset.k; st[k] = !st[k]; b.classList.toggle("on", st[k]); setSound(st.sound); save(); if (st.sound) snd("click"); });
+  s.querySelectorAll("[data-seg]").forEach(seg => seg.querySelectorAll("[data-v]").forEach(b => b.onclick = () => {
+    const k = seg.dataset.seg, v = k === "turnTime" ? +b.dataset.v : b.dataset.v; st[k] = v;
+    seg.querySelectorAll("[data-v]").forEach(x => x.classList.toggle("sel", x === b)); fx.setSpeed(st.speed); save(); }));
+  // Export: Datei-Download, dazu der Text zum Kopieren (in der Android-App gibt es keinen Browser-Download)
+  s.querySelector('[data-x="export"]').onclick = () => {
+    const json = store.exportJson();
+    try {
+      const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([json], { type: "application/json" })); a.download = `farbkaskade-spielstand-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+    } catch { /* kein Download möglich */ }
+    const sh = modal.open(`<h2>Spielstand exportiert</h2><p>Falls kein Download startet: Text kopieren und auf dem neuen Gerät unter „Importieren“ einfügen.</p>
+      <textarea class="field" readonly style="width:100%;height:140px;font-size:11px">${esc(json)}</textarea><div class="row"><button class="btn ghost" style="flex:1" data-cp>Kopieren</button><button class="btn" style="flex:1" data-ok>Fertig</button></div>`, { center: true });
+    sh.querySelector("[data-cp]").onclick = async () => { const ta = sh.querySelector("textarea"); ta.select(); try { await navigator.clipboard.writeText(json); } catch { document.execCommand?.("copy"); } fx.toast("Kopiert."); };
+    sh.querySelector("[data-ok]").onclick = () => modal.close();
+  };
+  const file = s.querySelector("#file");
+  const doImport = text => {
+    try { store.importJson(text); modal.close(); setSound(P.settings.sound); fx.setSpeed(P.settings.speed); fx.toast("Spielstand importiert."); settings(); }
+    catch (e) { fx.toast("Import fehlgeschlagen: " + (e instanceof SyntaxError ? "kein gültiger Spielstand-Text." : e.message)); }
+  };
+  s.querySelector('[data-x="import"]').onclick = () => {
+    const sh = modal.open(`<h2>Spielstand importieren</h2><p>Ersetzt den Stand auf diesem Gerät.</p><button class="btn ghost wide" data-f>Datei wählen</button>
+      <p style="margin:12px 0 4px">oder Text einfügen:</p><textarea class="field" style="width:100%;height:110px;font-size:11px"></textarea><button class="btn wide" data-t style="margin-top:8px">Text übernehmen</button>`, { center: true });
+    sh.querySelector("[data-f]").onclick = () => file.click();
+    sh.querySelector("[data-t]").onclick = () => doImport(sh.querySelector("textarea").value);
+  };
+  file.onchange = async () => { const f = file.files[0]; if (f) doImport(await f.text()); file.value = ""; };
+  s.querySelector('[data-x="reset"]').onclick = () => {
+    const sh = modal.open(`<h2>Wirklich zurücksetzen?</h2><p>Chips, Level, Statistik und Erfolge werden gelöscht.</p><div class="row"><button class="btn ghost" style="flex:1" data-n>Abbrechen</button><button class="btn red" style="flex:1" data-y>Löschen</button></div>`, { center: true });
+    sh.querySelector("[data-n]").onclick = () => modal.close();
+    sh.querySelector("[data-y]").onclick = () => { store.reset(); setSound(P.settings.sound); fx.setSpeed(P.settings.speed); modal.close(); go("lobby"); };
+  };
+}
+
+// ---------- Stufenturnier ----------
+function tourneyLabel(t) { if (!t) return ""; return t.phase === "quali" ? `Runde ${t.round + 1}/8` : t.phase === "semi" ? "Halbfinale" : t.phase === "final" ? "Finale" : "beendet"; }
+function turnier() {
+  topbar();
+  const L = lvl();
+  if (!unlocked(L.level, "turnier")) { screen(`${backLink}<h2>Stufenturnier</h2><p>Wird mit Level 7 frei. Du bist Level ${L.level}.</p>`); return; }
+  const t = P.tourney;
+  const steps = [...TOURNEY.targets.map((g, i) => ({ label: `Runde ${i + 1}`, sub: `Ziel: ${fmt(g)} Punkte`, i })), { label: "Halbfinale", sub: "Platz 1–2 kommen weiter", i: 8 }, { label: "Finale", sub: `Preise ${TOURNEY.prizes.map(fmt).join(" / ")}`, i: 9 }];
+  const at = !t ? -1 : t.phase === "quali" ? t.round : t.phase === "semi" ? 8 : t.phase === "final" ? 9 : 99;
+  const s = screen(`${backLink}<h2>Stufenturnier</h2>
+    <p>Kein Startgeld. Je Partie ${TOURNEY.delta.map(d => (d > 0 ? "+" : "") + d).join(" / ")} Punkte nach Platz. Erreichst du ein Ziel nicht, ist das Turnier vorbei – Neustart ist gratis.</p>
+    ${t ? `<div class="gain">${t.phase === "done" ? (t.place != null ? `Platz ${t.place + 1}` : t.out === "semi" ? "Im Halbfinale raus" : "Ausgeschieden") : `${fmt(t.score)} Punkte`}</div>` : ""}
+    <div class="path">${steps.map(x => `<div class="step ${x.i < at ? "done" : x.i === at ? "cur" : ""}"><span class="dot">${x.i < at ? "✓" : x.i + 1}</span><div><b>${x.label}</b><br><small>${x.sub}</small></div></div>`).join("")}</div>
+    ${!t || t.phase === "done" ? `<button class="btn gold wide" data-new>${t ? "Neues Turnier" : "Turnier starten"}</button>` : `<button class="btn gold wide" data-play>${tourneyLabel(t)} spielen</button>`}`);
+  s.querySelector("[data-new]")?.addEventListener("click", () => { P.tourney = newTourney(); save(); turnier(); });
+  s.querySelector("[data-play]")?.addEventListener("click", async () => {
+    await freshFair();
+    const bots = t.phase === "quali" && t.round < 3 ? "gemischt" : t.phase === "quali" ? "mittel" : "stark";
+    begin({ modeKey: "doppel", tableIdx: 0, bots, playerSeed: P.settings.playerSeed, tourney: true });
+  });
+}
+
+// ---------- Start ----------
+// Nur im Web (GitHub Pages); in der Android-App liegen die Dateien ohnehin im Paket
+if ("serviceWorker" in navigator && location.protocol === "https:" && !window.Capacitor) navigator.serviceWorker.register("sw.js").catch(() => {});
+route();

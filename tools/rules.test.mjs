@@ -1,0 +1,373 @@
+// Einzeltests je Regel. Aufruf: node --test tools/
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { newGame, apply, legal, canPlay, topCard } from "../site/engine/game.js";
+import { buildDeck, DECKS } from "../site/engine/cards.js";
+import { makeRng, commitment, gameSeed, sha256Hex } from "../site/engine/rng.js";
+
+const SEED = "a".repeat(64);
+const players = (n = 4) => Array.from({ length: n }, (_, i) => ({ name: "P" + i, bot: "mittel" }));
+const find = (s, pred, not = []) => s.cards.find(c => pred(c) && !not.includes(c.id)).id;
+
+// Tisch frei aufbauen: hands = Liste von Kartenbeschreibungen je Spieler, top = Startkarte
+function setup({ deck = "basis", extras = [], rules = {}, teams = null, n = 4, hands, top, color, cur = 0 }) {
+  const { s } = newGame({ deck, extras, rules, teams, players: players(n) }, SEED);
+  const used = [];
+  const take = pred => { const id = find(s, pred, used); used.push(id); return id; };
+  const all = s.cards.map(c => c.id);
+  s.hands = hands.map(h => h.map(take));
+  s.discard = [take(top)];
+  s.draw = all.filter(id => !used.includes(id));
+  s.color = color ?? topCard(s).c; s.cur = cur; s.dir = 1; s.pend = null; s.stack = null; s.lastOpen = null;
+  return s;
+}
+const N = (c, v) => x => x.k === "n" && x.c === c && x.v === v;
+const K = (k, c) => x => x.k === k && (c === undefined || x.c === c);
+const ids = (s, p) => s.hands[p].map(id => s.cards[id]);
+
+test("Deckgrößen", () => {
+  assert.equal(buildDeck("basis").length, 108);
+  assert.equal(buildDeck("doppel", ["clear"]).length, 160);
+  assert.equal(buildDeck("eskalation", ["wr4", "w6", "clear"]).length, 224);
+  const b = buildDeck("basis");
+  assert.equal(b.filter(c => c.k === "w4").length, 4);
+  assert.equal(b.filter(c => c.k === "n" && c.v === 0).length, 4);
+  assert.equal(b.filter(c => c.k === "n" && c.v === 5).length, 8);
+});
+
+test("Austeilen: 7 Karten, Startkarte ist eine Zahl, gleicher Seed = gleiches Spiel", () => {
+  const cfg = { deck: "basis", players: players() };
+  const a = newGame(cfg, SEED).s, b = newGame(cfg, SEED).s;
+  assert.deepEqual(a.hands, b.hands);
+  assert.ok(a.hands.every(h => h.length === 7));
+  assert.equal(topCard(a).k, "n");
+  assert.equal(a.cur, (a.dealer + 1) % 4);
+});
+
+test("Legen: Farbe oder Zahl passt, sonst nicht", () => {
+  const s = setup({ hands: [[N(0, 5), N(1, 3), N(2, 9)], [N(3, 1)], [N(3, 2)], [N(3, 4)]], top: N(1, 5) });
+  const [r5, g3, gr9] = ids(s, 0);
+  assert.ok(canPlay(s, 0, r5));   // gleiche Zahl
+  assert.ok(canPlay(s, 0, g3));   // gleiche Farbe
+  assert.ok(!canPlay(s, 0, gr9));
+});
+
+test("Ziehen: eine Karte, passt sie, darf sie sofort gelegt werden", () => {
+  const s = setup({ hands: [[N(2, 9), N(2, 8)], [N(3, 1)], [N(3, 2)], [N(3, 4)]], top: N(0, 5) });
+  s.draw.push(find(s, N(0, 7), [...s.hands.flat(), ...s.discard]));
+  apply(s, { t: "draw", p: 0 });
+  assert.equal(s.hands[0].length, 3);
+  assert.equal(s.pend.type, "drawn");
+  apply(s, { t: "play", p: 0, id: s.pend.id });
+  assert.equal(topCard(s).v, 7); assert.equal(s.cur, 1);
+});
+
+test("Zwangsspiel legt die gezogene Karte automatisch", () => {
+  const s = setup({ rules: { force: true }, hands: [[N(2, 9), N(2, 8)], [N(3, 1)], [N(3, 2)], [N(3, 4)]], top: N(0, 5) });
+  s.draw.push(find(s, N(0, 7), [...s.hands.flat(), ...s.discard]));
+  apply(s, { t: "draw", p: 0 });
+  assert.equal(s.hands[0].length, 2); assert.equal(topCard(s).v, 7);
+});
+
+test("Aussetzen, Richtungswechsel, +2 ohne Stapeln", () => {
+  let s = setup({ hands: [[K("skip", 0), N(1, 1)], [N(3, 1)], [N(3, 2)], [N(3, 4)]], top: N(0, 5) });
+  apply(s, { t: "play", p: 0, id: s.hands[0][0] }); assert.equal(s.cur, 2);
+  s = setup({ hands: [[K("rev", 0), N(1, 1)], [N(3, 1)], [N(3, 2)], [N(3, 4)]], top: N(0, 5) });
+  apply(s, { t: "play", p: 0, id: s.hands[0][0] }); assert.equal(s.cur, 3); assert.equal(s.dir, -1);
+  s = setup({ hands: [[K("d2", 0), N(1, 1)], [N(3, 1)], [N(3, 2)], [N(3, 4)]], top: N(0, 5) });
+  apply(s, { t: "play", p: 0, id: s.hands[0][0] }); assert.equal(s.hands[1].length, 3); assert.equal(s.cur, 2);
+});
+
+test("Richtungswechsel zu zweit wirkt wie Aussetzen", () => {
+  const s = setup({ n: 2, hands: [[K("rev", 0), N(1, 1)], [N(3, 1)]], top: N(0, 5) });
+  apply(s, { t: "play", p: 0, id: s.hands[0][0] }); assert.equal(s.cur, 0);
+});
+
+test("+4-Prüfung: unerlaubt gelegt → Leger zieht 4, Prüfer ist dran", () => {
+  const s = setup({ hands: [[K("w4"), N(0, 1), N(2, 2)], [N(3, 1), N(3, 3)], [N(3, 2)], [N(3, 4)]], top: N(0, 5) });
+  apply(s, { t: "play", p: 0, id: s.hands[0][0], color: 1 });
+  assert.equal(s.cur, 1); assert.ok(s.pend.canChallenge);
+  apply(s, { t: "challenge", p: 1 });
+  assert.equal(s.hands[0].length, 6); assert.equal(s.hands[1].length, 2); assert.equal(s.cur, 1); assert.equal(s.pend, null);
+});
+
+test("+4-Prüfung: erlaubt gelegt → Prüfer zieht 6 und setzt aus", () => {
+  const s = setup({ hands: [[K("w4"), N(2, 1), N(2, 2)], [N(3, 1), N(3, 3)], [N(3, 2)], [N(3, 4)]], top: N(0, 5) });
+  apply(s, { t: "play", p: 0, id: s.hands[0][0], color: 1 });
+  apply(s, { t: "challenge", p: 1 });
+  assert.equal(s.hands[1].length, 8); assert.equal(s.hands[0].length, 2); assert.equal(s.cur, 2);
+});
+
+test("+4 ohne Prüfung: Opfer zieht 4 und setzt aus", () => {
+  const s = setup({ hands: [[K("w4"), N(2, 1), N(2, 2)], [N(3, 1)], [N(3, 2)], [N(3, 4)]], top: N(0, 5) });
+  apply(s, { t: "play", p: 0, id: s.hands[0][0], color: 1 });
+  apply(s, { t: "draw", p: 1 });
+  assert.equal(s.hands[1].length, 5); assert.equal(s.cur, 2);
+});
+
+test("Stapeln: +2 auf +2, +4 auf +2 nur ohne eigenes +2, +2 auf +4 nie", () => {
+  const s = setup({ rules: { stack: true }, hands: [[K("d2", 0), N(0, 1)], [K("d2", 1), K("w4"), N(3, 3)], [K("d2", 2), N(2, 2)], [N(3, 4)]], top: N(0, 5) });
+  apply(s, { t: "play", p: 0, id: s.hands[0][0] });
+  const [d2b, w4b] = s.hands[1];
+  assert.ok(canPlay(s, 1, s.cards[d2b]));
+  assert.ok(!canPlay(s, 1, s.cards[w4b]), "+4 auf +2 verboten, wenn man ein +2 hat");
+  apply(s, { t: "play", p: 1, id: d2b });
+  assert.equal(s.stack.amount, 4);
+  apply(s, { t: "play", p: 2, id: s.hands[2][0] });
+  apply(s, { t: "draw", p: 3 });
+  assert.equal(s.hands[3].length, 7); assert.equal(s.cur, 0);
+
+  const t = setup({ rules: { stack: true }, hands: [[K("w4"), N(0, 1)], [K("d2", 1), N(3, 3)], [N(2, 2)], [N(3, 4)]], top: N(0, 5) });
+  apply(t, { t: "play", p: 0, id: t.hands[0][0], color: 1 });
+  assert.ok(!canPlay(t, 1, t.cards[t.hands[1][0]]), "+2 auf +4 verboten");
+});
+
+test("Stapeln: +4 auf +2 erlaubt, wenn kein +2 auf der Hand", () => {
+  const s = setup({ rules: { stack: true }, hands: [[K("d2", 0), N(0, 1)], [K("w4"), N(3, 3)], [N(2, 2)], [N(3, 4)]], top: N(0, 5) });
+  apply(s, { t: "play", p: 0, id: s.hands[0][0] });
+  assert.ok(canPlay(s, 1, s.cards[s.hands[1][0]]));
+  apply(s, { t: "play", p: 1, id: s.hands[1][0], color: 2 });
+  assert.equal(s.stack.amount, 6);
+  assert.ok(!s.pend.canChallenge, "gestapeltes +4 ist nicht prüfbar");
+});
+
+test("Letzte!: vergessen und erwischt → 2 Karten; gerufen → sicher", () => {
+  let s = setup({ hands: [[N(0, 1), N(0, 2)], [N(3, 1)], [N(3, 2)], [N(3, 4)]], top: N(0, 5) });
+  apply(s, { t: "play", p: 0, id: s.hands[0][0] });
+  assert.deepEqual(s.lastOpen, { p: 0 });
+  apply(s, { t: "catch", p: 2 });
+  assert.equal(s.hands[0].length, 3); assert.equal(s.stats[0].caught, 1);
+
+  s = setup({ hands: [[N(0, 1), N(0, 2)], [N(3, 1)], [N(3, 2)], [N(3, 4)]], top: N(0, 5) });
+  apply(s, { t: "call", p: 0 });
+  apply(s, { t: "play", p: 0, id: s.hands[0][0] });
+  assert.equal(s.lastOpen, null);
+  assert.ok(!legal(s, 2).some(a => a.t === "catch"));
+
+  s = setup({ hands: [[N(0, 1), N(0, 2)], [N(3, 1)], [N(3, 2)], [N(3, 4)]], top: N(0, 5) });
+  apply(s, { t: "play", p: 0, id: s.hands[0][0] });
+  apply(s, { t: "call", p: 0 });                                    // nachträglich gerufen, bevor jemand erwischt
+  assert.equal(s.lastOpen, null);
+});
+
+test("Letzte!: Ruf-Fenster schließt, sobald der Nächste spielt", () => {
+  const s = setup({ hands: [[N(0, 1), N(0, 2)], [N(0, 3), N(0, 4)], [N(3, 2)], [N(3, 4)]], top: N(0, 5) });
+  apply(s, { t: "play", p: 0, id: s.hands[0][0] });
+  apply(s, { t: "play", p: 1, id: s.hands[1][0] });
+  assert.ok(s.lastOpen?.p !== 0);
+});
+
+test("Gewinnen: letzte Karte → Ende, Rangliste nach Handpunkten", () => {
+  const s = setup({ hands: [[N(0, 1)], [N(3, 9), K("w")], [N(3, 2)], [N(3, 4), N(2, 4)]], top: N(0, 5) });
+  apply(s, { t: "play", p: 0, id: s.hands[0][0] });
+  assert.ok(s.finished); assert.equal(s.winner, 0);
+  assert.deepEqual(s.ranking, [0, 2, 3, 1]);                       // 2 Pkt, 8 Pkt, 59 Pkt
+});
+
+test("Letzte Karte +2: Nächster zieht trotzdem", () => {
+  const s = setup({ hands: [[K("d2", 0)], [N(3, 9)], [N(3, 2)], [N(3, 4)]], top: N(0, 5) });
+  apply(s, { t: "play", p: 0, id: s.hands[0][0] });
+  assert.ok(s.finished); assert.equal(s.hands[1].length, 3);
+});
+
+test("0-7: Bei 0 wandern alle Hände weiter, bei 7 Tausch mit Ziel", () => {
+  let s = setup({ rules: { sevenZero: true }, hands: [[N(0, 0), N(1, 1)], [N(3, 1), N(3, 2)], [N(2, 2), N(2, 3), N(2, 4)], [N(3, 4)]], top: N(0, 5) });
+  const before = s.hands.map(h => [...h]);
+  apply(s, { t: "play", p: 0, id: s.hands[0][0] });
+  assert.deepEqual(s.hands[1], [before[0][1]]);                    // Hand von 0 geht an 1 (Richtung 1)
+  assert.deepEqual(s.hands[0], before[3]);
+  s = setup({ rules: { sevenZero: true }, hands: [[N(0, 7), N(1, 1)], [N(3, 1), N(3, 2)], [N(2, 2), N(2, 3), N(2, 4)], [N(3, 4)]], top: N(0, 5) });
+  const h2 = [...s.hands[2]];
+  apply(s, { t: "play", p: 0, id: s.hands[0][0] });
+  assert.equal(s.pend.type, "target");
+  apply(s, { t: "target", p: 0, q: 2 });
+  assert.deepEqual(s.hands[0], h2); assert.equal(s.hands[2].length, 1); assert.equal(s.cur, 1);
+});
+
+test("Farbräumer legt alle Karten der Farbe mit ab", () => {
+  const s = setup({ extras: ["clear"], hands: [[K("clear", 0), N(0, 1), N(0, 2), N(1, 3)], [N(3, 1)], [N(3, 2)], [N(3, 4)]], top: N(0, 5) });
+  apply(s, { t: "play", p: 0, id: s.hands[0][0] });
+  assert.equal(s.hands[0].length, 1); assert.equal(topCard(s).k, "clear");
+});
+
+test("Falle: nächster Zieher bekommt 3 extra", () => {
+  const s = setup({ deck: "doppel", extras: ["trick"], hands: [[K("trick"), N(1, 1)], [N(3, 1)], [N(3, 2)], [N(3, 4)]], top: N(0, 5) });
+  apply(s, { t: "play", p: 0, id: s.hands[0][0], color: 2 });
+  apply(s, { t: "draw", p: 1 });
+  assert.equal(s.hands[1].length, 1 + 4); assert.equal(s.trick, 0);
+});
+
+test("Konter wirft den Stapel zurück", () => {
+  const s = setup({ deck: "doppel", extras: ["punch"], rules: { stack: true }, hands: [[K("d2", 0), N(0, 1)], [K("punch"), N(3, 3)], [N(2, 2)], [N(3, 4)]], top: N(0, 5) });
+  apply(s, { t: "play", p: 0, id: s.hands[0][0] });
+  apply(s, { t: "play", p: 1, id: s.hands[1][0], color: 3 });
+  assert.equal(s.hands[0].length, 3); assert.equal(s.stack, null); assert.equal(s.cur, 2);
+});
+
+test("Zündschnur: nach 5–7 Zügen 2 Karten für den, der dran ist", () => {
+  const s = setup({ deck: "doppel", extras: ["fuse"], hands: [[K("fuse", 0), N(0, 1)], [N(1, 2), N(1, 3), N(1, 4)], [N(2, 2), N(2, 3), N(2, 4)], [N(3, 2), N(3, 3), N(3, 4)]], top: N(0, 5) });
+  apply(s, { t: "play", p: 0, id: s.hands[0][0] });
+  const left = s.fuses[0].left; assert.ok(left >= 4 && left <= 6);   // erster Tick schon passiert
+  const total = () => s.hands.reduce((a, h) => a + h.length, 0);
+  const t0 = total(); let popped = false;
+  for (let i = 0; i < 8 && !popped; i++) { const p = s.cur; const before = s.hands[p].length; apply(s, { t: "draw", p }); if (s.pend?.type === "drawn") apply(s, { t: "keep", p }); if (!s.fuses.length) popped = true; }
+  assert.ok(popped, "Zündschnur ist explodiert");
+  assert.ok(total() >= t0 + 2);
+});
+
+test("Farbdruck: kann der Nächste nicht, bist du nochmal dran", () => {
+  const s = setup({ deck: "doppel", extras: ["press"], hands: [[K("press"), N(1, 1), N(1, 2)], [N(3, 1)], [N(3, 2)], [N(3, 4)]], top: N(0, 5) });
+  apply(s, { t: "play", p: 0, id: s.hands[0][0], color: 1 });
+  assert.equal(s.cur, 0);
+});
+
+test("Joker-Räumer legt alle Karten der gewählten Farbe ab", () => {
+  const s = setup({ deck: "doppel", extras: ["wclear"], hands: [[K("wclear"), N(2, 1), N(2, 2), N(1, 1)], [N(3, 1)], [N(3, 2)], [N(3, 4)]], top: N(0, 5) });
+  apply(s, { t: "play", p: 0, id: s.hands[0][0], color: 2 });
+  assert.equal(s.hands[0].length, 1);
+});
+
+test("Wende +4: Richtung dreht, der vorherige Spieler zieht und setzt aus", () => {
+  let s = setup({ deck: "doppel", extras: ["wr4"], hands: [[K("wr4"), N(1, 1)], [N(3, 1)], [N(3, 2)], [N(3, 4)]], top: N(0, 5) });
+  apply(s, { t: "play", p: 0, id: s.hands[0][0], color: 1 });
+  assert.equal(s.dir, -1); assert.equal(s.hands[3].length, 5); assert.equal(s.cur, 2);
+  s = setup({ deck: "doppel", extras: ["wr4"], rules: { stack: true }, hands: [[K("wr4"), N(1, 1)], [N(3, 1)], [N(3, 2)], [N(3, 4)]], top: N(0, 5) });
+  apply(s, { t: "play", p: 0, id: s.hands[0][0], color: 1 });
+  assert.equal(s.cur, 3); assert.equal(s.pend.type, "stack");
+  apply(s, { t: "draw", p: 3 }); assert.equal(s.hands[3].length, 5); assert.equal(s.cur, 2);
+});
+
+test("Tausch-Joker und Halbe-Hand (Überleben-Deck)", () => {
+  let s = setup({ deck: "ueberleben", hands: [[K("swap"), N(1, 1)], [N(3, 1), N(3, 2), N(3, 3)], [N(3, 2)], [N(3, 4)]], top: N(0, 5) });
+  apply(s, { t: "play", p: 0, id: s.hands[0][0], color: 1, q: 1 });
+  assert.equal(s.hands[0].length, 3); assert.equal(s.hands[1].length, 1);
+  s = setup({ deck: "ueberleben", hands: [[K("half"), N(1, 1), N(1, 2), N(1, 3), N(1, 4)], [N(3, 1)], [N(3, 2)], [N(3, 4)]], top: N(0, 5) });
+  apply(s, { t: "play", p: 0, id: s.hands[0][0], color: 1 });
+  assert.equal(s.pend.type, "give"); assert.equal(s.pend.n, 2);
+  apply(s, { t: "give", p: 0, ids: null });
+  assert.equal(s.hands[0].length, 2); assert.equal(s.hands[1].length + s.hands[2].length + s.hands[3].length, 5);
+});
+
+test("Überleben: ab 16 Karten ausgeschieden, letzter Übriger gewinnt", () => {
+  const s = setup({ deck: "ueberleben", rules: { survival: true }, n: 2, hands: [[N(0, 1), N(0, 2)], Array(15).fill(0).map((_, i) => x => x.k === "n" && x.c === 3)], top: N(2, 5), color: 2, cur: 1 });
+  apply(s, { t: "draw", p: 1 });
+  assert.ok(s.out[1]); assert.ok(s.finished); assert.equal(s.winner, 0); assert.equal(s.endReason, "survivor");
+});
+
+test("Paartisch: Team des Siegers gewinnt", () => {
+  const s = setup({ teams: "gegenueber", hands: [[N(3, 3)], [N(3, 1)], [N(0, 1)], [N(3, 4)]], top: N(0, 5), cur: 2 });
+  apply(s, { t: "play", p: 2, id: s.hands[2][0] });
+  assert.equal(s.winTeam, 0);
+});
+
+test("Reinwerfen: identische Karte außer der Reihe", () => {
+  const s = setup({ rules: { jumpIn: true }, hands: [[N(1, 1)], [N(3, 1)], [N(0, 5), N(2, 2)], [N(3, 4)]], top: N(0, 5) });
+  const j = legal(s, 2).find(a => a.t === "jump");
+  assert.ok(j);
+  apply(s, { t: "jump", p: 2, id: j.id });
+  assert.equal(s.cur, 3);
+});
+
+test("Startauswahl: 3 Karten, 4 Runden, danach 7 Karten je Spieler", () => {
+  const { s } = newGame({ deck: "doppel", extras: ["clear"], rules: { draft: true }, players: players() }, SEED);
+  assert.ok(s.hands.every(h => h.length === 3));
+  for (let r = 0; r < 4; r++) for (let i = 0; i < 4; i++) { const p = s.pend.p; apply(s, { t: "pick", p, id: s.offer[0] }); }
+  assert.ok(s.hands.every(h => h.length === 7)); assert.equal(s.offer.length, 0); assert.equal(topCard(s).k, "n");
+});
+
+test("Nachprüfbarer Zufall: Commitment und Nachrechnen", async () => {
+  const server = "f".repeat(64), player = "mein-seed";
+  const c = await commitment(server);
+  assert.equal(c, await sha256Hex(server));
+  const g1 = await gameSeed(server, player, 1), g2 = await gameSeed(server, player, 1);
+  assert.equal(g1, g2); assert.notEqual(g1, await gameSeed(server, player, 2));
+  const cfg = { deck: "basis", players: players() };
+  assert.deepEqual(newGame(cfg, g1).s.initial.hands, newGame(cfg, g2).s.initial.hands);
+});
+
+test("Mischen ist gleichverteilt (Chi-Quadrat über Positionen)", () => {
+  const n = 10, runs = 60000, cnt = Array.from({ length: n }, () => Array(n).fill(0));
+  const rng = makeRng("0123456789abcdef0123456789abcdef");
+  for (let r = 0; r < runs; r++) { const a = rng.shuffle([...Array(n).keys()]); a.forEach((v, i) => cnt[v][i]++); }
+  const exp = runs / n; let chi = 0;
+  for (const row of cnt) for (const o of row) chi += (o - exp) ** 2 / exp;
+  // 81 Freiheitsgrade: 99,9-%-Grenze ≈ 125
+  assert.ok(chi < 125, "chi² = " + chi.toFixed(1));
+});
+
+// ---------- Korrekturen aus der Gesamtprüfung (02.12.2026) ----------
+test("Doppel-Aussetzen zu zweit: wieder selbst dran", () => {
+  const s = setup({ deck: "doppel", extras: ["dskip"], n: 2, hands: [[K("dskip", 0), N(0, 3), N(0, 4)], [N(3, 1), N(3, 2)]], top: N(0, 5) });
+  apply(s, { t: "play", p: 0, id: s.hands[0][0] });
+  assert.equal(s.cur, 0);
+});
+
+test("Abgelehnte Eingabe schließt das Ruf-Fenster nicht", () => {
+  const s = setup({ hands: [[N(0, 3), N(0, 4)], [N(3, 1), N(3, 2)], [N(3, 3)], [N(3, 4)]], top: N(0, 5) });
+  apply(s, { t: "play", p: 0, id: s.hands[0][0] });          // 1 Karte, nicht gerufen
+  assert.deepEqual(s.lastOpen, { p: 0 });
+  apply(s, { t: "play", p: 2, id: s.hands[2][0] });          // Spieler 2 ist nicht dran → abgelehnt
+  assert.deepEqual(s.lastOpen, { p: 0 });
+  apply(s, { t: "catch", p: 2 });
+  assert.equal(s.hands[0].length, 3);
+});
+
+test("Ruf-Fenster läuft ab (protokolliert) – Nachspielen bleibt gleich", () => {
+  const s = setup({ hands: [[N(0, 3), N(0, 4)], [N(3, 1), N(3, 2)], [N(3, 3)], [N(3, 4)]], top: N(0, 5) });
+  apply(s, { t: "play", p: 0, id: s.hands[0][0] });
+  apply(s, { t: "lapse", p: 2 });                              // falscher Besitzer → nichts
+  assert.deepEqual(s.lastOpen, { p: 0 });
+  apply(s, { t: "lapse", p: 0 });
+  assert.equal(s.lastOpen, null);
+  assert.equal(s.log.at(-1).t, "lapse");
+});
+
+test("Tauschziel muss ein aktiver Gegner sein", () => {
+  const s = setup({ rules: { sevenZero: true }, hands: [[N(0, 7), N(0, 4), N(1, 1)], [N(3, 1)], [N(3, 2)], [N(3, 4)]], top: N(0, 5) });
+  apply(s, { t: "play", p: 0, id: s.hands[0][0] });
+  assert.equal(s.pend.type, "target");
+  for (const q of [-1, 0, 4, null, undefined, "1"]) { apply(s, { t: "target", p: 0, q }); assert.equal(s.pend?.type, "target"); }
+  apply(s, { t: "target", p: 0, q: 2 });
+  assert.equal(s.hands[0].length, 1);
+  assert.equal(s.hands[2].length, 2);
+});
+
+// ---------- Korrekturen aus der zweiten Prüfung (02.12.2026) ----------
+test("Joker-Räumer nach „Letzte!“-Ruf: kein Erwischen möglich", () => {
+  const s = setup({ deck: "doppel", extras: ["wclear"], hands: [[K("wclear"), N(1, 1)], [N(3, 1), N(3, 2)], [N(3, 2), N(3, 3)], [N(3, 4), N(3, 5)]], top: N(0, 5) });
+  apply(s, { t: "call", p: 0 });
+  apply(s, { t: "play", p: 0, id: s.hands[0][0], color: 2 });
+  assert.equal(s.lastOpen, null);
+  apply(s, { t: "catch", p: 2 });
+  assert.equal(s.hands[0].length, 1);
+});
+
+test("Joker-Räumer räumt auf 1 Karte ab: Fenster öffnet sich (ohne Ruf erwischbar)", () => {
+  const s = setup({ deck: "doppel", extras: ["wclear"], hands: [[K("wclear"), N(2, 1), N(1, 1)], [N(3, 1), N(3, 2)], [N(3, 2), N(3, 3)], [N(3, 4), N(3, 5)]], top: N(0, 5) });
+  apply(s, { t: "play", p: 0, id: s.hands[0][0], color: 2 });   // Grün gewählt → grüne 1 wird mitabgelegt
+  assert.equal(s.hands[0].length, 1);
+  assert.deepEqual(s.lastOpen, { p: 0 });
+});
+
+test("Reinwerfen: Ruf des übersprungenen Spielers verfällt", () => {
+  const s = setup({ rules: { jumpIn: true }, hands: [[N(1, 1), N(2, 2)], [N(0, 7), N(0, 8)], [N(0, 5), N(0, 6), N(0, 3)], [N(0, 4), N(0, 2)]], top: N(0, 5) });
+  apply(s, { t: "call", p: 0 });
+  assert.equal(s.armed[0], true);
+  apply(s, { t: "jump", p: 2, id: s.hands[2][0] });
+  assert.equal(s.armed[0], false);
+});
+
+test("Stapeln: wer ein +2 hat, darf auf +2 auch kein +6 legen", () => {
+  const s = setup({ deck: "doppel", extras: ["w6"], rules: { stack: true }, hands: [[K("d2", 0), N(0, 1)], [K("d2", 1), K("w6"), N(3, 3)], [N(3, 2)], [N(3, 4)]], top: N(0, 5) });
+  apply(s, { t: "play", p: 0, id: s.hands[0][0] });
+  const plays = legal(s, 1).filter(a => a.t === "play").map(a => s.cards[a.id].k);
+  assert.deepEqual(plays, ["d2"]);
+});
+
+test("Aufgeben im Überleben: Letzter, auch hinter Ausgeschiedenen", () => {
+  const s = setup({ deck: "ueberleben", rules: { survival: true }, hands: [[N(0, 1), N(0, 2)], [N(3, 1)], [N(3, 2)], [N(3, 4)]], top: N(0, 5) });
+  s.out[2] = true; s.outOrder.push(2);
+  apply(s, { t: "resign", p: 0 });
+  assert.equal(s.ranking.at(-1), 0);
+  assert.equal(s.ranking.indexOf(2), 2);
+});

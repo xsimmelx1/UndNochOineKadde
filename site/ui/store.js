@@ -1,0 +1,100 @@
+// Spielstand lokal im Gerät (localStorage). Kein Konto, kein Server, keine Datenübertragung.
+import { newWallet, LADDERS } from "../engine/economy.js";
+import { newStats, TOURNEY } from "../engine/progress.js";
+import { MODES, SPECIALS, HOUSE_RULES } from "../engine/modes.js";
+import { newGame, apply } from "../engine/game.js";
+
+const KEY = "fk:profil";
+export const STORE_KEY = KEY;
+export const VERSION = 1;
+export function freshProfile() {
+  return { v: VERSION, name: "Du", wallet: newWallet(), exp: 0, stats: newStats(), achievements: {},
+    settings: { sound: true, speed: "normal", turnTime: 0, botLevel: "gemischt", playerSeed: "" },
+    fair: [], tourney: null, running: null, gameNo: 0, last: { mode: "grund", table: {}, house: {}, specials: [] }, created: Date.now() };
+}
+// Es gibt genau ein Profil-Objekt; Import/Zurücksetzen ersetzen seinen Inhalt, nicht das Objekt (die App hält eine Referenz darauf)
+const mem = {};
+let loaded = false;
+const replaceWith = p => { for (const k of Object.keys(mem)) delete mem[k]; Object.assign(mem, p); return mem; };
+
+export function load() {
+  if (loaded) return mem;
+  loaded = true;
+  let raw = null, p = null;
+  try { raw = localStorage.getItem(KEY); } catch { raw = null; }
+  if (raw) {
+    try { p = migrate(JSON.parse(raw)); } catch { p = null; }
+    // Unlesbarer Spielstand: nicht stillschweigend überschreiben, sondern beiseitelegen
+    if (!p) try { localStorage.setItem(KEY + ":defekt:" + Date.now(), raw); } catch { /* voll */ }
+  }
+  return replaceWith(p || freshProfile());
+}
+
+const num = (x, d = 0) => (typeof x === "number" && Number.isFinite(x) ? x : d);
+const int = (x, d = 0, lo = 0, hi = Number.MAX_SAFE_INTEGER) => Math.min(hi, Math.max(lo, Math.floor(num(x, d))));
+const obj = (x, d) => (x && typeof x === "object" && !Array.isArray(x) ? x : d);
+const arr = (x, d = []) => (Array.isArray(x) ? x : d);
+const str = (x, d = "", max = 64) => (typeof x === "string" ? x.slice(0, max) : d);
+const oneOf = (x, list) => (list.includes(x) ? x : list[0]);
+
+// Alte oder fremde Stände in die aktuelle Form bringen. Jedes Feld wird auf Typ und Wertebereich geprüft –
+// Unsinn wird verworfen, statt später einen Bildschirm abstürzen zu lassen oder als HTML im Bild zu landen.
+function migrate(p) {
+  if (!obj(p, null) || !obj(p.wallet, null)) return null;
+  const f = freshProfile(), now = Date.now();
+  const w = p.wallet;
+  const wallet = { chips: int(w.chips, f.wallet.chips), supplies: arr(w.supplies).filter(t => typeof t === "number" && Number.isFinite(t) && t <= now + 60_000).slice(-10),
+    dailyLast: typeof w.dailyLast === "string" ? w.dailyLast.slice(0, 12) : null, dailyCount: int(w.dailyCount) };
+  const s0 = obj(p.stats, {}), stats = newStats();
+  for (const k of Object.keys(stats)) if (typeof stats[k] === "number") stats[k] = int(s0[k]);
+  for (const [k, m] of Object.entries(obj(s0.modes, {}))) if (MODES[k] && obj(m, null)) stats.modes[k] = { games: int(m.games), wins: int(m.wins) };
+  stats.history = arr(s0.history).filter(h => obj(h, null)).slice(-200)
+    .map(h => ({ t: num(h.t, now), mode: MODES[h.mode] ? h.mode : "grund", m: int(h.m), place: int(h.place, 0, 0, 3), delta: Math.round(num(h.delta)), chips: h.chips == null ? null : int(h.chips) }));
+  const fair = arr(p.fair).filter(r => obj(r, null) && typeof r.serverSeed === "string" && typeof r.seed === "string" && typeof r.commit === "string" && obj(r.cfg, null)
+    && Array.isArray(r.log) && Array.isArray(r.ranking) && MODES[r.mode]).slice(0, 20).map(r => ({ ...r, t: num(r.t, now), gameNo: int(r.gameNo), playerSeed: str(r.playerSeed) }));
+  const s1 = obj(p.settings, {});
+  const settings = { sound: typeof s1.sound === "boolean" ? s1.sound : f.settings.sound, speed: oneOf(s1.speed, ["normal", "schnell"]),
+    turnTime: oneOf(s1.turnTime, [0, 10, 15, 25]), botLevel: oneOf(s1.botLevel, ["gemischt", "leicht", "stark"]), playerSeed: str(s1.playerSeed) };
+  const achievements = {};
+  for (const [k, v] of Object.entries(obj(p.achievements, {}))) if (typeof v === "number") achievements[k] = v;
+  return { ...f, v: VERSION, created: num(p.created, now), name: typeof p.name === "string" && p.name.trim() ? p.name.trim().slice(0, 16) : f.name, wallet, exp: int(p.exp), stats,
+    achievements, settings, fair, running: cleanRunning(p.running), tourney: cleanTourney(p.tourney), gameNo: int(p.gameNo), last: cleanLast(p.last, f.last) };
+}
+function cleanLast(l, f) {
+  l = obj(l, {});
+  const table = {}, house = {}, h0 = obj(l.house, {});
+  for (const [k, v] of Object.entries(obj(l.table, {}))) if (MODES[k]?.ladder && Number.isInteger(v) && LADDERS[MODES[k].ladder][v]) table[k] = v;
+  for (const h of HOUSE_RULES) if (h0[h.key] === true) house[h.key] = true;
+  const specials = [...new Set(arr(l.specials).filter(k => SPECIALS.some(x => x.key === k)))];
+  return { mode: MODES[l.mode] ? l.mode : f.mode, table, house, specials };
+}
+function cleanTourney(t) {
+  t = obj(t, null);
+  if (!t || !["quali", "semi", "final", "done"].includes(t.phase)) return null;
+  const r = { phase: t.phase, round: int(t.round, 0, 0, TOURNEY.targets.length - 1), score: int(t.score, TOURNEY.start, -100000, 100000),
+    results: arr(t.results).filter(x => Number.isInteger(x) && x >= 0 && x <= 3), place: Number.isInteger(t.place) && t.place >= 0 && t.place <= 3 ? t.place : null };
+  if (t.out === "quali" || t.out === "semi") r.out = t.out;
+  return r;
+}
+// Laufende Partie nur übernehmen, wenn sie sich vollständig nachspielen lässt – sonst wäre sie weder fortsetzbar noch aufzugeben
+function cleanRunning(r) {
+  r = obj(r, null);
+  if (!r || typeof r.seed !== "string" || !Array.isArray(r.log) || !obj(r.cfg, null) || !Array.isArray(r.cfg.players) || !MODES[r.mode]) return null;
+  try { const { s } = newGame({ ...r.cfg, snap: false }, r.seed); for (const a of r.log) apply(s, a); } catch { return null; }
+  const ladder = MODES[r.mode].ladder || null, n = r.cfg.players.length;
+  return { ...r, ladder, tableIdx: ladder && LADDERS[ladder][r.tableIdx] ? r.tableIdx : 0, gameNo: int(r.gameNo), tourney: r.tourney === true,
+    serverSeed: str(r.serverSeed, "", 128), commit: str(r.commit, "", 128), playerSeed: str(r.playerSeed), started: num(r.started, Date.now()),
+    chips0: r.chips0 == null ? undefined : int(r.chips0),
+    names: Array.from({ length: n }, (_, i) => str(arr(r.names)[i], i ? "Bot" : "Du", 16)), levels: Array.from({ length: n }, (_, i) => str(arr(r.levels)[i], "mittel", 12)) };
+}
+export function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(mem)); return true; } catch { return false; }
+}
+export function exportJson() { return JSON.stringify({ app: "farbkaskade", exported: new Date().toISOString(), profile: mem }, null, 1); }
+export function importJson(text) {
+  const d = JSON.parse(text);
+  const p = migrate(d?.profile || d);
+  if (!p) throw new Error("Datei enthält keinen Spielstand.");
+  replaceWith(p); save(); return mem;
+}
+export function reset() { replaceWith(freshProfile()); save(); return mem; }

@@ -1,0 +1,111 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { settle, LADDERS, fee, maxLoss, newWallet, claimSupply, supplyState, claimDaily, dailyState, START_CHIPS } from "../site/engine/economy.js";
+import { levelOf, expNeed, expFor, recordGame, newStats, checkAchievements, ACHIEVEMENTS, newTourney, tourneyResult, tourneyPrize } from "../site/engine/progress.js";
+
+const T1 = LADDERS.grund[1], T20 = LADDERS.grund[4];
+const big = [1e9, 1e9, 1e9, 1e9];
+
+test("Leiter: Start 500, Gebühr 5 × M, maximaler Verlust steht fest", () => {
+  assert.equal(START_CHIPS, 500);
+  assert.equal(fee(1), 5); assert.equal(fee(200), 1000);
+  assert.equal(maxLoss(T1), 105);
+  assert.equal(maxLoss(LADDERS.grund[0]), 0);
+  assert.equal(LADDERS.doppel.at(-1).m, 600);
+});
+
+test("Vierertisch: Mindestverluste 40/60, Platz 1 Hälfte + Bonus, Nullsumme", () => {
+  // Platz-Reihenfolge 0,1,2,3; Punkte: 0 / 10 / 20 / 30
+  const r = settle({ ranking: [0, 1, 2, 3], points: [0, 10, 20, 30], table: T1, balances: big });
+  assert.equal(r.gain[2], -40); assert.equal(r.gain[3], -60);
+  // Bonus = min(max(1,5·10, 20), 0,25·max(50,100)) = min(20, 25) = 20
+  assert.equal(r.gain[0], 50 + 20); assert.equal(r.gain[1], 30);
+  assert.equal(r.gain.reduce((a, b) => a + b), 0);
+  assert.deepEqual(r.fee, [5, 5, 5, 5]);
+});
+
+test("Vierertisch: Handpunkte × M über dem Minimum, Deckel beim Einlass", () => {
+  const r = settle({ ranking: [0, 1, 2, 3], points: [0, 30, 90, 150], table: T1, balances: big });
+  assert.equal(r.gain[2], -90); assert.equal(r.gain[3], -100);   // 150 gedeckelt auf Einlass 100
+  assert.equal(r.gain.reduce((a, b) => a + b), 0);
+  const r20 = settle({ ranking: [0, 1, 2, 3], points: [0, 30, 50, 80], table: T20, balances: big });
+  assert.equal(r20.gain[2], -1000); assert.equal(r20.gain[3], -1500);
+});
+
+test("Niemand verliert mehr, als er hat", () => {
+  const r = settle({ ranking: [0, 1, 2, 3], points: [0, 10, 20, 30], table: T1, balances: [1e9, 1e9, 1e9, 30] });
+  assert.equal(r.fee[3], 5); assert.equal(r.gain[3], -25); assert.ok(r.broke[3]);
+  assert.equal(r.gain.reduce((a, b) => a + b), 0);
+  assert.ok(r.gain[1] >= 0);
+});
+
+test("Paartisch: Teampunkte × M, mind. 40 × M, Gewinner teilen", () => {
+  const teamOf = q => q % 2;
+  const r = settle({ ranking: [2, 0, 1, 3], points: [0, 15, 0, 10], table: T1, balances: big, teams: "gegenueber", teamOf });
+  assert.equal(r.gain[1], -40); assert.equal(r.gain[3], -40);
+  assert.equal(r.gain[0], 40); assert.equal(r.gain[2], 40);
+});
+
+test("Übungstisch ×0: keine Chips bewegt", () => {
+  const r = settle({ ranking: [0, 1, 2, 3], points: [0, 10, 20, 30], table: LADDERS.grund[0], balances: big });
+  assert.deepEqual(r.delta, [0, 0, 0, 0]);
+});
+
+test("Nachschub: unter 300 → +300, höchstens 2× in 24 h", () => {
+  const w = newWallet(); w.chips = 100;
+  const t0 = 1_000_000;
+  assert.equal(claimSupply(w, t0), 300); assert.equal(w.chips, 400);
+  assert.equal(claimSupply(w, t0 + 1), 0, "über 300 → nichts");
+  w.chips = 0; assert.equal(claimSupply(w, t0 + 2), 300);
+  w.chips = 0; assert.equal(claimSupply(w, t0 + 3), 0, "drittes Mal gesperrt");
+  assert.ok(supplyState(w, t0 + 3).nextAt > t0);
+  assert.equal(claimSupply(w, t0 + 24 * 3600 * 1000 + 1), 300);
+});
+
+test("Tagesbonus: einmal je Tag, Tag 7 = 300, kein Reset nach Pause", () => {
+  const w = newWallet(); const d = i => new Date(2026, 0, 1 + i * 3);
+  let sum = 0; for (let i = 0; i < 7; i++) { sum += claimDaily(w, d(i)); assert.equal(claimDaily(w, d(i)), 0); }
+  assert.equal(sum, 6 * 50 + 300);
+  assert.equal(dailyState(w, d(7)).day, 1);
+});
+
+test("Level-Kurve und EXP", () => {
+  assert.equal(expNeed(1), 12); assert.equal(expNeed(10), 70);
+  assert.equal(levelOf(0).level, 1); assert.equal(levelOf(12).level, 2);
+  assert.deepEqual([0, 1, 2, 3].map(place => expFor({ place, n: 4 })), [9, 8, 2, 1]);
+  assert.equal(expFor({ teams: true, teamWon: true }), 8); assert.equal(expFor({ teams: true, teamWon: false }), 3);
+});
+
+test("Statistik und Erfolge", () => {
+  assert.equal(ACHIEVEMENTS.length, 40);
+  assert.equal(new Set(ACHIEVEMENTS.map(a => a.key)).size, 40);
+  const p = { exp: 0, stats: newStats(), achievements: {} };
+  recordGame(p.stats, { mode: "grund", m: 1, place: 0, n: 4, drawn: 0, played: 7, delta: 120, maxHand: 7 });
+  const fresh = checkAchievements(p).map(a => a.key);
+  assert.ok(fresh.includes("first") && fresh.includes("win1") && fresh.includes("perfect"));
+  assert.equal(checkAchievements(p).length, 0, "nicht doppelt");
+});
+
+test("Stufenturnier: Ziele, Halbfinale, Finale, Preise", () => {
+  let t = newTourney();
+  for (let i = 0; i < 8; i++) t = tourneyResult(t, 1);     // je +100 → 500…1200, Ziel 1.400 in Runde 7 verfehlt
+  assert.equal(t.phase, "done"); assert.equal(t.out, "quali");
+  t = newTourney();
+  for (let i = 0; i < 8; i++) t = tourneyResult(t, 0);     // je +300
+  assert.equal(t.phase, "semi");
+  t = tourneyResult(t, 1); assert.equal(t.phase, "final");
+  t = tourneyResult(t, 0); assert.equal(t.place, 0); assert.equal(tourneyPrize(t), 3000);
+});
+
+test("Aufgeben zählt nicht als Überleben, Perfekt nur bei eigenem Sieg", async () => {
+  const { newStats, recordGame } = await import("../site/engine/progress.js");
+  const st = newStats();
+  recordGame(st, { mode: "ueberleben", place: 3, n: 4, out: false, resigned: true, drawn: 0 });
+  assert.equal(st.survivals, 0);
+  recordGame(st, { mode: "ueberleben", place: 0, n: 4, out: false, drawn: 3 });
+  assert.equal(st.survivals, 1);
+  recordGame(st, { mode: "paar", place: 1, n: 4, teams: true, teamWon: true, drawn: 0 });
+  assert.equal(st.perfect, 0);
+  recordGame(st, { mode: "paar", place: 0, n: 4, teams: true, teamWon: true, drawn: 0 });
+  assert.equal(st.perfect, 1);
+});
