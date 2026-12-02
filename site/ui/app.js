@@ -44,7 +44,7 @@ function topbar(mode = "app") {
   if (mode === "none") { tb.hidden = true; return; }
   tb.hidden = false;
   const L = lvl();
-  tb.innerHTML = `<button class="logo" data-go="lobby">${LOGO_SVG(30)}<span>Farbkaskade</span></button><div class="grow"></div>
+  tb.innerHTML = `<button class="logo" data-go="lobby">${LOGO_SVG(30)}<span>UNOK</span></button><div class="grow"></div>
     <div class="pill"><span class="chip-ico"></span><span id="chips">${fmt(P.wallet.chips)}</span></div>
     <button class="lvl" style="--p:${(L.into / L.need * 100).toFixed(0)}" data-go="profil" aria-label="Level ${L.level}"><span>${L.level}</span></button>
     <button class="icon-btn" data-go="einst" aria-label="Einstellungen">${ICON.gear}</button>`;
@@ -317,7 +317,7 @@ const verifyText = r => `${r.commitOk ? "✔" : "✘"} Fingerabdruck passt zum S
 function fairness() {
   topbar();
   const s = screen(`${backLink}<h2>Fairness</h2>
-    <p>So stellt Farbkaskade sicher, dass niemand dreht – auch die App selbst nicht:</p>
+    <p>So stellt UNOK sicher, dass niemand dreht – auch die App selbst nicht:</p>
     <div class="stack" style="font-size:15px">
       <p><b>1. Vor dem Austeilen:</b> Ein geheimer Zufalls-Seed wird erzeugt. Sein SHA-256-Fingerabdruck wird dir sofort gezeigt. Ändern lässt er sich danach nicht mehr, ohne dass der Fingerabdruck nicht mehr passt.</p>
       <p><b>2. Dein Seed:</b> Du kannst eigenen Text beisteuern. Gemischt wird mit SHA-256(geheimer Seed : dein Seed : Partie-Nr.).</p>
@@ -398,9 +398,9 @@ function settings() {
     <h3>Spielstand</h3><p>Alles liegt nur auf diesem Gerät. Zum Umziehen exportieren und auf dem neuen Gerät importieren.</p>
     <div class="row wrap"><button class="btn ghost small" data-x="export">Exportieren</button><button class="btn ghost small" data-x="import">Importieren</button><button class="btn red small" data-x="reset">Zurücksetzen</button></div>
     <input type="file" id="file" accept="application/json,.json" hidden>
-    <h3>Datenschutz</h3><p>Farbkaskade sammelt keine Daten, hat keine Werbung und kein Tracking. Es gibt kein Konto. Der Spielstand bleibt im Speicher dieses Browsers bzw. dieser App.</p>
+    <h3>Datenschutz</h3><p>UNOK sammelt keine Daten, hat keine Werbung und kein Tracking. Es gibt kein Konto. Der Spielstand bleibt im Speicher dieses Browsers bzw. dieser App.</p>
     <h3>Lizenzen</h3><p>Eigener Code und eigene Grafik. Schrift „Fredoka“ unter SIL Open Font License 1.1. Klänge werden im Gerät erzeugt.</p><p><button class="btn ghost small" data-lic>Lizenztexte anzeigen</button></p>
-    <p class="note">Farbkaskade · Version 0.2.1</p>`);
+    <p class="note">UNOK – UndNochOineKadde · Version 0.2.2</p>`);
   s.querySelector("[data-lic]").onclick = async () => {
     let txt = "";
     for (const f of ["assets/LIZENZEN.txt", "assets/fonts/OFL.txt"]) { try { txt += (await (await fetch(f)).text()) + "\n\n"; } catch { /* offline ohne Cache */ } }
@@ -417,7 +417,7 @@ function settings() {
   s.querySelector('[data-x="export"]').onclick = () => {
     const json = store.exportJson();
     try {
-      const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([json], { type: "application/json" })); a.download = `farbkaskade-spielstand-${new Date().toISOString().slice(0, 10)}.json`;
+      const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([json], { type: "application/json" })); a.download = `unok-spielstand-${new Date().toISOString().slice(0, 10)}.json`;
       document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
     } catch { /* kein Download möglich */ }
     const sh = modal.open(`<h2>Spielstand exportiert</h2><p>Falls kein Download startet: Text kopieren und auf dem neuen Gerät unter „Importieren“ einfügen.</p>

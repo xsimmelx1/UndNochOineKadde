@@ -1,7 +1,7 @@
 {
-  "name": "Farbkaskade",
-  "short_name": "Farbkaskade",
-  "description": "Faires Farbkartenspiel gegen markierte Bots – Spielgeld, offene Regeln, nachprüfbares Mischen.",
+  "name": "UNOK – UndNochOineKadde",
+  "short_name": "UNOK",
+  "description": "UndNochOineKadde – faires Farbkartenspiel gegen markierte Bots – Spielgeld, offene Regeln, nachprüfbares Mischen.",
   "lang": "de",
   "start_url": "./index.html",
   "scope": "./",

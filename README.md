@@ -1,4 +1,4 @@
-# Farbkaskade
+# UNOK – UndNochOineKadde
 
 Ein faires Farbkartenspiel im Browser, das sich installieren lässt (PWA). Gespielt wird gegen Bots. Die Bots sind als Bots markiert und sehen nur, was du auch siehst. Es gibt nur Spielgeld, das man nicht kaufen und nicht auszahlen kann. Es gibt keine Werbung und kein Tracking.
 
