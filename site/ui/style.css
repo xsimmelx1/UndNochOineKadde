@@ -142,8 +142,15 @@ textarea.field { display: block; font-family: ui-monospace, Consolas, monospace;
 .seat .nm { font-weight: 700; font-size: 14px; max-width: 98px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .badge { font-size: 10.5px; font-weight: 700; letter-spacing: .4px; padding: 1px 7px; border-radius: 99px; background: rgba(0,0,0,.4); color: var(--ink2); text-transform: uppercase; }
 .badge.team { background: rgba(61,220,132,.25); color: #b8ffd8; }
-.fan { position: relative; height: 34px; width: 80px; }
-.fan i { position: absolute; left: 50%; top: 0; width: 22px; height: 33px; border-radius: 4px; transform-origin: 50% 120%; overflow: hidden; box-shadow: 0 1px 2px rgba(0,0,0,.4); }
+.fan { position: relative; height: calc(var(--ch) * .56); width: 104px; margin-top: 2px; pointer-events: none; }
+.fan i { position: absolute; left: 50%; top: 0; width: calc(var(--cw) * .5); height: calc(var(--ch) * .5); margin-left: calc(var(--cw) * -.25); border-radius: 4px; transform-origin: 50% 180%; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,.55); transition: transform .3s cubic-bezier(.3,1.3,.5,1); }
+.seat.turn .fan i:nth-child(odd) { animation: mull 1.6s ease-in-out infinite; }
+@keyframes mull { 50% { margin-top: -4px; } }
+.think { position: absolute; left: -18px; top: -6px; display: none; gap: 3px; padding: 5px 6px; border-radius: 10px 10px 2px 10px; background: #fff; box-shadow: 0 2px 0 rgba(0,0,0,.25); }
+.think i { width: 5px; height: 5px; border-radius: 50%; background: #1b1240; animation: dots 1s ease-in-out infinite; }
+.think i:nth-child(2) { animation-delay: .15s; } .think i:nth-child(3) { animation-delay: .3s; }
+@keyframes dots { 0%, 60%, 100% { opacity: .3; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-3px); } }
+.seat.turn .think { display: flex; }
 .fan i svg { width: 100%; height: 100%; display: block; }
 .mid { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 26px; }
 .pile { position: relative; width: var(--cw); height: var(--ch); }
@@ -156,9 +163,9 @@ textarea.field { display: block; font-family: ui-monospace, Consolas, monospace;
 .discard { width: calc(var(--cw) * 1.15); height: calc(var(--ch) * 1.15); }
 .colorring { position: absolute; left: 50%; top: 50%; width: 170px; height: 170px; margin: -85px 0 0 -85px; border-radius: 50%; pointer-events: none;
   background: radial-gradient(closest-side, transparent 78%, var(--cc) 80%, transparent 100%); opacity: .55; transition: background .3s; }
-.dirring { position: absolute; left: 50%; top: 50%; width: 210px; height: 210px; margin: -105px 0 0 -105px; pointer-events: none; opacity: .35; transition: transform .6s cubic-bezier(.3,1.4,.5,1); }
-.dirring svg { width: 100%; height: 100%; animation: spin 14s linear infinite; }
-.dirring.ccw svg { animation-direction: reverse; }
+.dirring { position: absolute; left: 50%; top: 50%; width: 214px; height: 214px; margin: -107px 0 0 -107px; pointer-events: none; opacity: .45; transition: transform .7s cubic-bezier(.3,1.4,.5,1); }
+.dirring svg { width: 100%; height: 100%; display: block; animation: spin 12s linear infinite; }
+.dirring.ccw { transform: scaleX(-1); }   /* gespiegelt: Pfeilspitzen zeigen gegen den Uhrzeigersinn, Drehung läuft mit */
 @keyframes spin { to { transform: rotate(360deg); } }
 .colortag { position: absolute; left: 50%; top: calc(50% + 74px); transform: translateX(-50%); display: flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 700; padding: 3px 10px 3px 6px; border-radius: 99px; background: rgba(0,0,0,.35); white-space: nowrap; }
 .colortag svg { width: 16px; height: 16px; }
@@ -188,6 +195,13 @@ textarea.field { display: block; font-family: ui-monospace, Consolas, monospace;
 .bubble.red { background: var(--bad); color: #fff; } .bubble.gold { background: var(--gold); color: #3b1d00; } .bubble.green { background: var(--good); color: #03311b; }
 .fly { position: fixed; left: 0; top: 0; z-index: 44; pointer-events: none; will-change: transform; filter: drop-shadow(0 6px 8px rgba(0,0,0,.45)); }
 .fly svg { width: 100%; height: 100%; display: block; }
+.stamp { position: fixed; z-index: 46; pointer-events: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border-radius: 50%; color: #fff; font-weight: 700;
+  background: radial-gradient(circle at 35% 30%, rgba(255,255,255,.35), transparent 60%), var(--st, #6c4cff); box-shadow: 0 6px 0 rgba(0,0,0,.28), 0 0 0 4px rgba(255,255,255,.85), 0 0 28px var(--st, #6c4cff); }
+.stamp.red { --st: #e23a45; } .stamp.gold { --st: #f2a900; } .stamp.green { --st: #17a868; }
+.stamp svg { width: 46%; height: 46%; } .stamp b { font-size: 12px; letter-spacing: .3px; white-space: nowrap; text-shadow: 0 1px 2px rgba(0,0,0,.4); }
+.stamp .num { font-size: 1.15em; line-height: 1; text-shadow: 0 3px 0 rgba(0,0,0,.3); }
+.impact { position: fixed; z-index: 43; pointer-events: none; border-radius: 22%; border: 4px solid #fff; }
+.spark { position: fixed; z-index: 46; pointer-events: none; width: 16px; height: 4px; margin-top: -2px; border-radius: 2px; transform-origin: 0 50%; }
 .wave { position: fixed; z-index: 1; pointer-events: none; border-radius: 50%; }
 .offerbox { position: absolute; left: 8px; right: 8px; top: 50%; transform: translateY(-50%); z-index: 5; padding: 12px 8px 14px; border-radius: 22px; background: rgba(20,12,50,.88); border: 1px solid var(--line); backdrop-filter: blur(4px); box-shadow: 0 10px 30px rgba(0,0,0,.4); }
 .offer { display: flex; justify-content: center; gap: 6px; }
@@ -250,5 +264,6 @@ table.t td.r, table.t th.r { text-align: right; }
 @media (max-width: 370px) { #topbar { gap: 8px; } #topbar .logo { font-size: 16px; } }
 @media (min-width: 500px) and (min-height: 701px) { :root { --cw: 70px; --ch: 105px; } }
 @media (min-width: 700px) and (min-height: 900px) { :root { --cw: 86px; --ch: 129px; } }
-@media (max-height: 700px) { :root { --cw: 52px; --ch: 78px; } .seat .fan { display: none; } }
+@media (max-height: 700px) { :root { --cw: 52px; --ch: 78px; } .seat .fan { width: 88px; }
+  .dirring { width: 184px; height: 184px; margin: -92px 0 0 -92px; } .colorring { width: 150px; height: 150px; margin: -75px 0 0 -75px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .001s !important; animation-iteration-count: 1 !important; transition-duration: .001s !important; } }

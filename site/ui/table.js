@@ -14,6 +14,10 @@ const AV = [["#ffb347", "#ff6a3d"], ["#5ee7df", "#2a8fd6"], ["#f78fb3", "#c2418b
 const ROBOT = `<svg class="robot" viewBox="0 0 32 32" fill="#fff" aria-hidden="true"><rect x="6" y="9" width="20" height="16" rx="5"/><rect x="15" y="3" width="2" height="6" rx="1"/><circle cx="16" cy="3" r="2.2"/><circle cx="12" cy="17" r="2.6" fill="#2a1d63"/><circle cx="20" cy="17" r="2.6" fill="#2a1d63"/><rect x="11" y="21.5" width="10" height="2" rx="1" fill="#2a1d63"/><rect x="2.5" y="14" width="3" height="7" rx="1.5"/><rect x="26.5" y="14" width="3" height="7" rx="1.5"/></svg>`;
 const POS = { 2: ["me", "top"], 3: ["me", "left", "right"], 4: ["me", "left", "top", "right"] };
 const kindOrder = ["n", "d2", "skip", "dskip", "rev", "clear", "dclear", "fuse", "w", "w4", "w6", "wr4", "wr6", "trick", "punch", "press", "wclear", "swap", "half"];
+const ICON = {
+  skip: `<svg viewBox="0 0 48 48" fill="none" stroke="#fff" stroke-width="5.5" stroke-linecap="round"><circle cx="24" cy="24" r="17"/><path d="M12 36L36 12"/></svg>`,
+  rev: `<svg viewBox="0 0 48 48" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 20a15 15 0 0 1 26-7"/><path d="M38 6v8h-8"/><path d="M38 28a15 15 0 0 1-26 7"/><path d="M10 42v-8h8"/></svg>`,
+};
 const rotOf = id => ((id * 37) % 25) - 12;                        // feste „Wurf“-Drehung je Karte
 
 let T = null;   // aktueller Tisch
@@ -33,7 +37,7 @@ export function startTable(opts) {
   T = { s, opts, n: cfg.players.length, gen: 0, timers: [], busy: false, botRng: makeRng(botSeed), handEls: new Map(), turnTimer: null,
     paused: false, deferred: [], pendingAdvance: false, turnKey: null, turnLeft: 0 };
   buildDom();
-  if (ev.length) run(ev); else { renderSnap(snapshot(s)); advance(); }
+  if (ev.length) run(ev); else { renderSnap(snapshot(s)); T.ready = true; advance(); }
   autoPause();
   return T;
 }
@@ -78,7 +82,7 @@ function buildDom() {
   const { s, opts } = T;
   const seats = s.hands.map((_, p) => p === ME ? "" : `
     <div class="seat pos-${seatPos(p)}" data-seat="${p}">
-      <div class="avatar" style="--a1:${AV[p][0]};--a2:${AV[p][1]}">${ROBOT}<div class="ring"></div><div class="cnt">0</div></div>
+      <div class="avatar" style="--a1:${AV[p][0]};--a2:${AV[p][1]}">${ROBOT}<div class="ring"></div><div class="cnt">0</div><div class="think" aria-hidden="true"><i></i><i></i><i></i></div></div>
       <div class="nm">${esc(opts.names[p])}</div>
       <div class="badge ${isPartner(p) ? "team" : ""}">${isPartner(p) ? "Partner · " : ""}Bot · ${opts.levels[p]}</div>
       <div class="fan"></div>
@@ -93,7 +97,7 @@ function buildDom() {
     </div>
     <div class="arena">
       ${seats}
-      <div class="dirring"><svg viewBox="0 0 100 100" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"><path d="M50 6A44 44 0 0 1 94 50"/><path d="M88 41l6 9 7-8"/><path d="M50 94A44 44 0 0 1 6 50"/><path d="M12 59l-6-9-7 8"/></svg></div>
+      <div class="dirring" aria-hidden="true"><svg viewBox="-6 -6 112 112"><g fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round"><path d="M56 6.4A44 44 0 0 1 93.6 44"/><path d="M44 93.6A44 44 0 0 1 6.4 56"/></g><g fill="#fff"><path d="M86.5 43h15L94 56z"/><path d="M-1.5 57h15L6 44z"/></g></svg></div>
       <div class="colorring"></div>
       <div class="mid">
         <div class="pile drawpile" id="drawpile" role="button" aria-label="Nachziehstapel"><div class="c">${BACK_SVG}</div><div class="c">${BACK_SVG}</div><div class="c">${BACK_SVG}</div><div class="n"></div></div>
@@ -137,9 +141,15 @@ function renderSnap(sn) {
     const k = sn.hands[p].length;
     el.classList.toggle("out", sn.out[p]);
     el.classList.toggle("turn", sn.cur === p && !s.finished);
-    const cnt = el.querySelector(".cnt"); cnt.textContent = k; cnt.classList.toggle("one", k === 1);
-    const fan = el.querySelector(".fan"), show = Math.min(k, 9);
-    if (fan.childElementCount !== show) fan.innerHTML = Array.from({ length: show }, (_, i) => { const a = (i - (show - 1) / 2) * 9; return `<i style="transform:translateX(-50%) rotate(${a}deg)">${BACK_SVG}</i>`; }).join("");
+    const cnt = el.querySelector(".cnt");
+    if (cnt.textContent !== String(k)) { const grew = +cnt.textContent < k; cnt.textContent = k; if (T.ready) fx.pulse(cnt, grew ? 1.35 : 1.2); }
+    cnt.classList.toggle("one", k === 1);
+    const fan = el.querySelector(".fan"), show = Math.min(k, 10), added = [];
+    while (fan.childElementCount < show) { const c = document.createElement("i"); c.innerHTML = BACK_SVG; fan.appendChild(c); added.push(c); }
+    while (fan.childElementCount > show) fan.lastElementChild.remove();
+    const spread = show > 1 ? Math.min(10, 64 / (show - 1)) : 0;
+    [...fan.children].forEach((c, i) => { c.style.transform = `rotate(${((i - (show - 1) / 2) * spread).toFixed(1)}deg)`; });
+    if (T.ready) added.forEach(fx.popIn);
   }
   $("#meinfo").classList.toggle("turn", sn.cur === ME && !s.finished);
   // Ablage: die obersten Karten leicht verdreht
@@ -226,7 +236,7 @@ async function run(ev) {
   t.busy = true; controls();
   for (const e of ev) { if (T !== t || t.gen !== g) return; try { await animate(e); } catch (err) { console.error(err); } }
   if (T !== t || t.gen !== g) return;
-  t.busy = false;
+  t.busy = false; t.ready = true;
   renderSnap(snapshot(t.s));
   advance();
 }
@@ -284,7 +294,7 @@ function humanTurn() {
   // Derselbe Zug (z. B. nach „Letzte!“) läuft mit der Restzeit weiter, statt neu zu starten
   const key = `${s.turn}:${s.cur}:${pd?.type || ""}:${s.log.filter(a => a.p === ME && a.t !== "call").length}`;
   const fresh = key !== T.turnKey;
-  if (fresh) snd("turn");
+  if (fresh) { snd("turn"); fx.hop([...document.querySelectorAll("#hand .c.ok")]); }
   const secs = T.opts.settings?.turnTime || 0;
   if (!secs || s.out[ME]) return;
   if (fresh) { T.turnKey = key; T.turnLeft = secs * 1000; }
@@ -348,7 +358,7 @@ function controls() {
   box.querySelectorAll("[data-a]").forEach(el => el.onclick = () => {
     const a = el.dataset.a;
     if (a === "playdrawn") { const id = s.pend.id; return isWild(s.cards[id]) ? colorPicker(id) : act({ t: "play", p: ME, id }); }
-    if (a === "call") { fx.bubble("Letzte!", seatRect(ME), "gold"); snd("last"); }
+    if (a === "call") { fx.burst(seatRect(ME), "#ffc23d", 14); fx.bubble("Letzte!", seatRect(ME), "gold"); snd("last"); }
     act({ t: a, p: ME });
   });
   $("#drawpile").classList.toggle("can", st.myTurn && !pd && !st.play.size);
@@ -415,6 +425,13 @@ function menu() {
 }
 
 // ---------- Animation je Ereignis ----------
+// Karte ist auf der Ablage gelandet: Ring in Kartenfarbe, Ablage federt kurz
+function landFx(id) {
+  if (!T) return;                                                 // Tisch wurde während des Flugs geschlossen
+  const D = $("#discard"), c = T.s.cards[id];
+  fx.ring(isWild(c) ? "#ffffff" : (PAL[c.c] || PAL[0]).b, fx.rectOf(D));
+  fx.pulse(D, 1.07);
+}
 async function animate(e) {
   const sn = e.snap, D = $("#discard"), P = $("#drawpile");
   const dr = () => fx.rectOf(D), pr = () => fx.rectOf(P.querySelector(".c"));
@@ -424,8 +441,10 @@ async function animate(e) {
     case "deal": {
       const empty = { ...sn, hands: sn.hands.map(() => []), top: [] };
       renderSnap(empty);
+      snd("shuffle"); await fx.riffle(P); await fx.riffle(P, 500);
+      if (!T) return;
+      T.ready = true;
       const per = sn.hands[0].length, jobs = [];
-      snd("shuffle");
       for (let r = 0; r < per; r++) for (let i = 0; i < T.n; i++) {
         const p = (e.first + i) % T.n, k = r * T.n + i;
         jobs.push(fx.fly(BACK_SVG, pr(), target(p), { ms: 300, delay: k * 32, arc: -20, rot: p === ME ? 0 : 10 }));
@@ -441,7 +460,7 @@ async function animate(e) {
       const from = el ? fx.rectOf(el) : cardRectAt(seatRect(e.p), 0.5);
       if (el) el.style.visibility = "hidden";
       await fx.fly(faceHtml(e.id), from, cardRectAt(dr(), 1.15), { ms: 360, rot: rotOf(e.id), rot0: el ? 0 : -20, arc: -30 });
-      snd("card");
+      snd("card"); landFx(e.id);
       break;
     }
     case "clear": {
@@ -459,15 +478,20 @@ async function animate(e) {
       if (e.ids.length >= 3) fx.bubble("+" + e.ids.length, seatRect(e.p), "red");
       break;
     }
-    case "color": snd("color"); fx.wave(PAL[e.color].b, dr()); renderSnap(sn); await fx.wait(250); break;
-    case "reverse": snd("reverse"); renderSnap(sn); fx.pulse($(".dirring"), 1.2); fx.bubble("Richtung!", dr(), "gold", 800); await fx.wait(250); break;
-    case "skip": snd("skip"); fx.bubble(e.n === 2 ? "2× Aussetzen" : "Aussetzen", seatRect(e.p), "red"); fx.shake(seatEl(e.p)); await fx.wait(350); break;
-    case "hit": snd("hit"); fx.bubble("+" + e.n, seatRect(e.p), "red"); await fx.wait(200); break;
+    case "color": snd("color"); fx.wave(PAL[e.color].b, dr()); renderSnap(sn); fx.pulse($(".colorring"), 1.12); fx.burst(dr(), PAL[e.color].b, 14); await fx.wait(300); break;
+    case "reverse": {
+      snd("reverse"); renderSnap(sn);                               // Pfeile klappen in die neue Richtung um
+      const dir = $(".dirring"); if (dir && !matchMedia("(prefers-reduced-motion: reduce)").matches) dir.animate([{ opacity: 0.45 }, { opacity: 1 }, { opacity: 0.45 }], { duration: fx.dur(1000) });
+      fx.stamp(ICON.rev + "<b>Richtung!</b>", dr(), { cls: "gold", size: 120, spin: 180 });
+      await fx.wait(550); break;
+    }
+    case "skip": snd("skip"); fx.stamp(ICON.skip + `<b>${e.n === 2 ? "2× Aussetzen" : "Aussetzen"}</b>`, seatRect(e.p), { cls: "red", size: 92 }); fx.shake(seatEl(e.p)); await fx.wait(450); break;
+    case "hit": snd("hit"); fx.stamp(`<span class="num">+${e.n}</span>`, dr(), { cls: "red", size: 104, to: seatRect(e.p), ms: 800 }); await fx.wait(520); fx.shake(seatEl(e.p)); break;
     case "stack": renderSnap(sn); snd("hit"); fx.pulse($("#stackbadge"), 1.3); await fx.wait(200); break;
     case "trick": fx.bubble(`Falle! +${e.extra}`, seatRect(e.p), "red"); await fx.wait(300); break;
     case "trickset": fx.bubble("Falle gestellt", dr(), "gold"); await fx.wait(250); break;
     case "fuse": fx.bubble("Zündschnur brennt", dr(), "gold"); await fx.wait(250); break;
-    case "pop": snd("boom"); fx.shake($(".table")); fx.bubble(`Bumm! +${2 * e.n}`, seatRect(e.p), "red", 1300); await fx.wait(450); break;
+    case "pop": snd("boom"); fx.shake($(".table")); fx.burst(seatRect(e.p), "#ff6b3d", 18, 1.6); fx.bubble(`Bumm! +${2 * e.n}`, seatRect(e.p), "red", 1300); await fx.wait(450); break;
     case "countdown": renderSnap(sn); break;
     case "forced": fx.bubble("Countdown: alle ziehen", dr(), "red"); await fx.wait(400); break;
     case "out": renderSnap(sn); fx.bubble("Raus!", seatRect(e.p), "red", 1400); snd("lose"); await fx.wait(500); break;
@@ -480,8 +504,8 @@ async function animate(e) {
       await Promise.all(pairs.map(([a, b], i) => fx.fly(BACK_SVG, cardRectAt(seatRect(a), 0.5), cardRectAt(seatRect(b), 0.5), { ms: 450, delay: i * 60 })));
       break;
     }
-    case "caught": snd("caught"); fx.bubble("Erwischt! +2", seatRect(e.p), "red", 1300); fx.shake(seatEl(e.p)); await fx.wait(350); break;
-    case "called": case "call": if (e.p !== ME) { fx.bubble("Letzte!", seatRect(e.p), "gold"); snd("last"); } await fx.wait(250); break;
+    case "caught": snd("caught"); fx.burst(seatRect(e.p), "#ff5a6a", 12); fx.bubble("Erwischt! +2", seatRect(e.p), "red", 1300); fx.shake(seatEl(e.p)); await fx.wait(350); break;
+    case "called": case "call": if (e.p !== ME) { fx.burst(seatRect(e.p), "#ffc23d", 14); fx.bubble("Letzte!", seatRect(e.p), "gold"); snd("last"); } await fx.wait(250); break;
     case "challenge": fx.bubble(e.ok ? "Prüfung: unerlaubt! +4" : "Prüfung: war erlaubt – +6", seatRect(e.ok ? e.off : e.p), e.ok ? "green" : "red", 1600); snd(e.ok ? "caught" : "hit"); await fx.wait(600); break;
     case "offer": renderSnap(sn); break;
     case "pick": {
@@ -491,7 +515,7 @@ async function animate(e) {
       await fx.fly(e.p === ME ? faceHtml(e.id) : BACK_SVG, from, target(e.p), { ms: 320 });
       break;
     }
-    case "reshuffle": snd("shuffle"); fx.bubble("Neu gemischt", pr(), "", 900); await fx.wait(300); break;
+    case "reshuffle": snd("shuffle"); fx.bubble("Neu gemischt", pr(), "", 900); await fx.riffle(P); break;
     case "end": renderSnap(sn); break;
   }
   renderSnap(sn);

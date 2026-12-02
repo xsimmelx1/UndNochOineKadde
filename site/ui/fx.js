@@ -24,7 +24,7 @@ export function fly(html, a, b, { ms = 380, rot = 0, rot0 = 0, arc = -40, delay 
     { transform: t(0, 0, rot0, 1, 1) },
     { transform: t(dx * 0.5, dy * 0.5 + arc, (rot0 + rot) / 2, (1 + sx) / 2 * 1.08, (1 + sy) / 2 * 1.08), offset: 0.5 },
     { transform: t(dx, dy, rot, sx, sy) },
-  ], { duration: dur(ms), delay: dur(delay), easing: "cubic-bezier(.3,.7,.4,1)", fill: "forwards" });
+  ], { duration: dur(ms), delay: dur(delay), easing: "cubic-bezier(.3,.7,.4,1)", fill: "both" });
   if (flipTo) setTimeout(() => { el.innerHTML = flipTo; }, dur(delay + ms * 0.5));
   return done(anim).then(() => el.remove(), () => el.remove());
 }
@@ -68,6 +68,74 @@ export function pulse(el, scale = 1.15) {
 export function shake(el) {
   if (!el || reduced()) return;
   el.animate([{ transform: "translateX(0)" }, { transform: "translateX(-6px)" }, { transform: "translateX(6px)" }, { transform: "translateX(-4px)" }, { transform: "translateX(0)" }], { duration: dur(360), composite: "add" });
+}
+
+// Großes Effekt-Symbol (Aussetzen, Richtungswechsel, +4 …): springt auf und fliegt optional zum Ziel
+export function stamp(html, r, { cls = "", ms = 950, to = null, size = 110, spin = 0 } = {}) {
+  if (!r) return Promise.resolve();
+  const el = document.createElement("div");
+  el.className = "stamp " + cls; el.innerHTML = html;
+  const x = r.left + r.width / 2 - size / 2, y = r.top + r.height / 2 - size / 2;
+  Object.assign(el.style, { left: x + "px", top: y + "px", width: size + "px", height: size + "px", fontSize: Math.round(size * 0.4) + "px" });
+  document.body.appendChild(el);
+  const dx = to ? to.left + to.width / 2 - (x + size / 2) : 0, dy = to ? to.top + to.height / 2 - (y + size / 2) : 0;
+  const anim = reduced()
+    ? el.animate([{ opacity: 1 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }], { duration: Math.round(ms * 1.2), fill: "forwards" })
+    : el.animate([
+      { transform: `scale(.2) rotate(${-20 - spin}deg)`, opacity: 0 },
+      { transform: `scale(1.18) rotate(${-spin * 0.3}deg)`, opacity: 1, offset: 0.22 },
+      { transform: "scale(1) rotate(0deg)", opacity: 1, offset: 0.62 },
+      to ? { transform: `translate(${dx}px, ${dy}px) scale(.25)`, opacity: 0.25 } : { transform: "scale(1.35)", opacity: 0 },
+    ], { duration: dur(ms), easing: "cubic-bezier(.3,.7,.4,1)", fill: "forwards" });
+  return done(anim).then(() => el.remove(), () => el.remove());
+}
+
+// Aufprall-Ring in Kartenfarbe (z. B. wenn eine Karte auf der Ablage landet)
+export function ring(color, r, { size = 1.9, ms = 520 } = {}) {
+  if (!r || reduced()) return;
+  const el = document.createElement("div"); el.className = "impact";
+  const d = Math.max(r.width, r.height) * 1.1;
+  Object.assign(el.style, { left: r.left + r.width / 2 - d / 2 + "px", top: r.top + r.height / 2 - d / 2 + "px", width: d + "px", height: d + "px", borderColor: color, boxShadow: `0 0 18px ${color}, inset 0 0 12px ${color}` });
+  document.body.appendChild(el);
+  done(el.animate([{ transform: "scale(.6)", opacity: 0.95 }, { transform: `scale(${size})`, opacity: 0 }], { duration: dur(ms), easing: "ease-out" })).then(() => el.remove(), () => el.remove());
+}
+
+// Funken-Strahlen rund um ein Rechteck
+export function burst(r, color = "#ffc23d", n = 12, reach = 1) {
+  if (!r || reduced()) return;
+  const cx = r.left + r.width / 2, cy = r.top + r.height / 2, r0 = Math.max(r.width, r.height) / 2;
+  for (let i = 0; i < n; i++) {
+    const el = document.createElement("div"); el.className = "spark"; el.style.background = color;
+    el.style.left = cx + "px"; el.style.top = cy + "px";
+    const a = i / n * 360 + Math.random() * 12, d = (r0 + 24 + Math.random() * 22) * reach;
+    document.body.appendChild(el);
+    done(el.animate([{ transform: `rotate(${a}deg) translateX(${r0 * 0.6}px) scaleX(.3)`, opacity: 1 }, { transform: `rotate(${a}deg) translateX(${d}px) scaleX(1)`, opacity: 0 }],
+      { duration: dur(560), easing: "cubic-bezier(.2,.8,.3,1)" })).then(() => el.remove(), () => el.remove());
+  }
+}
+
+// Mischen: die Karten des Stapels fächern kurz auseinander und schieben sich wieder zusammen
+export function riffle(pile, ms = 650) {
+  if (!pile || reduced()) return Promise.resolve();
+  const cs = [...pile.querySelectorAll(".c")];
+  return Promise.all(cs.map((c, i) => { const s = i % 2 ? 1 : -1; return done(c.animate([
+    { transform: "translate(0,0) rotate(0deg)" },
+    { transform: `translate(${s * 24}px, -8px) rotate(${s * 12}deg)`, offset: 0.3 },
+    { transform: `translate(${-s * 14}px, -4px) rotate(${-s * 6}deg)`, offset: 0.65 },
+    { transform: "translate(0,0) rotate(0deg)" }], { duration: dur(ms), easing: "ease-in-out", composite: "add" })); }));
+}
+
+// Karten kurz hüpfen lassen (z. B. spielbare Karten, wenn man dran ist)
+export function hop(els, h = 14) {
+  if (reduced()) return;
+  els.forEach((el, i) => el.animate([{ transform: "translateY(0)" }, { transform: `translateY(${-h}px)` }, { transform: "translateY(0)" }],
+    { duration: dur(360), delay: dur(i * 55), easing: "ease-out", composite: "add" }));
+}
+
+// Kleines Aufploppen (neue Karte im Gegner-Fächer, Zähler)
+export function popIn(el) {
+  if (!el || reduced()) return;
+  el.animate([{ transform: "translateY(-14px) scale(.3)", opacity: 0 }, { transform: "translateY(0) scale(1)", opacity: 1 }], { duration: dur(280), easing: "cubic-bezier(.3,1.4,.5,1)", composite: "add" });
 }
 
 export function countUp(el, from, to, ms = 900, fmt = n => n.toLocaleString("de-DE")) {
