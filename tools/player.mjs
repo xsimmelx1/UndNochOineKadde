@@ -7,7 +7,7 @@ export async function humanStep(b, { nocall = false, jumpRate = 0.5 } = {}) {
     if (document.querySelector(".result")) return "done";
     const m = document.querySelector("#modal:not([hidden]) .sheet");
     if (m) { const x = m.querySelector("[data-c],[data-q],[data-auto]"); return x ? mark(x, "modal:" + (x.dataset.c ?? x.dataset.q ?? "auto")) : "modal?"; }
-    const acts = [...document.querySelectorAll("#actions [data-a]")];
+    const acts = [...document.querySelectorAll("#actions [data-a], #bigcall[data-a]:not([disabled])")];
     const pick = a => acts.find(x => x.dataset.a === a);
     const c = pick("call") || pick("catch"); if (c && !(${nocall} && Math.random() < .7)) return mark(c, c.dataset.a);
     const hint = document.querySelector("#hint"); if (!hint) return "wait";

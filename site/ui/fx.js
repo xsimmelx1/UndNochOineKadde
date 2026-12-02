@@ -71,10 +71,11 @@ export function shake(el) {
 }
 
 // Großes Effekt-Symbol (Aussetzen, Richtungswechsel, +4 …): springt auf und fliegt optional zum Ziel
-export function stamp(html, r, { cls = "", ms = 950, to = null, size = 110, spin = 0 } = {}) {
+export function stamp(html, r, { cls = "", ms = 950, to = null, size = 110, spin = 0, color = null } = {}) {
   if (!r) return Promise.resolve();
   const el = document.createElement("div");
   el.className = "stamp " + cls; el.innerHTML = html;
+  if (color) el.style.setProperty("--st", color);
   const x = r.left + r.width / 2 - size / 2, y = r.top + r.height / 2 - size / 2;
   Object.assign(el.style, { left: x + "px", top: y + "px", width: size + "px", height: size + "px", fontSize: Math.round(size * 0.4) + "px" });
   document.body.appendChild(el);

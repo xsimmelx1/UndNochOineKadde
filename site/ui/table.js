@@ -89,7 +89,7 @@ function buildDom() {
     </div>`).join("");
   scr.innerHTML = `<div class="table">
     <div class="rotate-hint" role="status"><div><svg viewBox="0 0 24 24" width="56" height="56" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/></svg><p>Bitte dreh dein Gerät hochkant.<br><small>Das Spiel ist so lange angehalten.</small></p></div></div>
-    <div class="felt"></div>
+    <div class="felt"></div><div class="tintglow"></div>
     <div class="tbar">
       <button class="icon-btn" id="tMenu" aria-label="Menü"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"><path d="M5 7h14M5 12h14M5 17h14"/></svg></button>
       <button class="info" id="tInfo"><b>${esc(opts.title)}</b><br><small>${esc(opts.sub)}</small></button>
@@ -97,7 +97,7 @@ function buildDom() {
     </div>
     <div class="arena">
       ${seats}
-      <div class="dirring" aria-hidden="true"><svg viewBox="-6 -6 112 112"><g fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round"><path d="M56 6.4A44 44 0 0 1 93.6 44"/><path d="M44 93.6A44 44 0 0 1 6.4 56"/></g><g fill="#fff"><path d="M86.5 43h15L94 56z"/><path d="M-1.5 57h15L6 44z"/></g></svg></div>
+      <div class="dirring" aria-hidden="true"><svg viewBox="-6 -6 112 112"><g fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"><path d="M56 6.4A44 44 0 0 1 93.6 44"/><path d="M44 93.6A44 44 0 0 1 6.4 56"/></g><g fill="currentColor"><path d="M86.5 43h15L94 56z"/><path d="M-1.5 57h15L6 44z"/></g></svg></div>
       <div class="colorring"></div>
       <div class="mid">
         <div class="pile drawpile" id="drawpile" role="button" aria-label="Nachziehstapel"><div class="c">${BACK_SVG}</div><div class="c">${BACK_SVG}</div><div class="c">${BACK_SVG}</div><div class="n"></div></div>
@@ -113,6 +113,7 @@ function buildDom() {
     <div class="hand" id="hand"></div>
     <div class="me-info" id="meinfo"><div class="avatar" style="--a1:${AV[0][0]};--a2:${AV[0][1]}">${esc((opts.names[0] || "D")[0])}</div><span>${esc(opts.names[0])}</span></div>
     <div class="timer" id="timer" hidden><span></span></div>
+    <button class="bigcall" id="bigcall" disabled aria-label="Letzte! rufen"><span>Letzte!</span></button>
   </div>`;
   $("#drawpile").onclick = () => tapDraw();
   keyActivate($("#drawpile"));
@@ -159,6 +160,7 @@ function renderSnap(sn) {
   dp.style.opacity = sn.drawN ? 1 : 0.35;
   const col = PAL[sn.color] || PAL[0];
   $(".colorring").style.setProperty("--cc", col.b);
+  $(".table").style.setProperty("--tint", sn.top.length ? col.b : "#ffffff");
   $(".colorring").hidden = $("#colortag").hidden = !sn.top.length;
   $("#colortag").innerHTML = `${shapeSvg(sn.color, 9, `transform="translate(12 12)" fill="${col.b}"`).replace("<g", `<svg viewBox="0 0 24 24"><g`)}</svg>${COLOR_NAMES[sn.color]}`;
   $(".dirring").classList.toggle("ccw", sn.dir < 0);
@@ -332,13 +334,13 @@ function controls() {
   if (!T.busy) renderHand(s.hands[ME]);
   const b = [];
   const name = p => p === ME ? "Du" : T.opts.names[p];
-  let h = "";
+  let h = "", big = null;
   if (s.finished) h = "Partie beendet";
   else if (s.out[ME] && !T.busy) h = "Du bist raus – die anderen spielen weiter (Menü: Partie beenden)";
   else if (T.busy) h = "";
   else if (s.lastOpen) {
-    if (s.lastOpen.p === ME) { h = "Eine Karte übrig – schnell rufen!"; b.push(`<button class="btn last-btn" data-a="call">Letzte!</button>`); }
-    else { h = `${name(s.lastOpen.p)} hat eine Karte und nicht gerufen!`; if (st.acts.some(a => a.t === "catch")) b.push(`<button class="btn gold" data-a="catch">Erwischt!</button>`); }
+    if (s.lastOpen.p === ME) { h = "Eine Karte übrig – schnell rufen!"; big = "call"; }
+    else { h = `${name(s.lastOpen.p)} hat eine Karte und nicht gerufen!`; if (st.acts.some(a => a.t === "catch")) big = "catch"; }
   } else if (st.myTurn) {
     if (pd?.type === "pick") h = `Wähle eine Karte (Runde ${pd.round + 1} von 4)`;
     else if (pd?.type === "drawn") { h = "Gezogene Karte gleich legen?"; b.push(`<button class="btn green" data-a="playdrawn">Legen</button>`, `<button class="btn ghost" data-a="keep">Behalten</button>`); }
@@ -347,13 +349,23 @@ function controls() {
       b.push(`<button class="btn red" data-a="draw">+${pd.amount} ziehen</button>`);
       if (pd.canChallenge) b.push(`<button class="btn gold" data-a="challenge">+4 prüfen</button>`);
     } else if (!pd) { h = st.play.size ? "Du bist dran" : "Keine passende Karte – zieh eine"; b.push(`<button class="btn ${st.play.size ? "ghost" : "gold"}" data-a="draw">Ziehen</button>`); }
-    if (st.acts.some(a => a.t === "call")) b.push(`<button class="btn last-btn" data-a="call">Letzte!</button>`);
+    if (st.acts.some(a => a.t === "call")) big = "call";
   } else {
     const actor = pd ? pd.p : s.cur;
     h = `${name(actor)} ${pd?.type === "pick" ? "wählt" : "ist dran"}…`;
     if (st.jump.size) h += " – du kannst reinwerfen!";
   }
   hint.textContent = h; hint.classList.toggle("me", st.myTurn);
+  // Großer runder Ruf-Knopf: immer sichtbar, nur aktiv, wenn man rufen oder erwischen kann
+  const bc = $("#bigcall");
+  bc.disabled = !big; bc.dataset.a = big || ""; bc.className = "bigcall" + (big ? " on " + big : "");
+  bc.querySelector("span").textContent = big === "catch" ? "Erwischt!" : "Letzte!";
+  bc.setAttribute("aria-label", big === "catch" ? "Erwischt!" : "Letzte! rufen");
+  bc.onclick = () => {
+    if (!big) return;
+    if (big === "call") { fx.burst(seatRect(ME), "#ffc23d", 14); fx.bubble("Letzte!", seatRect(ME), "gold"); snd("last"); }
+    act({ t: big, p: ME });
+  };
   box.innerHTML = b.join("");
   box.querySelectorAll("[data-a]").forEach(el => el.onclick = () => {
     const a = el.dataset.a;
@@ -425,6 +437,17 @@ function menu() {
 }
 
 // ---------- Animation je Ereignis ----------
+// Vor dem Austeilen: alle Mitspieler kurz vorstellen (Bots offen markiert); Tippen überspringt
+async function intro() {
+  const { opts } = T, tbl = $(".table"); if (!tbl) return;
+  const el = document.createElement("div"); el.className = "intro";
+  el.innerHTML = `<div class="intro-t">${esc(opts.title)}<small>${esc(opts.sub || "")}</small></div><div class="intro-p">${opts.names.map((nm, p) => `<div class="ip" style="--i:${p}"><div class="avatar" style="--a1:${AV[p][0]};--a2:${AV[p][1]}">${p === ME ? esc((nm || "D")[0]) : ROBOT}</div><b>${esc(nm)}</b><small>${p === ME ? "Du" : (isPartner(p) ? "Partner · " : "") + "Bot · " + esc(opts.levels[p])}</small></div>`).join("")}</div><div class="intro-go">Los geht's!</div>`;
+  tbl.appendChild(el);
+  await Promise.race([new Promise(r => setTimeout(r, fx.pace(1500))), new Promise(r => { el.onclick = r; })]);
+  el.classList.add("out");
+  await new Promise(r => setTimeout(r, 260));
+  el.remove();
+}
 // Karte ist auf der Ablage gelandet: Ring in Kartenfarbe, Ablage federt kurz
 function landFx(id) {
   if (!T) return;                                                 // Tisch wurde während des Flugs geschlossen
@@ -441,6 +464,7 @@ async function animate(e) {
     case "deal": {
       const empty = { ...sn, hands: sn.hands.map(() => []), top: [] };
       renderSnap(empty);
+      await intro(); if (!T) return;
       snd("shuffle"); await fx.riffle(P); await fx.riffle(P, 500);
       if (!T) return;
       T.ready = true;
@@ -478,15 +502,20 @@ async function animate(e) {
       if (e.ids.length >= 3) fx.bubble("+" + e.ids.length, seatRect(e.p), "red");
       break;
     }
-    case "color": snd("color"); fx.wave(PAL[e.color].b, dr()); renderSnap(sn); fx.pulse($(".colorring"), 1.12); fx.burst(dr(), PAL[e.color].b, 14); await fx.wait(300); break;
+    case "color": snd("color");
+      fx.stamp(`<div class="wheel" style="background:conic-gradient(${PAL.slice(0, 4).map((c, i) => `${c.b} ${i * 25}% ${(i + 1) * 25}%`).join(",")})"></div><b>${COLOR_NAMES[e.color]}!</b>`, dr(), { color: PAL[e.color].b, size: 140, spin: 540, ms: 1100 });
+      await fx.wait(380); fx.wave(PAL[e.color].b, dr()); renderSnap(sn); fx.pulse($(".colorring"), 1.12); fx.burst(dr(), PAL[e.color].b, 14); await fx.wait(300); break;
     case "reverse": {
       snd("reverse"); renderSnap(sn);                               // Pfeile klappen in die neue Richtung um
       const dir = $(".dirring"); if (dir && !matchMedia("(prefers-reduced-motion: reduce)").matches) dir.animate([{ opacity: 0.45 }, { opacity: 1 }, { opacity: 0.45 }], { duration: fx.dur(1000) });
-      fx.stamp(ICON.rev + "<b>Richtung!</b>", dr(), { cls: "gold", size: 120, spin: 180 });
+      fx.stamp(ICON.rev + "<b>Richtung!</b>", dr(), { color: (PAL[sn.color] || PAL[0]).b, size: 140, spin: 180 });
       await fx.wait(550); break;
     }
-    case "skip": snd("skip"); fx.stamp(ICON.skip + `<b>${e.n === 2 ? "2× Aussetzen" : "Aussetzen"}</b>`, seatRect(e.p), { cls: "red", size: 92 }); fx.shake(seatEl(e.p)); await fx.wait(450); break;
-    case "hit": snd("hit"); fx.stamp(`<span class="num">+${e.n}</span>`, dr(), { cls: "red", size: 104, to: seatRect(e.p), ms: 800 }); await fx.wait(520); fx.shake(seatEl(e.p)); break;
+    case "skip": snd("skip");
+      fx.stamp(ICON.skip, dr(), { color: (PAL[sn.color] || PAL[0]).b, size: 140 });
+      fx.stamp(ICON.skip + `<b>${e.n === 2 ? "2× Aussetzen" : "Aussetzen"}</b>`, seatRect(e.p), { cls: "red", size: 80, ms: 1400 });
+      fx.shake(seatEl(e.p)); await fx.wait(500); break;
+    case "hit": snd("hit"); fx.stamp(`<span class="num">+${e.n}</span>`, dr(), { color: (PAL[sn.color] || PAL[0]).b, size: 130, to: seatRect(e.p), ms: 850 }); await fx.wait(520); fx.shake(seatEl(e.p)); break;
     case "stack": renderSnap(sn); snd("hit"); fx.pulse($("#stackbadge"), 1.3); await fx.wait(200); break;
     case "trick": fx.bubble(`Falle! +${e.extra}`, seatRect(e.p), "red"); await fx.wait(300); break;
     case "trickset": fx.bubble("Falle gestellt", dr(), "gold"); await fx.wait(250); break;

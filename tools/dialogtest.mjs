@@ -68,6 +68,11 @@ async function resignNow(b) {
     await b.tap("#modal [data-q]", { optional: true, wait: 800 });
 
     console.log("3) App im Hintergrund: Spiel hält an");
+    if (!(await prof(b)).running) {                              // Partie in Teil 2 schon zu Ende gespielt → neue starten
+      await sleep(1500);
+      await b.tap(`.result [data-go="lobby"]`, { wait: 600 });
+      await b.tap(`[data-mode="grund"]`, { wait: 700 }); await b.tap("[data-start]", { wait: 3500 });
+    }
     await playUntilBot(b, sleep);
     await b.q(`Object.defineProperty(document, "hidden", { configurable: true, get: () => true }); document.dispatchEvent(new Event("visibilitychange")); true`);
     const l0 = (await prof(b)).running?.log.length;

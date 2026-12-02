@@ -123,6 +123,7 @@ textarea.field { display: block; font-family: ui-monospace, Consolas, monospace;
 /* ---------- Tisch ---------- */
 .table { position: relative; height: 100%; display: grid; grid-template-rows: auto 1fr auto auto; overflow: hidden; }
 .felt { position: absolute; inset: 8% -20% 26% -20%; border-radius: 50%; background: radial-gradient(closest-side, var(--felt), var(--felt2) 75%, transparent 100%); opacity: .9; pointer-events: none; }
+.tintglow { position: absolute; inset: 14% -10% 30% -10%; border-radius: 50%; pointer-events: none; color: var(--tint, #fff); background: radial-gradient(closest-side, currentColor, transparent 90%); opacity: .2; transition: color .6s; }
 .tbar { display: flex; align-items: center; gap: 8px; padding: calc(6px + var(--safe-t)) 10px 0; position: relative; z-index: 3; }
 .tbar .info { font-size: 13px; color: var(--ink2); text-align: center; flex: 1; line-height: 1.2; }
 .arena { position: relative; }
@@ -163,7 +164,7 @@ textarea.field { display: block; font-family: ui-monospace, Consolas, monospace;
 .discard { width: calc(var(--cw) * 1.15); height: calc(var(--ch) * 1.15); }
 .colorring { position: absolute; left: 50%; top: 50%; width: 170px; height: 170px; margin: -85px 0 0 -85px; border-radius: 50%; pointer-events: none;
   background: radial-gradient(closest-side, transparent 78%, var(--cc) 80%, transparent 100%); opacity: .55; transition: background .3s; }
-.dirring { position: absolute; left: 50%; top: 50%; width: 214px; height: 214px; margin: -107px 0 0 -107px; pointer-events: none; opacity: .45; transition: transform .7s cubic-bezier(.3,1.4,.5,1); }
+.dirring { position: absolute; left: 50%; top: 50%; width: 214px; height: 214px; margin: -107px 0 0 -107px; pointer-events: none; opacity: .7; color: var(--tint, #fff); filter: drop-shadow(0 0 6px var(--tint, #fff)); transition: transform .7s cubic-bezier(.3,1.4,.5,1), color .6s; }
 .dirring svg { width: 100%; height: 100%; display: block; animation: spin 12s linear infinite; }
 .dirring.ccw { transform: scaleX(-1); }   /* gespiegelt: Pfeilspitzen zeigen gegen den Uhrzeigersinn, Drehung läuft mit */
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -178,7 +179,6 @@ textarea.field { display: block; font-family: ui-monospace, Consolas, monospace;
 .hint.me { color: var(--gold); }
 .actions { display: flex; gap: 8px; justify-content: center; padding: 4px 10px 6px; min-height: 52px; position: relative; z-index: 3; }
 .actions .btn { min-height: 44px; font-size: 16px; padding: 0 16px; }
-.last-btn { background: linear-gradient(#ff7a85, #e23a4a); box-shadow: 0 4px 0 #94182a; animation: beat .7s ease-in-out infinite; }
 .hand { position: relative; height: calc(var(--ch) * 1.3 + 40px + var(--safe-b)); padding-bottom: var(--safe-b); z-index: 4; }
 .hand .c { position: absolute; bottom: calc(26px + var(--safe-b)); left: 0; width: calc(var(--cw) * 1.22); height: calc(var(--ch) * 1.22); transition: transform .22s cubic-bezier(.2,.8,.3,1.2), filter .2s; transform-origin: 50% 120%; cursor: pointer; filter: drop-shadow(0 3px 4px rgba(0,0,0,.4)); }
 .hand .c.dim { filter: brightness(.55) saturate(.6) drop-shadow(0 3px 4px rgba(0,0,0,.4)); }
@@ -202,6 +202,22 @@ textarea.field { display: block; font-family: ui-monospace, Consolas, monospace;
 .stamp .num { font-size: 1.15em; line-height: 1; text-shadow: 0 3px 0 rgba(0,0,0,.3); }
 .impact { position: fixed; z-index: 43; pointer-events: none; border-radius: 22%; border: 4px solid #fff; }
 .spark { position: fixed; z-index: 46; pointer-events: none; width: 16px; height: 4px; margin-top: -2px; border-radius: 2px; transform-origin: 0 50%; }
+.stamp .wheel { width: 72%; height: 72%; border-radius: 50%; border: 3px solid #fff; box-shadow: inset 0 0 0 4px rgba(0,0,0,.15); }
+.bigcall { position: absolute; right: 10px; bottom: calc(var(--ch) * 1.3 + 92px + var(--safe-b)); z-index: 5; width: 72px; height: 72px; border-radius: 50%; color: #fff; font-weight: 700; font-size: 14px; line-height: 1.05; padding: 0 4px;
+  background: radial-gradient(circle at 35% 30%, #ff9aa3, #e23a4a 55%, #a3172b); border: 3px solid rgba(255,255,255,.9); box-shadow: 0 6px 0 #6e0f1c, 0 9px 16px rgba(0,0,0,.45); text-shadow: 0 1px 2px rgba(0,0,0,.4); transition: transform .1s, box-shadow .1s, filter .2s; }
+.bigcall:disabled { filter: saturate(.25) brightness(.62); cursor: default; }
+.bigcall.on { animation: beat .7s ease-in-out infinite; }
+.bigcall.catch { background: radial-gradient(circle at 35% 30%, #ffe28a, #f2a900 55%, #b37200); box-shadow: 0 6px 0 #6b4400, 0 9px 16px rgba(0,0,0,.45); color: #3b1d00; text-shadow: none; }
+.bigcall:not(:disabled):active { transform: translateY(4px); box-shadow: 0 2px 0 #6e0f1c, 0 4px 8px rgba(0,0,0,.4); animation: none; }
+.intro { position: absolute; inset: 0; z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; background: rgba(12,7,34,.72); backdrop-filter: blur(3px); animation: fadein .25s both; }
+.intro.out { animation: fadeout .26s both; }
+.intro-t { font-size: 24px; font-weight: 700; text-align: center; display: flex; flex-direction: column; gap: 2px; } .intro-t small { font-size: 14px; color: var(--ink2); font-weight: 600; }
+.intro-p { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; padding: 0 12px; }
+.ip { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 78px; text-align: center; animation: ipin .45s cubic-bezier(.3,1.5,.5,1) both; animation-delay: calc(var(--i) * 110ms); }
+.ip b { font-size: 14px; max-width: 78px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ip small { font-size: 10.5px; font-weight: 700; text-transform: uppercase; color: var(--ink2); }
+.intro-go { font-size: 30px; font-weight: 700; color: var(--gold); text-shadow: 0 3px 0 rgba(0,0,0,.3); animation: ipin .5s cubic-bezier(.3,1.5,.5,1) both; animation-delay: .55s; }
+@keyframes ipin { from { transform: translateY(24px) scale(.6); opacity: 0; } }
+@keyframes fadein { from { opacity: 0; } } @keyframes fadeout { to { opacity: 0; } }
 .wave { position: fixed; z-index: 1; pointer-events: none; border-radius: 50%; }
 .offerbox { position: absolute; left: 8px; right: 8px; top: 50%; transform: translateY(-50%); z-index: 5; padding: 12px 8px 14px; border-radius: 22px; background: rgba(20,12,50,.88); border: 1px solid var(--line); backdrop-filter: blur(4px); box-shadow: 0 10px 30px rgba(0,0,0,.4); }
 .offer { display: flex; justify-content: center; gap: 6px; }
