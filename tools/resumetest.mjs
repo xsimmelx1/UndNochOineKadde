@@ -1,7 +1,7 @@
 // Fortsetzen nach Neuladen (echte Fingertipps): Partie starten, ein paar Züge, neu laden, über das Banner fortsetzen, zu Ende spielen
 import { open, goto, sleep } from "./cdp.mjs";
 import { humanStep } from "./player.mjs";
-const b = await open({ w: 390, h: 844 });
+const b = await open({ w: 844, h: 390 });
 let fails = 0;
 const check = (ok, msg) => { console.log((ok ? "  ✔ " : "  ✘ ") + msg); if (!ok) fails++; };
 const prof = () => b.q(`JSON.parse(localStorage.getItem("fk:profil"))`);

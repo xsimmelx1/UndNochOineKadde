@@ -3,7 +3,7 @@
 import { open, goto, sleep } from "./cdp.mjs";
 import { humanStep } from "./player.mjs";
 const mode = process.argv[2] || "grund", out = process.argv[3] || process.env.TEMP + "/claude";
-const b = await open({ w: 390, h: 844 });
+const b = await open({ w: 844, h: 390 });
 const log = [];
 let fails = 0;
 if (process.env.REDUCED) await b.cmd("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });

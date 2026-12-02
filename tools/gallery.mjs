@@ -12,7 +12,7 @@ import { commitment, gameSeed } from "../site/engine/rng.js";
 const out = process.argv[2] || process.env.TEMP + "/claude/galerie";
 const only = process.argv.slice(3);
 mkdirSync(out, { recursive: true });
-const SIZES = [[360, 640, "s360"], [390, 844, "m390"], [412, 915, "l412"], [768, 1024, "tab-hoch"], [1024, 768, "tab-quer"], [844, 390, "handy-quer"]].filter(s => !only.length || only.includes(s[2]));
+const SIZES = [[640, 360, "s640"], [844, 390, "m844"], [915, 412, "l915"], [1024, 768, "tab-quer"], [1280, 720, "breit"], [390, 844, "handy-hoch"]].filter(s => !only.length || only.includes(s[2]));
 const URL = "http://127.0.0.1:8765/index.html";
 const players = [{ name: "Maximilian", bot: false }, { name: "Ada", bot: "mittel" }, { name: "Bo", bot: "leicht" }, { name: "Cem", bot: "stark" }];
 
@@ -41,7 +41,7 @@ for (const [w, h, size] of SIZES) {
   console.log(`== ${size} (${w}×${h})`);
   const b = await open({ w, h, port: 9340 });
   const shots = (sheets[size] = []);
-  const quer = size === "handy-quer";
+  const hoch = size === "handy-hoch";              // hochkant: Tisch zeigt nur „quer drehen“
   const snap = async (name, { scrollBottom = false } = {}) => {
     await sleep(350);
     if (scrollBottom) {                                   // echt wischen (Mausrad) in der Mitte des Dialogs bzw. der Seite
@@ -75,7 +75,7 @@ for (const [w, h, size] of SIZES) {
       await b.tap(`[data-mode="doppel"]`, { wait: 700 }); await snap("dialog-partie-laeuft");
       await b.tap("#modal [data-c]", { wait: 3800 }); await snap("tisch");
     });
-    if (!quer) {
+    if (!hoch) {
       await step("Farbwahl", async () => {
         await b.tapPick(`[...document.querySelectorAll("#hand .c")].find(c => /^Joker(,|$)/.test(c.getAttribute("aria-label")))`, { wait: 600 }); await snap("farbwahl");
         await b.tap("#modal [data-x]", { wait: 300 });

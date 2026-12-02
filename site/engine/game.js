@@ -199,7 +199,8 @@ function beginTurn(s, ev, noTick = false) {
   }
   if (s.stack) {
     const t = topCard(s);
-    s.pend = { type: "stack", p, amount: s.stack.amount, canChallenge: s.stack.amount === 4 && t.k === "w4" && s.stack.fresh };
+    const canChallenge = s.stack.amount === 4 && t.k === "w4" && s.stack.fresh;
+    s.pend = { type: "stack", p, amount: s.stack.amount, canChallenge, ...(canChallenge ? { from: s.stack.from, prevColor: s.stack.prev ?? null } : {}) };
   } else s.pend = null;
   ev.push({ e: "turn", p, dir: s.dir });
 }
@@ -319,7 +320,7 @@ export function apply(s, a) {
       const pd = s.pend; if (!pd || pd.type !== "color" || pd.p !== p || !(a.color >= 0 && a.color < 4)) break;
       s.pend = null; s.color = a.color;
       ev.push({ e: "color", p, color: a.color });
-      afterWild(s, ev, p, s.cards[pd.id], a, pd.w4legal);
+      afterWild(s, ev, p, s.cards[pd.id], a, pd.w4legal, pd.prev);
       break;
     }
     case "target": {
@@ -362,16 +363,16 @@ export function apply(s, a) {
     }
     case "challenge": {
       const pd = s.pend; if (!pd || pd.type !== "stack" || !pd.canChallenge || pd.p !== p) break;
-      const off = s.stack.from, legalPlay = s.stack.legal;
+      const off = s.stack.from, legalPlay = s.stack.legal, color = s.stack.prev ?? null, hand = [...s.hands[off]];
       s.stack = null; s.pend = null;
       if (!legalPlay) {
         s.stats[p].challengesWon++;
-        ev.push({ e: "challenge", p, off, ok: true });
+        ev.push({ e: "challenge", p, off, ok: true, color, hand });
         drawCards(s, ev, off, 4, "challenge");
         if (!s.finished) beginTurn(s, ev, true);               // Prüfer ist normal am Zug
       } else {
         s.stats[p].challengesLost++;
-        ev.push({ e: "challenge", p, off, ok: false });
+        ev.push({ e: "challenge", p, off, ok: false, color, hand });
         drawCards(s, ev, p, 6, "challenge");
         if (!s.finished) endTurn(s, ev, 1);
       }
@@ -446,8 +447,8 @@ function playCard(s, ev, p, a) {
   if (s.hands[p].length === 1) openLast(s, ev, p);
 
   if (isWild(c)) {
-    if (a.color >= 0 && a.color < 4) { s.color = a.color; ev.push({ e: "color", p, color: a.color }); return afterWild(s, ev, p, c, a, w4legal); }
-    s.pend = { type: "color", p, id: c.id, w4legal };
+    if (a.color >= 0 && a.color < 4) { s.color = a.color; ev.push({ e: "color", p, color: a.color }); return afterWild(s, ev, p, c, a, w4legal, colorBefore); }
+    s.pend = { type: "color", p, id: c.id, w4legal, prev: colorBefore };
     ev.push({ e: "choosecolor", p });
     return;
   }
@@ -462,10 +463,10 @@ function discardColors(s, ev, p, cols) {
   ev.push({ e: "clear", p, ids });
 }
 
-function addStack(s, ev, p, c, legalFlag) {
+function addStack(s, ev, p, c, legalFlag, prevColor = null) {
   const v = drawValue(c);
   const prev = s.stack?.amount || 0;
-  s.stack = { amount: prev + v, from: p, last: v, fresh: prev === 0, legal: legalFlag };
+  s.stack = { amount: prev + v, from: p, last: v, fresh: prev === 0, legal: legalFlag, prev: prevColor };
   s.stats[p].stackMax = Math.max(s.stats[p].stackMax, s.stack.amount);
   ev.push({ e: "stack", p, amount: s.stack.amount });
 }
@@ -503,7 +504,7 @@ function colored(s, ev, p, c) {
   }
 }
 
-function afterWild(s, ev, p, c, a, w4legalArg) {
+function afterWild(s, ev, p, c, a, w4legalArg, prevColor = null) {
   const w4legal = w4legalArg ?? true;
   const r = R(s);
   switch (c.k) {
@@ -511,7 +512,7 @@ function afterWild(s, ev, p, c, a, w4legalArg) {
     case "w4": case "w6": case "wr4": case "wr6": {
       if (c.k === "wr4" || c.k === "wr6") { s.dir *= -1; ev.push({ e: "reverse", dir: s.dir }); }
       if (r.stack || c.k === "w4") {                               // ohne Stapelregel bleibt +4 prüfbar (Opfer entscheidet)
-        addStack(s, ev, p, c, w4legal);
+        addStack(s, ev, p, c, w4legal, prevColor);
         return endTurn(s, ev, 1);
       }
       return hitAndSkip(s, ev, p, drawValue(c), c.k);
@@ -564,5 +565,7 @@ export function view(s, p) {
     team: q => team(s, q), next: (k = 1) => nextSeat(s, p, k), lastOpen: s.lastOpen ? { p: s.lastOpen.p } : null,
     offer: s.pend?.type === "pick" ? s.offer.map(id => s.cards[id]) : [], legal: legal(s, p),
     canPlay: c => canPlay(s, p, c), drawLeft: s.draw.length, trick: s.trick,
+    // Teams: die Karten des Partners liegen offen – für beide Teams gleich
+    partner: s.cfg.teams ? s.hands.map((_, q) => q).filter(q => q !== p && team(s, q) === team(s, p)).map(q => ({ p: q, hand: handCards(s, q) }))[0] || null : null,
   };
 }

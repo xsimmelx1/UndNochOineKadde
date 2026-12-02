@@ -4,7 +4,7 @@
 import { open, goto, sleep } from "./cdp.mjs";
 import { humanStep, playUntilBot } from "./player.mjs";
 const out = process.argv[2] || process.env.TEMP + "/claude";
-const b = await open({ w: 390, h: 844 });
+const b = await open({ w: 844, h: 390 });
 let fails = 0;
 const check = (ok, msg) => { console.log((ok ? "  ✔ " : "  ✘ ") + msg); if (!ok) fails++; };
 const prof = () => b.q(`JSON.parse(localStorage.getItem("fk:profil"))`);

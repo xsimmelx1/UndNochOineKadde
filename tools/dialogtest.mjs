@@ -24,7 +24,7 @@ async function resignNow(b) {
 }
 
 {
-  const b = await open({ w: 390, h: 844 });
+  const b = await open({ w: 844, h: 390 });
   try {
     await fresh(b);
     console.log("1) Dialoge stehen mittig im Bild");
@@ -98,7 +98,7 @@ async function resignNow(b) {
 
 {
   console.log("5) „Bewegung reduzieren“: Meldungen bleiben lesbar");
-  const b = await open({ w: 390, h: 844, port: 9334 });
+  const b = await open({ w: 844, h: 390, port: 9334 });
   try {
     await b.cmd("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
     await fresh(b);
@@ -109,23 +109,25 @@ async function resignNow(b) {
   } finally { b.close(); }
 }
 
-for (const [w, h, name] of [[844, 390, "quer"], [1024, 768, "tablet"], [360, 640, "klein"]]) {
+for (const [w, h, name] of [[390, 844, "hochkant"], [1024, 768, "tablet"], [640, 360, "klein"], [1280, 720, "breit"]]) {
   console.log(`6) Tisch ${w}×${h} (${name})`);
   const b = await open({ w, h, port: 9335 });
   try {
     await fresh(b);
     await b.click(`[data-mode="grund"]`); await sleep(700); await b.click("[data-start]"); await sleep(4500);
-    if (name === "quer") {
+    if (name === "hochkant") {
       const st = await b.q(`({ hint: getComputedStyle(document.querySelector(".rotate-hint")).display, log: JSON.parse(localStorage.getItem("fk:profil")).running.log.length })`);
       await sleep(3000);
       const l2 = (await prof(b)).running.log.length;
-      check(st.hint === "grid" && st.log === l2, `Quer: Hinweis „hochkant drehen“ sichtbar, Spiel angehalten (${st.log} → ${l2})`);
+      check(st.hint === "grid" && st.log === l2, `Hochkant: Hinweis „quer drehen“ sichtbar, Spiel angehalten (${st.log} → ${l2})`);
       await b.shot(`${out}/tisch-${name}.png`); errors.push(...b.realErrors(), ...b.tapFails); continue;
     }
     const ov = await b.q(`(() => { const r = s => document.querySelector(s)?.getBoundingClientRect(); const a = r("#drawpile"), t = r(".tbar"), top = r(".seat.pos-top .avatar") || r(".seat .avatar"), hand = [...document.querySelectorAll("#hand .c")].map(e => e.getBoundingClientRect());
       const hit = (x, y) => x && y && x.left < y.right && y.left < x.right && x.top < y.bottom && y.top < x.bottom;
-      return { stapelÜberLeiste: hit(a, t), stapelÜberBot: hit(a, top), handRaus: hand.some(c => c.left < -2 || c.right > innerWidth + 2) }; })()`);
-    check(!ov.stapelÜberLeiste && !ov.stapelÜberBot && !ov.handRaus, "keine Überlappung / nichts abgeschnitten " + JSON.stringify(ov));
+      const call = r("#bigcall"), me = r("#meinfo .avatar"), seats = [...document.querySelectorAll(".seat .avatar")].map(e => e.getBoundingClientRect());
+      return { stapelÜberLeiste: hit(a, t), stapelÜberBot: hit(a, top), handRaus: hand.some(c => c.left < -2 || c.right > innerWidth + 2),
+        handÜberKnopf: hand.some(c => hit(c, call)), handÜberIch: hand.some(c => hit(c, me)), botsÜberStapel: seats.some(s => hit(s, a) || hit(s, r("#discard"))) }; })()`);
+    check(Object.values(ov).every(v => !v), "keine Überlappung / nichts abgeschnitten " + JSON.stringify(ov));
     await b.shot(`${out}/tisch-${name}.png`);
     errors.push(...b.realErrors(), ...b.tapFails);
   } finally { b.close(); }

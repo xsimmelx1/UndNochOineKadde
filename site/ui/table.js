@@ -44,6 +44,7 @@ export function startTable(opts) {
 export function stopTable() {
   if (!T) return;
   clearTimers(); T.gen++; clearInterval(T.turnTimer); T = null;
+  document.body.classList.remove("tablemode");
   document.getElementById("layer").innerHTML = "";
   document.querySelectorAll("body > .bubble, body > .wave").forEach(el => el.remove());
 }
@@ -58,19 +59,20 @@ function pause(on) {
   due.forEach(d => later(250 + d.left, d.f));
   if (T.pendingAdvance) { T.pendingAdvance = false; advance(); }
   // Eine Auswahl (Farbe, Tauschpartner, Karten abgeben) wurde von einem anderen Dialog verdrängt → wieder öffnen
-  else if (!T.busy && !modal.isOpen() && ["color", "target", "give"].includes(T.s.pend?.type) && T.s.pend.p === ME) humanTurn();
+  else if (!T.busy && !modal.isOpen() && T.s.pend?.p === ME && (["color", "target", "give"].includes(T.s.pend.type) || T.s.pend.canChallenge)) humanTurn();
 }
-// Automatisch anhalten: App im Hintergrund (Tab gewechselt, Handy gesperrt) oder Handy quer gedreht (dann steht ein Hinweis
-// „hochkant drehen“ über dem Tisch). Eine Pause durch das Menü bleibt davon unberührt.
-const LANDSCAPE = window.matchMedia?.("(orientation: landscape) and (max-height: 500px)");
+// Automatisch anhalten: App im Hintergrund (Tab gewechselt, Handy gesperrt) oder Gerät hochkant gehalten (der Tisch ist für
+// Querformat gebaut; dann steht ein Hinweis „quer drehen“ darüber). Eine Pause durch das Menü bleibt davon unberührt.
+// body.allow-portrait schaltet die (vorbereitete) Hochkant-Ansicht frei.
+const PORTRAIT = window.matchMedia?.("(orientation: portrait)");
 function autoPause() {
   if (!T) return;
-  const want = document.hidden || !!LANDSCAPE?.matches;
+  const want = document.hidden || (!!PORTRAIT?.matches && !document.body.classList.contains("allow-portrait"));
   if (want && !T.paused) { T.autoPaused = true; pause(true); }
   else if (!want && T.autoPaused) { T.autoPaused = false; pause(false); }
 }
 document.addEventListener("visibilitychange", autoPause);
-LANDSCAPE?.addEventListener?.("change", autoPause);
+PORTRAIT?.addEventListener?.("change", autoPause);
 addEventListener("resize", () => { if (T && !T.busy) renderHand(T.s.hands[ME]); });
 export const tableState = () => T?.s;
 
@@ -79,6 +81,7 @@ const $ = sel => document.querySelector(sel);
 function seatPos(p) { return POS[T.n][p]; }
 function buildDom() {
   const scr = $("#screen"); scr.className = "full";
+  document.body.classList.add("tablemode");
   const { s, opts } = T;
   const seats = s.hands.map((_, p) => p === ME ? "" : `
     <div class="seat pos-${seatPos(p)}" data-seat="${p}">
@@ -88,7 +91,7 @@ function buildDom() {
       <div class="fan"></div>
     </div>`).join("");
   scr.innerHTML = `<div class="table">
-    <div class="rotate-hint" role="status"><div><svg viewBox="0 0 24 24" width="56" height="56" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/></svg><p>Bitte dreh dein Gerät hochkant.<br><small>Das Spiel ist so lange angehalten.</small></p></div></div>
+    <div class="rotate-hint" role="status"><div><svg viewBox="0 0 24 24" width="56" height="56" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="7" width="19" height="10" rx="2"/><path d="M18.5 11v2"/></svg><p>Bitte dreh dein Gerät quer.<br><small>Das Spiel ist so lange angehalten.</small></p></div></div>
     <div class="felt"></div><div class="tintglow"></div>
     <div class="tbar">
       <button class="icon-btn" id="tMenu" aria-label="Menü"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"><path d="M5 7h14M5 12h14M5 17h14"/></svg></button>
@@ -110,12 +113,16 @@ function buildDom() {
     </div>
     <div class="hint" id="hint" aria-live="polite"></div>
     <div class="actions" id="actions"></div>
-    <div class="hand" id="hand"></div>
-    <div class="me-info" id="meinfo"><div class="avatar" style="--a1:${AV[0][0]};--a2:${AV[0][1]}">${esc((opts.names[0] || "D")[0])}</div><span>${esc(opts.names[0])}</span></div>
+    <div class="hand" id="hand"><div class="hand-track"></div></div>
+    <div class="me-info" id="meinfo"><div class="avatar" style="--a1:${AV[0][0]};--a2:${AV[0][1]}">${esc((opts.names[0] || "D")[0])}<div class="cnt" aria-label="Karten auf deiner Hand">0</div></div><span>${esc(opts.names[0])}</span></div>
     <div class="timer" id="timer" hidden><span></span></div>
     <button class="bigcall" id="bigcall" disabled aria-label="Letzte! rufen"><span>Letzte!</span></button>
   </div>`;
   $("#drawpile").onclick = () => tapDraw();
+  const hb = $("#hand");
+  hb.addEventListener("scroll", handEdges, { passive: true });
+  // Mausrad scrollt die Hand seitlich (am Rechner)
+  hb.addEventListener("wheel", e => { if (!hb.classList.contains("scroll") || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return; hb.scrollLeft += e.deltaY; e.preventDefault(); }, { passive: false });
   keyActivate($("#drawpile"));
   $("#tMenu").onclick = () => menu();
   $("#tInfo").onclick = () => paused(() => opts.onInfo?.());
@@ -145,14 +152,24 @@ function renderSnap(sn) {
     const cnt = el.querySelector(".cnt");
     if (cnt.textContent !== String(k)) { const grew = +cnt.textContent < k; cnt.textContent = k; if (T.ready) fx.pulse(cnt, grew ? 1.35 : 1.2); }
     cnt.classList.toggle("one", k === 1);
-    const fan = el.querySelector(".fan"), show = Math.min(k, 10), added = [];
+    // Partner (Teams): Karten liegen offen, wie für das gegnerische Team auch
+    const partner = isPartner(p), ids = partner ? sortHand(sn.hands[p]) : null;
+    el.classList.toggle("partner", partner);
+    const fan = el.querySelector(".fan"), show = Math.min(k, partner ? 14 : 10), added = [];
     while (fan.childElementCount < show) { const c = document.createElement("i"); c.innerHTML = BACK_SVG; fan.appendChild(c); added.push(c); }
     while (fan.childElementCount > show) fan.lastElementChild.remove();
-    const spread = show > 1 ? Math.min(10, 64 / (show - 1)) : 0;
-    [...fan.children].forEach((c, i) => { c.style.transform = `rotate(${((i - (show - 1) / 2) * spread).toFixed(1)}deg)`; });
+    const spread = show > 1 ? Math.min(partner ? 8 : 10, (partner ? 56 : 64) / (show - 1)) : 0;
+    [...fan.children].forEach((c, i) => {
+      c.style.transform = `rotate(${((i - (show - 1) / 2) * spread).toFixed(1)}deg)`;
+      if (partner && c.dataset.id !== String(ids[i])) { c.dataset.id = ids[i]; c.innerHTML = faceHtml(ids[i]); }
+    });
+    if (partner) { fan.setAttribute("role", "img"); fan.setAttribute("aria-label", `Karten von ${T.opts.names[p]}: ` + ids.map(id => cardLabel(T.s.cards[id])).join(", ")); }
     if (T.ready) added.forEach(fx.popIn);
   }
   $("#meinfo").classList.toggle("turn", sn.cur === ME && !s.finished);
+  const mc = $("#meinfo .cnt"), mk = sn.hands[ME].length;
+  if (mc.textContent !== String(mk)) { const grew = +mc.textContent < mk; mc.textContent = mk; if (T.ready) fx.pulse(mc, grew ? 1.35 : 1.2); }
+  mc.classList.toggle("one", mk === 1); mc.setAttribute("aria-label", `${mk} Karte${mk === 1 ? "" : "n"} auf deiner Hand`);
   // Ablage: die obersten Karten leicht verdreht
   const d = $("#discard");
   d.innerHTML = sn.top.map((id, i) => `<div class="c" style="transform:rotate(${rotOf(id)}deg)${i < sn.top.length - 1 ? ";filter:brightness(.8)" : ""}">${faceHtml(id)}</div>`).join("");
@@ -184,13 +201,20 @@ function renderHand(ids) {
   const keep = new Set(sorted);
   for (const [id, el] of T.handEls) if (!keep.has(id)) { el.remove(); T.handEls.delete(id); }
   const W = box.clientWidth, cw = cardW() * 1.22, n = sorted.length, pad = 8 + cw * 0.28;   // äußere Karten sind gedreht und ragen über
-  const gap = n > 1 ? Math.min(cw * 0.72, (W - 2 * pad - cw) / (n - 1)) : 0;
-  const x0 = (W - (cw + gap * (n - 1))) / 2;
+  const fit = n > 1 ? (W - 2 * pad - cw) / (n - 1) : 0, minGap = cw * 0.42;               // 0,42 Kartenbreite: Ecke mit Wert und Form bleibt sichtbar
+  const scroll = n > 1 && fit < minGap;
+  const gap = n > 1 ? (scroll ? minGap : Math.min(cw * 0.72, fit)) : 0;
+  const x0 = scroll ? 12 : (W - (cw + gap * (n - 1))) / 2;
+  box.classList.toggle("scroll", scroll);
+  box.querySelector(".hand-track").style.width = scroll ? `${Math.ceil(x0 * 2 + cw + gap * (n - 1))}px` : "";
+  if (!scroll) box.scrollLeft = 0;
+  handEdges();
   const st = uiState();
   sorted.forEach((id, i) => {
     let el = T.handEls.get(id);
     if (!el) { el = document.createElement("div"); el.className = "c"; el.innerHTML = faceHtml(id); el.dataset.id = id; el.onclick = () => tapCard(id); el.setAttribute("role", "button"); el.setAttribute("aria-label", cardLabel(T.s.cards[id])); keyActivate(el); box.appendChild(el); T.handEls.set(id, el); }
-    const a = n > 1 ? (i - (n - 1) / 2) * Math.min(3.5, 28 / n) : 0;
+    const a = n > 1 && !scroll ? (i - (n - 1) / 2) * Math.min(3.5, 28 / n) : 0;
+    el.dataset.x = Math.round(x0 + i * gap);
     const lift = st.play.has(id) ? -16 : 0;
     el.style.zIndex = i + 1;
     el.style.transform = `translate(${x0 + i * gap}px, ${Math.abs(a) * 1.6 + lift}px) rotate(${a}deg)`;
@@ -201,6 +225,22 @@ function renderHand(ids) {
   });
 }
 
+// Wischbare Hand: Ränder blenden aus, wo noch Karten folgen
+function handEdges() {
+  const box = $("#hand"); if (!box) return;
+  const on = box.classList.contains("scroll");
+  box.classList.toggle("more-l", on && box.scrollLeft > 4);
+  box.classList.toggle("more-r", on && box.scrollLeft + box.clientWidth < box.scrollWidth - 4);
+}
+// Erste spielbare Karte ins Bild holen, falls sie außerhalb liegt
+function showPlayable() {
+  const box = $("#hand"); if (!box?.classList.contains("scroll")) return;
+  const xs = [...box.querySelectorAll(".c.ok")].map(el => +el.dataset.x);
+  if (!xs.length) return;
+  const cw = cardW() * 1.22, l = box.scrollLeft, r = l + box.clientWidth;
+  if (xs.some(x => x >= l && x + cw * .42 <= r)) return;
+  box.scrollTo({ left: Math.max(0, xs[0] - box.clientWidth / 3), behavior: fx.dur(300) > 1 ? "smooth" : "auto" });
+}
 // Was darf der Mensch gerade? (nur im Ruhezustand)
 function uiState() {
   const out = { play: new Set(), jump: new Set(), myTurn: false, acts: [] };
@@ -296,7 +336,9 @@ function humanTurn() {
   // Derselbe Zug (z. B. nach „Letzte!“) läuft mit der Restzeit weiter, statt neu zu starten
   const key = `${s.turn}:${s.cur}:${pd?.type || ""}:${s.log.filter(a => a.p === ME && a.t !== "call").length}`;
   const fresh = key !== T.turnKey;
-  if (fresh) { snd("turn"); fx.hop([...document.querySelectorAll("#hand .c.ok")]); }
+  if (fresh) { snd("turn"); showPlayable(); fx.hop([...document.querySelectorAll("#hand .c.ok")]); }
+  // +4 bekommen: Frage „Hatte X noch eine Karte der Farbe?“ (wie im Original); „Karte drauflegen“ schließt sie
+  if (pd?.type === "stack" && pd.canChallenge && T.askDone !== key && !modal.isOpen()) challengeAsk(pd, key);
   const secs = T.opts.settings?.turnTime || 0;
   if (!secs || s.out[ME]) return;
   if (fresh) { T.turnKey = key; T.turnLeft = secs * 1000; }
@@ -347,8 +389,8 @@ function controls() {
     else if (pd?.type === "stack") {
       h = `+${pd.amount} auf dich – ` + [st.play.size && (s.cfg.rules?.stack ? "weitergeben" : "kontern"), "ziehen", pd.canChallenge && "prüfen"].filter(Boolean).join(" oder ");
       b.push(`<button class="btn red" data-a="draw">+${pd.amount} ziehen</button>`);
-      if (pd.canChallenge) b.push(`<button class="btn gold" data-a="challenge">+4 prüfen</button>`);
-    } else if (!pd) { h = st.play.size ? "Du bist dran" : "Keine passende Karte – zieh eine"; b.push(`<button class="btn ${st.play.size ? "ghost" : "gold"}" data-a="draw">Ziehen</button>`); }
+      if (pd.canChallenge) b.push(`<button class="btn gold" data-a="challenge">Prüfen</button>`);
+    } else if (!pd) h = st.play.size ? "Du bist dran" : "Nichts passt – Stapel antippen";
     if (st.acts.some(a => a.t === "call")) big = "call";
   } else {
     const actor = pd ? pd.p : s.cur;
@@ -376,6 +418,46 @@ function controls() {
   $("#drawpile").classList.toggle("can", st.myTurn && !pd && !st.play.size);
 }
 
+// Farbname als Adjektiv („rote“, „grüne“ …), farbig hervorgehoben
+const colorAdj = c => c >= 0 && c < 4 ? `<b class="cname" style="--cc:${PAL[c].b}">${COLOR_NAMES[c].toLowerCase()}e</b>` : "passende";
+function challengeAsk(pd, key) {
+  const { s } = T, st = uiState(), off = pd.from ?? s.stack?.from, nm = esc(T.opts.names[off] ?? "?");
+  const top = s.discard[s.discard.length - 1];
+  const sh = modal.open(`<div class="chal"><div class="chal-card">${faceHtml(top)}</div><div>
+    <h2>+4 von ${nm}</h2>
+    <p>Glaubst du, ${nm} hatte noch eine ${colorAdj(pd.prevColor)} Karte?</p>
+    <p class="chal-note">Ein +4 darf man nur legen, wenn man keine Karte der Farbe hat, die vorher lag.</p></div></div>
+    <div class="chal-btns">
+      <button class="btn green" data-ch="yes">Ja, prüfen<small>Treffer: ${nm} zieht 4 · Daneben: du ziehst 6</small></button>
+      <button class="btn red" data-ch="no">Nein<small>du ziehst 4</small></button>
+      ${st.play.size ? `<button class="btn ghost" data-ch="stack">${s.cfg.rules?.stack ? "Weitergeben" : "Kontern"}<small>Karte drauflegen</small></button>` : ""}
+    </div>`, { center: true, dismiss: false });
+  sh.querySelector('[data-ch="yes"]').onclick = () => { T.askDone = key; act({ t: "challenge", p: ME }); };
+  sh.querySelector('[data-ch="no"]').onclick = () => { T.askDone = key; act({ t: "draw", p: ME }); };
+  sh.querySelector('[data-ch="stack"]')?.addEventListener("click", () => { T.askDone = key; modal.close(); fx.hop([...document.querySelectorAll("#hand .c.ok")]); });
+}
+// Ergebnis der Prüfung: großer Stempel, kurze Erklärung; der Prüfer sieht die Hand des Legers (wie bei echten Regeln)
+async function challengeShow(e) {
+  const tbl = $(".table"); if (!tbl) return;
+  const nm = p => p === ME ? "Du" : esc(T.opts.names[p]);
+  const had = p => p === ME ? "hattest" : "hatte", draws = (p, n) => p === ME ? `du ziehst ${n}` : `${nm(p)} zieht ${n}`;
+  if (e.off === ME) { fx.stamp(`<b>${nm(e.p)} prüft dein +4</b>`, fx.rectOf(tbl), { cls: "gold", size: 150, ms: 1100 }); await fx.wait(fx.pace(900)); if (!T) return; }
+  const col = e.color >= 0 ? colorAdj(e.color) : "passende";
+  const why = e.ok ? `${nm(e.off)} ${had(e.off)} eine ${col} Karte – ${draws(e.off, 4)}.` : `${nm(e.off)} ${had(e.off)} keine ${col} Karte – ${draws(e.p, 6)}.`;
+  const showHand = e.p === ME && e.hand?.length;
+  const el = document.createElement("div"); el.className = "verdict " + (e.ok ? "ok" : "bad");
+  el.setAttribute("role", "status");
+  el.innerHTML = `<small class="vd-who">${e.p === ME ? "Du prüfst" : nm(e.p) + " prüft"} das +4 von ${e.off === ME ? "dir" : nm(e.off)}</small><div class="vd-t">${e.ok ? "Treffer!" : "Daneben!"}</div>
+    ${showHand ? `<div class="vd-hand" aria-label="Karten von ${nm(e.off)}">${sortHand(e.hand).slice(0, 16).map(id => { const c = T.s.cards[id]; return `<i class="${!isWild(c) && c.c === e.color ? "hit" : ""}">${faceHtml(id)}</i>`; }).join("")}</div>` : ""}
+    <p>${why}</p>`;
+  tbl.appendChild(el);
+  snd(e.ok === (e.p === ME || isPartner(e.p)) ? "caught" : "hit");
+  if (e.ok) fx.burst(fx.rectOf(el.querySelector(".vd-t")), "#3ddc84", 18); else fx.shake(seatEl(e.p));
+  await Promise.race([new Promise(r => setTimeout(r, fx.pace(showHand ? 2600 : 1900))), new Promise(r => { el.onclick = r; })]);
+  el.classList.add("out");
+  await new Promise(r => setTimeout(r, 250));
+  el.remove();
+}
 function colorPicker(id) {
   const sh = modal.open(`<h2>Farbe wählen</h2><div class="colors">${[0, 1, 2, 3].map(c => `<button data-c="${c}" style="background:linear-gradient(145deg,${PAL[c].a},${PAL[c].b})"><svg viewBox="-12 -12 24 24">${shapeSvg(c, 10, 'fill="#fff"')}</svg>${COLOR_NAMES[c]}</button>`).join("")}</div>
     ${id != null ? `<button class="btn ghost wide" style="margin-top:12px" data-x>Abbrechen</button>` : ""}`, { center: true, dismiss: id != null });
@@ -498,7 +580,7 @@ async function animate(e) {
       const ids = e.ids.slice(0, 8), to = target(e.p);
       if (!ids.length) break;
       snd("draw");
-      await Promise.all(ids.map((id, i) => fx.fly(BACK_SVG, pr(), to, { ms: 320, delay: i * 75, arc: -25, flipTo: e.p === ME ? faceHtml(id) : null })));
+      await Promise.all(ids.map((id, i) => fx.fly(BACK_SVG, pr(), to, { ms: 320, delay: i * 75, arc: -25, flipTo: e.p === ME || isPartner(e.p) ? faceHtml(id) : null })));
       if (e.ids.length >= 3) fx.bubble("+" + e.ids.length, seatRect(e.p), "red");
       break;
     }
@@ -535,7 +617,7 @@ async function animate(e) {
     }
     case "caught": snd("caught"); fx.burst(seatRect(e.p), "#ff5a6a", 12); fx.bubble("Erwischt! +2", seatRect(e.p), "red", 1300); fx.shake(seatEl(e.p)); await fx.wait(350); break;
     case "called": case "call": if (e.p !== ME) { fx.burst(seatRect(e.p), "#ffc23d", 14); fx.bubble("Letzte!", seatRect(e.p), "gold"); snd("last"); } await fx.wait(250); break;
-    case "challenge": fx.bubble(e.ok ? "Prüfung: unerlaubt! +4" : "Prüfung: war erlaubt – +6", seatRect(e.ok ? e.off : e.p), e.ok ? "green" : "red", 1600); snd(e.ok ? "caught" : "hit"); await fx.wait(600); break;
+    case "challenge": await challengeShow(e); break;
     case "offer": renderSnap(sn); break;
     case "pick": {
       const el = $(`#offer .c[data-id="${e.id}"]`);
@@ -556,6 +638,6 @@ async function animate(e) {
 export function rulesHtml(s) {
   const r = s.cfg.rules || {}, kinds = [...new Set(s.cards.map(c => c.k))].filter(k => k !== "n");
   const on = [r.stack && "Stapeln (+2 auf +2, +4 auf +2 nur ohne eigenes +2, kein +2 auf +4)", r.sevenZero && "0-7-Tausch", r.force && "Zwangsspiel", r.jumpIn && "Reinwerfen", r.draft && "Startauswahl", r.survival && "Überleben (ab 16 Karten raus, Countdown ab Zug 40)"].filter(Boolean);
-  return `<h3>Regeln</h3><p>${on.length ? on.join(" · ") : "Klassische Regeln ohne Hausregeln."}</p><p>${s.cards.length} Karten. „Letzte!“ rufen, sobald du nur noch eine Karte hast – sonst kann man dich 3 Sekunden lang erwischen (+2).</p>
+  return `<h3>Regeln</h3><p>${on.length ? on.join(" · ") : "Klassische Regeln ohne Hausregeln."}</p>${s.cfg.teams ? "<p>Team: Die Karten deines Partners liegen offen. Das gilt für beide Teams – auch die Bots sehen die Karten ihres Partners.</p>" : ""}<p>${s.cards.length} Karten. „Letzte!“ rufen, sobald du nur noch eine Karte hast – sonst kann man dich 3 Sekunden lang erwischen (+2).</p>
   <h3>Sonderkarten</h3>${kinds.map(k => { const c = s.cards.find(x => x.k === k); return `<div class="cardrow"><div class="c">${cardSvg(c)}</div><div><b>${KIND_NAMES[k]}</b>${KIND_HELP[k] || ""}</div></div>`; }).join("")}`;
 }

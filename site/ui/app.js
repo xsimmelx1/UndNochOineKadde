@@ -366,8 +366,9 @@ function regeln() {
   screen(`${backLink}<h2>Regeln & Zahlen</h2>
     <p>Hier steht jede Zahl, nach der das Spiel rechnet. Es gibt keine versteckten Werte.</p>
     <h3>Ablauf</h3><p>Jeder bekommt 7 Karten. Gelegt wird auf gleiche Farbe, gleiche Zahl oder gleiches Symbol. Joker gehen immer. Statt zu legen darfst du 1 Karte ziehen (wer nicht kann, muss) und sie sofort legen, wenn sie passt. Wer zuerst keine Karten mehr hat, gewinnt.</p>
+    <p><b>Teams</b> (Paartisch, Nachbarteam): Die Karten deines Partners liegen offen. Das gilt für beide Teams gleich – auch die Bots sehen die Karten ihres Partners.</p>
     <p>Bei nur noch einer Karte rufst du <b>„Letzte!“</b>. Vergessen? Dann können dich die anderen 3 Sekunden lang erwischen: +2 Karten.</p>
-    <p><b>+4-Prüfung:</b> Ein Joker +4 ist nur erlaubt, wenn man keine Karte der aktuellen Farbe hat. Der Getroffene darf prüfen: war er unerlaubt, zieht der Leger 4. War er erlaubt, zieht der Prüfer 6.</p>
+    <p><b>+4-Prüfung:</b> Ein Joker +4 darf man nur legen, wenn man keine Karte der Farbe hat, die vorher lag. Wer ihn abbekommt, wird gefragt: „Hatte der Leger noch eine Karte dieser Farbe?“ <b>Nein</b> – du ziehst 4. <b>Ja, prüfen</b> – du siehst seine Karten: Hatte er eine (Treffer), zieht er 4 und du bist normal dran. Hatte er keine (daneben), ziehst du 6 und setzt aus.</p>
     <p><b>Stapeln</b> (wenn an): ${HOUSE_RULES.find(h => h.key === "stack").help}</p>
     <h3>Wertung</h3><p>Zahlkarte = Augenwert, farbige Aktionskarte = 20, schwarze Karte = 50. Platz 2–4 nach Handpunkten (bei Gleichstand: weniger Karten, dann Sitz). Aufgeben zählt als letzter Platz und bringt keine Erfahrung (Ausnahme Überleben: Wer schon ausgeschieden ist, beendet die Partie mit seinem Platz). Auf dem Übungstisch zählt eine aufgegebene Partie nicht, beendet aber eine Siegesserie.</p>
     <h3>Abrechnung</h3><p>Platz 3 zahlt Handpunkte × M, mindestens ${MIN_LOSS.third} × M. Platz 4 zahlt Handpunkte × M, mindestens ${MIN_LOSS.fourth} × M. Kein Verlust ist größer als der Einlass des Tischs oder dein Guthaben.</p>
@@ -400,7 +401,7 @@ function settings() {
     <input type="file" id="file" accept="application/json,.json" hidden>
     <h3>Datenschutz</h3><p>UNOK sammelt keine Daten, hat keine Werbung und kein Tracking. Es gibt kein Konto. Der Spielstand bleibt im Speicher dieses Browsers bzw. dieser App.</p>
     <h3>Lizenzen</h3><p>Eigener Code und eigene Grafik. Schrift „Fredoka“ unter SIL Open Font License 1.1. Klänge werden im Gerät erzeugt.</p><p><button class="btn ghost small" data-lic>Lizenztexte anzeigen</button></p>
-    <p class="note">UNOK – UndNochOineKadde · Version 0.2.4</p>`);
+    <p class="note">UNOK – UndNochOineKadde · Version 0.3.1</p>`);
   s.querySelector("[data-lic]").onclick = async () => {
     let txt = "";
     for (const f of ["assets/LIZENZEN.txt", "assets/fonts/OFL.txt"]) { try { txt += (await (await fetch(f)).text()) + "\n\n"; } catch { /* offline ohne Cache */ } }

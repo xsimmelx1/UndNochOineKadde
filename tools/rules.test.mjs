@@ -98,6 +98,16 @@ test("+4-Prüfung: erlaubt gelegt → Prüfer zieht 6 und setzt aus", () => {
   assert.equal(s.hands[1].length, 8); assert.equal(s.hands[0].length, 2); assert.equal(s.cur, 2);
 });
 
+test("+4-Prüfung: Frage kennt die Farbe davor, Ergebnis zeigt die Hand des Legers", () => {
+  const s = setup({ hands: [[K("w4"), N(0, 1), N(2, 2)], [N(3, 1), N(3, 3)], [N(3, 2)], [N(3, 4)]], top: N(0, 5) });
+  apply(s, { t: "play", p: 0, id: s.hands[0][0] });                // erst Karte, dann Farbe (wie in der App)
+  apply(s, { t: "color", p: 0, color: 1 });
+  assert.equal(s.pend.prevColor, 0); assert.equal(s.pend.from, 0);
+  const before = [...s.hands[0]];
+  const ev = apply(s, { t: "challenge", p: 1 }).find(e => e.e === "challenge");
+  assert.equal(ev.ok, true); assert.equal(ev.color, 0); assert.deepEqual(ev.hand, before);
+});
+
 test("+4 ohne Prüfung: Opfer zieht 4 und setzt aus", () => {
   const s = setup({ hands: [[K("w4"), N(2, 1), N(2, 2)], [N(3, 1)], [N(3, 2)], [N(3, 4)]], top: N(0, 5) });
   apply(s, { t: "play", p: 0, id: s.hands[0][0], color: 1 });

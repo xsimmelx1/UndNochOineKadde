@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
-export async function open({w = 390, h = 844, port = 9333} = {}){
+export async function open({w = 844, h = 390, port = 9333} = {}){
   const chrome = "C:/Program Files/Google/Chrome/Application/chrome.exe";
   const prof = mkdtempSync(join(tmpdir(), "fkchrome-"));
   // Frisches Profil prüft sonst per Fehl-Anmeldung, ob das Windows-Passwort leer ist -> 10 Starts in 10 Min sperren das Konto
