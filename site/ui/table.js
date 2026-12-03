@@ -581,8 +581,9 @@ async function challengeShow(e) {
   el.remove();
 }
 function colorPicker(id) {
-  const sh = modal.open(`<h2>Farbe wählen</h2><div class="colors">${[0, 1, 2, 3].map(c => `<button data-c="${c}" style="background:linear-gradient(145deg,${PAL[c].a},${PAL[c].b})"><svg viewBox="-12 -12 24 24">${shapeSvg(c, 10, 'fill="#fff"')}</svg>${COLOR_NAMES[c]}</button>`).join("")}</div>
-    ${id != null ? `<button class="btn ghost wide" style="margin-top:12px" data-x>Abbrechen</button>` : ""}`, { center: true, dismiss: id != null });
+  // Farbrad wie im Original: vier Viertel um die Mitte, Abbrechen in der Mitte
+  const sh = modal.open(`<h2>Farbe wählen</h2><div class="colors wheel">${[0, 1, 2, 3].map(c => `<button data-c="${c}" style="background:linear-gradient(145deg,${PAL[c].a},${PAL[c].b})"><svg viewBox="-12 -12 24 24">${shapeSvg(c, 10, 'fill="#fff"')}</svg>${COLOR_NAMES[c]}</button>`).join("")}
+    ${id != null ? `<button class="wheel-x" data-x aria-label="Abbrechen"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"><path d="M7 7l10 10M17 7L7 17"/></svg></button>` : ""}</div>`, { center: true, dismiss: id != null, cls: "bare" });
   sh.querySelectorAll("[data-c]").forEach(b => b.onclick = () => {
     const color = +b.dataset.c; modal.close();
     if (id == null) act({ t: "color", p: ME, color }); else act({ t: "play", p: ME, id, color });

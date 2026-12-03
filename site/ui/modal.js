@@ -1,10 +1,10 @@
 // Einfache Dialoge (keine Browser-Popups). open(html, {center, close}) → Element; close() schließt.
 const root = () => document.getElementById("modal");
 let onClose = null;
-export function open(html, { center = false, dismiss = true, onclose = null } = {}) {
+export function open(html, { center = false, dismiss = true, onclose = null, cls = "" } = {}) {
   const m = root();
   m.className = center ? "center" : "";
-  m.innerHTML = `<div class="sheet" role="dialog" aria-modal="true">${html}</div>`;
+  m.innerHTML = `<div class="sheet${cls ? " " + cls : ""}" role="dialog" aria-modal="true">${html}</div>`;
   const h = m.querySelector(".sheet h2"); if (h) { h.id = "mtitle"; m.firstElementChild.setAttribute("aria-labelledby", "mtitle"); }
   m.hidden = false;
   onClose = onclose;
