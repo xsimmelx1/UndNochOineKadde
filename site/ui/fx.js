@@ -35,8 +35,11 @@ export function bubble(text, r, cls = "", ms = 1100) {
   if (!r) return;
   const el = document.createElement("div");
   el.className = "bubble " + cls; el.textContent = text;
-  el.style.left = r.left + r.width / 2 + "px"; el.style.top = r.top + r.height / 2 + "px";
   document.body.appendChild(el);
+  // Am Bildrand nicht abschneiden (z. B. Meldungen am eigenen Bild unten links)
+  const w = el.offsetWidth, h = el.offsetHeight, cl = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  el.style.left = cl(r.left + r.width / 2, w / 2 + 6, innerWidth - w / 2 - 6) + "px";
+  el.style.top = cl(r.top + r.height / 2, h + 6, innerHeight - h / 2 - 6) + "px";
   // Bei „Bewegung reduzieren“: keine Bewegung, aber die Meldung bleibt gleich lang lesbar
   const anim = reduced()
     ? el.animate([{ transform: "translate(-50%,-80%)", opacity: 1 }, { transform: "translate(-50%,-80%)", opacity: 1, offset: 0.85 }, { transform: "translate(-50%,-80%)", opacity: 0 }], { duration: Math.round(ms * 1.3), fill: "forwards" })

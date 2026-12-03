@@ -381,3 +381,32 @@ test("Aufgeben im Überleben: Letzter, auch hinter Ausgeschiedenen", () => {
   assert.equal(s.ranking.at(-1), 0);
   assert.equal(s.ranking.indexOf(2), 2);
 });
+
+test("Partie-Uhr: Zeitablauf wertet nach Handpunkten, nur mit matchTime", () => {
+  const mk = () => setup({ hands: [[K("w")], [N(0, 9), N(1, 9)], [N(0, 1), N(0, 2)], [K("skip", 0)]], top: N(0, 5) });
+  const s0 = mk();
+  apply(s0, { t: "timeup" });
+  assert.equal(s0.finished, false);                      // ohne Uhr wirkungslos
+  const s = mk(); s.cfg = { ...s.cfg, matchTime: 180 };
+  apply(s, { t: "timeup" });
+  assert.equal(s.finished, true); assert.equal(s.endReason, "time"); assert.equal(s.winner, -1);
+  assert.deepEqual(s.ranking, [2, 1, 3, 0]);             // 3 / 18 / 20 / 50 Punkte
+});
+
+test("Partie-Uhr im Team: das bessere Teammitglied entscheidet", () => {
+  const s = setup({ teams: "gegenueber", hands: [[K("w")], [N(0, 9), N(1, 9)], [N(0, 1)], [K("skip", 0)]], top: N(0, 5) });
+  s.cfg = { ...s.cfg, matchTime: 180 };
+  apply(s, { t: "timeup" });
+  assert.equal(s.ranking[0], 2); assert.equal(s.winTeam, 0);   // Sitz 2 (1 Punkt) holt den Sieg für Team 0 trotz Sitz 0 mit 50
+});
+
+test("Partie-Uhr: Nachspielen mit timeup im Log ergibt dieselbe Wertung", () => {
+  const cfg = { deck: "basis", extras: [], rules: {}, players: players(4), matchTime: 90, handSize: 5 };
+  const { s } = newGame(cfg, SEED);
+  assert.equal(s.hands[0].length, 5);
+  for (let i = 0; i < 6 && !s.finished; i++) { const p = s.pend ? s.pend.p : s.cur; const a = legal(s, p).find(x => x.t === "draw" || x.t === "keep") || legal(s, p)[0]; apply(s, { ...a, p }); }
+  apply(s, { t: "timeup" });
+  const { s: r } = newGame(cfg, SEED);
+  for (const a of s.log) apply(r, a);
+  assert.equal(r.finished, true); assert.deepEqual(r.ranking, s.ranking);
+});

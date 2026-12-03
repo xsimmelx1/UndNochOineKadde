@@ -4,6 +4,9 @@ Ein faires Farbkartenspiel im Browser, das sich installieren lässt (PWA). Gespi
 
 **Spielen:** https://xsimmelx1.github.io/UndNochOineKadde/
 
+## Wie im Original
+Eine Partie dauert 3 Minuten. In der letzten Minute ist die Zugzeit höchstens 6 s. Ist die Zeit um, werden alle Hände aufgedeckt, und die wenigsten Handpunkte gewinnen. Wer zwei Züge in Folge verpasst, bekommt Auto-Play. Turnierpartien dauern 90 s mit 5 Startkarten. Uhr und Zugzeit lassen sich in den Einstellungen ändern.
+
 ## Nachprüfbares Mischen
 Vor jeder Partie wird ein SHA-256-Fingerabdruck des geheimen Seeds angezeigt. Nach der Partie wird der Seed offengelegt. Dann lässt sich die ganze Partie Zug für Zug nachrechnen.
 
@@ -19,6 +22,7 @@ node --test tools/rules.test.mjs tools/economy.test.mjs
 node tools/simulate.mjs 2000
 node tools/fuzz.mjs 300
 node tools/serve.mjs          # dann z. B. node tools/uitest.mjs grund
+node tools/clocktest.mjs      # Partie-Uhr, Auto-Play, Zeitablauf (Server muss laufen)
 ```
 
 Die Schriften stehen unter der SIL Open Font License, Details in `site/assets/LIZENZEN.txt`.

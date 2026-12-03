@@ -364,3 +364,19 @@ table.t td.r, table.t th.r { text-align: right; }
 }
 @media (orientation: landscape) and (max-height: 380px) { :root { --my: 50%; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .001s !important; animation-iteration-count: 1 !important; transition-duration: .001s !important; } }
+/* ---------- Partie-Uhr, Auto-Play, Aufdecken am Ende ---------- */
+.hint-s { font-size: 13px; color: var(--ink3); margin: 6px 0 0; }
+.clock { display: flex; align-items: center; gap: 5px; height: 34px; padding: 0 12px 0 9px; border-radius: 99px; background: rgba(10,6,30,.55); border: 2px solid rgba(255,255,255,.18); font-weight: 700; font-size: 16px; font-variant-numeric: tabular-nums; color: #fff; }
+.clock svg { width: 18px; height: 18px; }
+.clock.low { border-color: var(--bad); color: #ffd0d4; background: rgba(120,10,25,.55); }
+.clock.crit { animation: clockpulse 1s infinite; }
+@keyframes clockpulse { 50% { transform: scale(1.1); box-shadow: 0 0 16px var(--bad); } }
+.autoplay { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(var(--ch) * 1.05 + 26px + var(--safe-b)); z-index: 8; display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-radius: 99px; border: 2px solid var(--gold); background: rgba(20,12,60,.92); color: #fff; font: inherit; font-size: 14px; white-space: nowrap; box-shadow: 0 0 18px rgba(255,194,61,.45); cursor: pointer; }
+.autoplay[hidden] { display: none; }
+.autoplay b { color: var(--gold); }
+.ap-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--gold); animation: clockpulse 1s infinite; }
+.seat .badge.pts { position: static; transform: none; text-transform: none; letter-spacing: 0; padding: 1px 8px; font-size: 12px; }
+.pts { position: absolute; z-index: 7; left: 50%; top: -10px; transform: translateX(-50%); padding: 2px 9px; border-radius: 99px; background: #fff; color: #1b1240; font-size: 13px; font-weight: 700; white-space: nowrap; box-shadow: 0 2px 0 rgba(0,0,0,.3); pointer-events: none; }
+.pts.best, .seat .badge.pts.best { background: var(--gold); color: #3b1d00; }
+.me-info .pts { top: -26px; }
+@media (orientation: landscape) { .tbar .clock { margin-right: 4px; } }

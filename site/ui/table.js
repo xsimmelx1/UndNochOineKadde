@@ -35,15 +35,19 @@ export function startTable(opts) {
   // Bot-Zufall: aus dem Seed, nach dem Fortsetzen an der Log-Länge weitergedreht (keine Wiederholung derselben Würfe)
   const botSeed = opts.seed.slice(32, 56) + (opts.resumeLog?.length || 0).toString(16).padStart(8, "0");
   T = { s, opts, n: cfg.players.length, gen: 0, timers: [], busy: false, botRng: makeRng(botSeed), handEls: new Map(), turnTimer: null,
-    paused: false, deferred: [], pendingAdvance: false, turnKey: null, turnLeft: 0 };
+    paused: false, deferred: [], pendingAdvance: false, turnKey: null, turnLeft: 0, timeouts: 0, autoplay: false,
+    // Partie-Uhr: läuft ab der ersten aufgedeckten Karte, steht in der Pause; Restzeit wird beim Speichern mitgegeben
+    clockLeft: cfg.matchTime ? Math.max(0, opts.clockLeft ?? cfg.matchTime * 1000) : 0, clockOn: !!cfg.matchTime && s.discard.length > 0, clockTimer: null };
+  T.timeUp = T.clockOn && T.clockLeft <= 0;
   buildDom();
+  if (cfg.matchTime) startClock();
   if (ev.length) run(ev); else { renderSnap(snapshot(s)); T.ready = true; advance(); }
   autoPause();
   return T;
 }
 export function stopTable() {
   if (!T) return;
-  clearTimers(); T.gen++; clearInterval(T.turnTimer); T = null;
+  clearTimers(); T.gen++; clearInterval(T.turnTimer); clearInterval(T.clockTimer); T = null;
   document.body.classList.remove("tablemode");
   document.getElementById("layer").innerHTML = "";
   document.querySelectorAll("body > .bubble, body > .wave").forEach(el => el.remove());
@@ -71,10 +75,12 @@ function autoPause() {
   if (want && !T.paused) { T.autoPaused = true; pause(true); }
   else if (!want && T.autoPaused) { T.autoPaused = false; pause(false); }
 }
-document.addEventListener("visibilitychange", autoPause);
+document.addEventListener("visibilitychange", () => { autoPause(); if (document.hidden) T?.opts.onSuspend?.(); });
+addEventListener("pagehide", () => T?.opts.onSuspend?.());          // Restzeit der Uhr sichern
 PORTRAIT?.addEventListener?.("change", autoPause);
 addEventListener("resize", () => { if (T && !T.busy) renderHand(T.s.hands[ME]); });
 export const tableState = () => T?.s;
+export const tableClock = () => (T?.s.cfg.matchTime ? Math.round(T.clockLeft) : undefined);
 
 // ---------- DOM ----------
 const $ = sel => document.querySelector(sel);
@@ -96,6 +102,7 @@ function buildDom() {
     <div class="tbar">
       <button class="icon-btn" id="tMenu" aria-label="Menü"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"><path d="M5 7h14M5 12h14M5 17h14"/></svg></button>
       <button class="info" id="tInfo"><b>${esc(opts.title)}</b><br><small>${esc(opts.sub)}</small></button>
+      ${s.cfg.matchTime ? `<div class="clock" id="clock" role="timer" aria-label="Restzeit der Partie"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9.5 2.5h5"/></svg><span></span></div>` : ""}
       <button class="icon-btn" id="tFair" aria-label="Fairness"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg></button>
     </div>
     <div class="arena">
@@ -117,7 +124,9 @@ function buildDom() {
     <div class="me-info" id="meinfo"><div class="avatar" style="--a1:${AV[0][0]};--a2:${AV[0][1]}">${esc((opts.names[0] || "D")[0])}<div class="cnt" aria-label="Karten auf deiner Hand">0</div></div><span>${esc(opts.names[0])}</span></div>
     <div class="timer" id="timer" hidden><span></span></div>
     <button class="bigcall" id="bigcall" disabled aria-label="Letzte! rufen"><span>Letzte!</span></button>
+    <button class="autoplay" id="autoplay" hidden><span class="ap-dot"></span>Auto-Play spielt für dich · <b>Selbst spielen</b></button>
   </div>`;
+  $("#autoplay").onclick = () => setAutoplay(false);
   $("#drawpile").onclick = () => tapDraw();
   const hb = $("#hand");
   hb.addEventListener("scroll", handEdges, { passive: true });
@@ -264,8 +273,9 @@ function later(ms, f) {
 }
 const think = (base = 1) => fx.pace((650 + Math.random() * 650) * base);
 
-function act(a) {
+function act(a, o = {}) {
   if (!T || T.s.finished && a.t !== "resign") return;
+  if (a.p === ME && !o.auto) { T.timeouts = 0; if (T.autoplay) setAutoplay(false, true); }
   if (T.busy && a.t === "pick") return;                          // Doppeltipp auf Angebotskarten
   clearTimers(); T.gen++;
   if (!T.paused) modal.close();                                   // Auswahl-Dialoge schließen, Pause-Dialoge nicht
@@ -289,6 +299,7 @@ function advance() {
   controls();
   if (T.paused) { T.pendingAdvance = true; return; }
   if (s.finished) { later(fx.pace(900), () => T.opts.onEnd(s)); return; }
+  if (T.timeUp) return timeUp();
   if (s.lastOpen) return lastWindow();
   const actor = s.pend ? s.pend.p : s.cur;
   // Bots werfen ggf. rein
@@ -329,6 +340,7 @@ function lastWindow() {
 
 function humanTurn() {
   const { s } = T, pd = s.pend;
+  if (T.autoplay && !s.out[ME]) { $("#timer").hidden = true; later(fx.pace(1600), autoMove); return; }   // Original: 2 s je Auto-Zug
   if (pd?.type === "color") return colorPicker(null);
   if (pd?.type === "target") return targetPicker(pd.why);
   if (pd?.type === "give") return givePicker(pd.n);
@@ -339,9 +351,11 @@ function humanTurn() {
   if (fresh) { snd("turn"); showPlayable(); fx.hop([...document.querySelectorAll("#hand .c.ok")]); }
   // +4 bekommen: Frage „Hatte X noch eine Karte der Farbe?“ (wie im Original); „Karte drauflegen“ schließt sie
   if (pd?.type === "stack" && pd.canChallenge && T.askDone !== key && !modal.isOpen()) challengeAsk(pd, key);
-  const secs = T.opts.settings?.turnTime || 0;
+  let secs = T.opts.settings?.turnTime || 0;
+  if (secs && finalMinute()) secs = Math.min(secs, 6);              // letzte Minute: 5 (+1) s wie im Original
   if (!secs || s.out[ME]) return;
-  if (fresh) { T.turnKey = key; T.turnLeft = secs * 1000; }
+  if (fresh) { T.turnKey = key; T.turnLeft = secs * 1000; T.turnSecs = secs; T.hurried = false; }
+  secs = T.turnSecs || secs;
   const tm = $("#timer"); tm.hidden = false;
   clearInterval(T.turnTimer);
   let last = Date.now();
@@ -350,8 +364,65 @@ function humanTurn() {
     if (T.paused || T.busy) return;
     T.turnLeft = Math.max(0, T.turnLeft - dt);
     tm.style.setProperty("--t", (T.turnLeft / (secs * 1000) * 100).toFixed(1)); tm.querySelector("span").textContent = Math.ceil(T.turnLeft / 1000);
-    if (!T.turnLeft) { clearInterval(T.turnTimer); T.turnKey = null; fx.bubble("Zeit! Automatischer Zug", seatRect(ME), "gold"); act({ ...decide(view(s, ME), T.botRng, "mittel"), p: ME }); }
+    if (secs >= 10 && !T.hurried && T.turnLeft <= secs * 1000 - 5000) { T.hurried = true; fx.bubble("Beeil dich!", seatRect(ME), "gold"); }
+    if (!T.turnLeft) {
+      clearInterval(T.turnTimer); T.turnKey = null; T.timeouts++;
+      // Erster verpasster Zug: Hinweis und automatischer Zug; ab dem zweiten in Folge übernimmt Auto-Play
+      if (T.timeouts >= 2) setAutoplay(true); else fx.bubble("Zeit! Automatischer Zug", seatRect(ME), "gold");
+      autoMove();
+    }
   }, 200);
+}
+
+// ---------- Auto-Play ----------
+function autoMove() {
+  if (!T || T.busy || T.s.finished) return;
+  const { s } = T, pd = s.pend;
+  if ((pd ? pd.p : s.cur) !== ME || s.lastOpen) return;
+  modal.close();
+  let v = view(s, ME);
+  if (v.hand.length === 2 && v.legal.some(a => a.t === "call") && wantsCall(v, T.botRng, "mittel")) apply(s, { t: "call", p: ME });
+  v = view(s, ME);
+  act({ ...decide(v, T.botRng, "mittel"), p: ME }, { auto: true });
+}
+function setAutoplay(on, quiet) {
+  if (!T || T.autoplay === on) return;
+  T.autoplay = on;
+  $("#autoplay").hidden = !on;
+  if (on) return;                                                  // die Leiste „Auto-Play spielt für dich“ ist Hinweis genug
+  T.timeouts = 0;
+  // Zurück am Zug: normale Zugzeit startet frisch
+  if (!quiet && !T.busy && !T.paused && !T.s.finished && (T.s.pend ? T.s.pend.p : T.s.cur) === ME && !T.s.lastOpen) { T.turnKey = null; humanTurn(); }
+}
+
+// ---------- Partie-Uhr ----------
+const finalMinute = () => !!T?.s.cfg.matchTime && T.clockLeft <= 60000;
+function startClock() {
+  let last = Date.now(), lastSec = -1;
+  renderClock();
+  T.clockTimer = setInterval(() => {
+    const now = Date.now(), dt = now - last; last = now;
+    if (!T || !T.clockOn || T.paused || T.s.finished || T.timeUp) return;
+    const before = T.clockLeft;
+    T.clockLeft = Math.max(0, T.clockLeft - dt);
+    renderClock();
+    if (before > 60000 && T.clockLeft <= 60000 && T.s.cfg.matchTime > 60) { fx.bubble("Letzte Minute!", fx.rectOf($("#clock")), "red", 1600); snd("reverse"); }
+    const sec = Math.ceil(T.clockLeft / 1000);
+    if (sec <= 10 && sec !== lastSec && sec > 0) snd("click");
+    lastSec = sec;
+    if (!T.clockLeft) { T.timeUp = true; if (!T.busy) timeUp(); }
+  }, 250);
+}
+function renderClock() {
+  const el = $("#clock"); if (!el) return;
+  const sec = Math.ceil(T.clockLeft / 1000), txt = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+  const sp = el.querySelector("span"); if (sp.textContent !== txt) sp.textContent = txt;
+  el.classList.toggle("low", sec <= 60); el.classList.toggle("crit", sec <= 10);
+  el.setAttribute("aria-label", `Restzeit der Partie: ${txt}`);
+}
+function timeUp() {
+  if (!T || T.s.finished) return;
+  act({ t: "timeup" }, { auto: true });
 }
 
 // ---------- Eingaben ----------
@@ -559,7 +630,7 @@ async function animate(e) {
       await Promise.all(jobs);
       break;
     }
-    case "start": await fx.fly(BACK_SVG, pr(), cardRectAt(dr(), 1.15), { ms: 420, rot: rotOf(e.card), flipTo: faceHtml(e.card) }); snd("card"); break;
+    case "start": await fx.fly(BACK_SVG, pr(), cardRectAt(dr(), 1.15), { ms: 420, rot: rotOf(e.card), flipTo: faceHtml(e.card) }); snd("card"); if (T) T.clockOn = !!T.s.cfg.matchTime; break;
     case "play": case "jump": {
       if (e.e === "jump") { fx.bubble("Reingeworfen!", seatRect(e.p), "gold"); break; }
       const el = e.p === ME ? T.handEls.get(e.id) : null;
@@ -627,17 +698,40 @@ async function animate(e) {
       break;
     }
     case "reshuffle": snd("shuffle"); fx.bubble("Neu gemischt", pr(), "", 900); await fx.riffle(P); break;
-    case "end": renderSnap(sn); break;
+    case "end": renderSnap(sn); await reveal(e, sn); break;
   }
   renderSnap(sn);
   if (e.e === "offer" || e.e === "pickturn" || e.e === "pick") renderOffer();
   if (e.e === "start" || e.e === "end") { const o = $("#offer"); if (o) o.innerHTML = ""; }
 }
 
+// Partie-Ende: alle Hände aufdecken und Handpunkte zeigen (bei Zeitablauf entscheiden sie über die Plätze)
+async function reveal(e, sn) {
+  const tbl = $(".table"); if (!tbl || e.reason === "resign") return;
+  $("#autoplay").hidden = true; $("#timer").hidden = true;
+  if (e.reason === "time") { snd("boom"); fx.stamp(`<span class="num">0:00</span><b>Zeit!</b>`, fx.rectOf($("#discard")), { cls: "red", size: 150, ms: 1300 }); await fx.wait(700); if (!T) return; }
+  for (let p = 0; p < T.n; p++) {
+    const seat = p === ME ? $("#meinfo") : $(`.seat[data-seat="${p}"]`); if (!seat) continue;
+    if (p !== ME && !sn.out[p]) {
+      const ids = sortHand(sn.hands[p]), fan = seat.querySelector(".fan");
+      [...fan.children].forEach((c, i) => { if (ids[i] != null && c.dataset.id !== String(ids[i])) { c.dataset.id = ids[i]; c.innerHTML = faceHtml(ids[i]); fx.popIn(c); } });
+      fan.setAttribute("role", "img"); fan.setAttribute("aria-label", `Karten von ${T.opts.names[p]}: ` + ids.map(id => cardLabel(T.s.cards[id])).join(", "));
+    }
+    // Platz und Punkte: bei Bots anstelle des Bot-Schilds (bleibt so immer im Bild), bei dir über dem eigenen Bild
+    const rank = e.ranking.indexOf(p), html = `<b>${rank + 1}.</b> ${e.points[p]} Pkt`;
+    const b = p === ME ? document.createElement("div") : seat.querySelector(".badge");
+    b.className = (p === ME ? "pts" : "badge pts") + (rank === 0 ? " best" : ""); b.innerHTML = html;
+    if (p === ME) seat.appendChild(b);
+    fx.popIn(b);
+  }
+  await Promise.race([new Promise(r => setTimeout(r, fx.pace(e.reason === "time" ? 2600 : 1700))), new Promise(r => { tbl.addEventListener("click", r, { once: true }); })]);
+}
+
 // Regeln dieser Partie als Text (für Info-Dialog)
 export function rulesHtml(s) {
   const r = s.cfg.rules || {}, kinds = [...new Set(s.cards.map(c => c.k))].filter(k => k !== "n");
   const on = [r.stack && "Stapeln (+2 auf +2, +4 auf +2 nur ohne eigenes +2, kein +2 auf +4)", r.sevenZero && "0-7-Tausch", r.force && "Zwangsspiel", r.jumpIn && "Reinwerfen", r.draft && "Startauswahl", r.survival && "Überleben (ab 16 Karten raus, Countdown ab Zug 40)"].filter(Boolean);
-  return `<h3>Regeln</h3><p>${on.length ? on.join(" · ") : "Klassische Regeln ohne Hausregeln."}</p>${s.cfg.teams ? "<p>Team: Die Karten deines Partners liegen offen. Das gilt für beide Teams – auch die Bots sehen die Karten ihres Partners.</p>" : ""}<p>${s.cards.length} Karten. „Letzte!“ rufen, sobald du nur noch eine Karte hast – sonst kann man dich 3 Sekunden lang erwischen (+2).</p>
+  const mt = s.cfg.matchTime, clock = mt ? `<p>Partie-Uhr ${Math.floor(mt / 60)}:${String(mt % 60).padStart(2, "0")}: Ist die Zeit um, werden alle Hände aufgedeckt. Es gewinnt, wer die wenigsten Punkte hat (Zahl = Augenwert, farbige Aktion 20, schwarze Karte 50). In der letzten Minute ist die Zugzeit höchstens 6 s.</p>` : "";
+  return `<h3>Regeln</h3><p>${on.length ? on.join(" · ") : "Klassische Regeln ohne Hausregeln."}</p>${clock}${s.cfg.teams ? "<p>Team: Die Karten deines Partners liegen offen. Das gilt für beide Teams – auch die Bots sehen die Karten ihres Partners.</p>" : ""}<p>${s.cards.length} Karten. „Letzte!“ rufen, sobald du nur noch eine Karte hast – sonst kann man dich 3 Sekunden lang erwischen (+2).</p>
   <h3>Sonderkarten</h3>${kinds.map(k => { const c = s.cards.find(x => x.k === k); return `<div class="cardrow"><div class="c">${cardSvg(c)}</div><div><b>${KIND_NAMES[k]}</b>${KIND_HELP[k] || ""}</div></div>`; }).join("")}`;
 }

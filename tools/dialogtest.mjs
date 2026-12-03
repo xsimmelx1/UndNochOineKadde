@@ -7,7 +7,7 @@ const out = process.argv[2] || process.env.TEMP + "/claude";
 let fails = 0;
 const check = (ok, msg) => { console.log((ok ? "  ✔ " : "  ✘ ") + msg); if (!ok) fails++; };
 const URL = "http://127.0.0.1:8765/index.html";
-const base = { v: 1, name: "Test", wallet: { chips: 5000, supplies: [], dailyLast: null, dailyCount: 0 }, exp: 2000,
+const base = { v: 2, name: "Test", wallet: { chips: 5000, supplies: [], dailyLast: null, dailyCount: 0 }, exp: 2000,
   settings: { sound: false, speed: "schnell", turnTime: 0, botLevel: "gemischt", playerSeed: "" }, last: { mode: "grund", table: { grund: 0 }, house: { sevenZero: true }, specials: [] } };
 const errors = [];
 async function fresh(b, prof = base) {

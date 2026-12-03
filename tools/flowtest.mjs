@@ -9,7 +9,7 @@ let fails = 0;
 const check = (ok, msg) => { console.log((ok ? "  ✔ " : "  ✘ ") + msg); if (!ok) fails++; };
 const prof = () => b.q(`JSON.parse(localStorage.getItem("fk:profil"))`);
 const title = () => b.q(`document.querySelector("#modal:not([hidden]) .sheet h2")?.textContent || ""`);
-const base = { v: 1, name: "Test", wallet: { chips: 5000, supplies: [], dailyLast: null, dailyCount: 0 }, exp: 2000, settings: { sound: false, speed: "schnell", turnTime: 0, botLevel: "gemischt", playerSeed: "" } };
+const base = { v: 2, name: "Test", wallet: { chips: 5000, supplies: [], dailyLast: null, dailyCount: 0 }, exp: 2000, settings: { sound: false, speed: "schnell", turnTime: 0, botLevel: "gemischt", playerSeed: "" } };
 const ctrlA = async () => { for (const type of ["keyDown", "keyUp"]) await b.cmd("Input.dispatchKeyEvent", { type, key: "a", code: "KeyA", windowsVirtualKeyCode: 65, modifiers: 2 }); };
 const settingsPage = () => b.tap(`#topbar [data-go="einst"]`, { wait: 600 });
 const lobbyPage = () => b.tap(`#topbar [data-go="lobby"]`, { wait: 600 });

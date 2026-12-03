@@ -113,7 +113,7 @@ export function checkAchievements(profile) {
 }
 
 // ---------- Stufenturnier ----------
-export const TOURNEY = { start: 400, delta: [300, 100, -100, -300], targets: [100, 200, 400, 600, 800, 1100, 1400, 1700], prizes: [3000, 1500, 800, 400], semiPrize: 200 };
+export const TOURNEY = { start: 400, delta: [300, 100, -100, -300], targets: [100, 200, 400, 600, 800, 1100, 1400, 1700], prizes: [3000, 1500, 800, 400], semiPrize: 200, time: 90, hand: 5 };   // Partien wie im Original-Turnier: 90 s, 5 Startkarten
 export const newTourney = () => ({ phase: "quali", round: 0, score: TOURNEY.start, results: [], place: null });
 // Ein Spiel eintragen; liefert den neuen Zustand (Phase: quali → semi → final → done)
 export function tourneyResult(t, place) {

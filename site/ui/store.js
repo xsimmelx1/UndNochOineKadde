@@ -6,10 +6,10 @@ import { newGame, apply } from "../engine/game.js";
 
 const KEY = "fk:profil";
 export const STORE_KEY = KEY;
-export const VERSION = 1;
+export const VERSION = 2;
 export function freshProfile() {
   return { v: VERSION, name: "Du", wallet: newWallet(), exp: 0, stats: newStats(), achievements: {},
-    settings: { sound: true, speed: "normal", turnTime: 0, botLevel: "gemischt", playerSeed: "" },
+    settings: { sound: true, speed: "normal", turnTime: 10, matchTime: 180, botLevel: "gemischt", playerSeed: "" },
     fair: [], tourney: null, running: null, gameNo: 0, last: { mode: "grund", table: {}, house: {}, specials: [] }, created: Date.now() };
 }
 // Es gibt genau ein Profil-Objekt; Import/Zurücksetzen ersetzen seinen Inhalt, nicht das Objekt (die App hält eine Referenz darauf)
@@ -53,8 +53,10 @@ function migrate(p) {
   const fair = arr(p.fair).filter(r => obj(r, null) && typeof r.serverSeed === "string" && typeof r.seed === "string" && typeof r.commit === "string" && obj(r.cfg, null)
     && Array.isArray(r.log) && Array.isArray(r.ranking) && MODES[r.mode]).slice(0, 20).map(r => ({ ...r, t: num(r.t, now), gameNo: int(r.gameNo), playerSeed: str(r.playerSeed) }));
   const s1 = obj(p.settings, {});
+  // Ab Version 2 wie im Original: Zugzeit 10 s und Partie-Uhr 3 Minuten (beides in den Einstellungen abschaltbar)
+  const old = int(p.v, 1) < 2;
   const settings = { sound: typeof s1.sound === "boolean" ? s1.sound : f.settings.sound, speed: oneOf(s1.speed, ["normal", "schnell"]),
-    turnTime: oneOf(s1.turnTime, [0, 10, 15, 25]), botLevel: oneOf(s1.botLevel, ["gemischt", "leicht", "stark"]), playerSeed: str(s1.playerSeed) };
+    turnTime: old && !s1.turnTime ? 10 : oneOf(s1.turnTime, [10, 0, 15, 25]), matchTime: oneOf(s1.matchTime, [180, 300, 0]), botLevel: oneOf(s1.botLevel, ["gemischt", "leicht", "stark"]), playerSeed: str(s1.playerSeed) };
   const achievements = {};
   for (const [k, v] of Object.entries(obj(p.achievements, {}))) if (typeof v === "number") achievements[k] = v;
   return { ...f, v: VERSION, created: num(p.created, now), name: typeof p.name === "string" && p.name.trim() ? p.name.trim().slice(0, 16) : f.name, wallet, exp: int(p.exp), stats,
@@ -84,7 +86,7 @@ function cleanRunning(r) {
   const ladder = MODES[r.mode].ladder || null, n = r.cfg.players.length;
   return { ...r, ladder, tableIdx: ladder && LADDERS[ladder][r.tableIdx] ? r.tableIdx : 0, gameNo: int(r.gameNo), tourney: r.tourney === true,
     serverSeed: str(r.serverSeed, "", 128), commit: str(r.commit, "", 128), playerSeed: str(r.playerSeed), started: num(r.started, Date.now()),
-    chips0: r.chips0 == null ? undefined : int(r.chips0),
+    chips0: r.chips0 == null ? undefined : int(r.chips0), clockLeft: r.clockLeft == null ? undefined : int(r.clockLeft, 0, 0, 3600_000),
     names: Array.from({ length: n }, (_, i) => str(arr(r.names)[i], i ? "Bot" : "Du", 16)), levels: Array.from({ length: n }, (_, i) => str(arr(r.levels)[i], "mittel", 12)) };
 }
 export function save() {

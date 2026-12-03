@@ -32,7 +32,7 @@ async function findRunning(mode, house, want) {
 }
 const R1 = await findRunning("grund", { sevenZero: true }, (s, h) => h.some(c => c.k === "w") && h.some(c => c.k === "n" && c.v === 7 && canPlay(s, 0, c)));
 const R2 = await findRunning("ueberleben", {}, (s, h) => h.some(c => c.k === "half"));
-const prof = (extra = {}) => ({ v: 1, name: "Maximilian", wallet: { chips: 5000, supplies: [], dailyLast: null, dailyCount: 3 }, exp: 2000, gameNo: 1,
+const prof = (extra = {}) => ({ v: 2, name: "Maximilian", wallet: { chips: 5000, supplies: [], dailyLast: null, dailyCount: 3 }, exp: 2000, gameNo: 1,
   settings: { sound: false, speed: "schnell", turnTime: 0, botLevel: "gemischt", playerSeed: "" }, ...extra });
 
 const findings = [];
@@ -60,7 +60,7 @@ for (const [w, h, size] of SIZES) {
   const step = async (label, f) => { try { await f(); } catch (e) { findings.push(`${size} · ${label}: Abbruch – ${e.message}`); console.log("  ✘ " + label + ": " + e.message); } };
   try {
     await goto(b, URL, 600);
-    await step("Neuling", async () => { await setProfile({ v: 1, name: "Du" }); await snap("lobby-neuling"); });
+    await step("Neuling", async () => { await setProfile({ v: 2, name: "Du" }); await snap("lobby-neuling"); });
     await step("Lobby", async () => {
       await setProfile(prof());
       await snap("lobby"); await snap("lobby-unten", { scrollBottom: true });

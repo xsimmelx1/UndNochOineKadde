@@ -6,7 +6,7 @@ import { newGame, apply, team, handPoints } from "../engine/game.js";
 import { randomHex, commitment, gameSeed } from "../engine/rng.js";
 import { buildDeck, KIND_NAMES, KIND_HELP, cardPoints } from "../engine/cards.js";
 import { cardSvg, LOGO_SVG, PAL, installDefs } from "./cardart.js";
-import { startTable, stopTable, rulesHtml, tableState } from "./table.js";
+import { startTable, stopTable, rulesHtml, tableState, tableClock } from "./table.js";
 import * as store from "./store.js";
 import * as fx from "./fx.js";
 import * as modal from "./modal.js";
@@ -212,7 +212,7 @@ async function beginInner({ modeKey, tableIdx = 0, house = {}, specials = [], bo
   const botNames = [0, 1, 2].map(i => BOTS[(start + i * 4) % BOTS.length]);
   const levels = botLevels(bots, 4, gameNo);
   const players = [{ name: P.name, bot: false }, ...botNames.map((nm, i) => ({ name: nm, bot: levels[i + 1] }))];
-  const cfg = buildConfig(modeKey, { house, specials, players });
+  const cfg = buildConfig(modeKey, { house, specials, players, matchTime: tourney ? TOURNEY.time : P.settings.matchTime, handSize: tourney ? TOURNEY.hand : 0 });
   P.running = { mode: modeKey, tableIdx, ladder: MODES[modeKey].ladder, cfg, seed, serverSeed: fair.serverSeed, commit: fair.commit, playerSeed: pseed, gameNo, chips0: P.wallet.chips, log: [], names: [P.name, ...botNames], levels: [P.settings.botLevel, ...levels.slice(1)], tourney, started: Date.now() };
   save();
   go("tisch");
@@ -225,10 +225,17 @@ function openTable() {
   topbar("none");
   const t = tableOf(run), m = MODES[run.mode], cap = Math.min(maxLoss(t), run.chips0 ?? P.wallet.chips);
   startTable({
-    cfg: run.cfg, seed: run.seed, resumeLog: run.log, names: run.names, levels: run.levels, settings: P.settings,
+    cfg: run.cfg, seed: run.seed, resumeLog: run.log, clockLeft: run.clockLeft, names: run.names, levels: run.levels, settings: P.settings,
     title: run.tourney ? `Turnier – ${tourneyLabel(P.tourney)}` : m.name, sub: t.m ? `×${t.m} · Gebühr ${fmt(fee(t.m))} · max. −${fmt(cap)}` : "ohne Einsatz",
     resignNote: run.tourney ? "Aufgeben zählt im Turnier als letzter Platz." : t.m ? `Aufgeben zählt als letzter Platz und kostet bis zu ${fmt(cap)} Chips.` : "Aufgeben zählt als letzter Platz (ohne Erfahrung).",
-    onAction: s => { run.log = s.log; save(); },
+    onAction: s => { run.log = s.log; run.clockLeft = tableClock(); save(); },
+    // Seite wird verlassen/verdeckt: nur die Restzeit sichern – und nur, wenn im Speicher noch genau diese Partie liegt
+    // (sonst überschriebe ein alter Tab einen neueren Stand)
+    onSuspend: () => {
+      if (P.running !== run) return;
+      try { if (JSON.parse(localStorage.getItem(store.STORE_KEY))?.running?.seed !== run.seed) return; } catch { return; }
+      run.clockLeft = tableClock(); save();
+    },
     onEnd: s => finishGame(s),
     onInfo: () => modal.open(`<h2>${esc(m.name)}</h2>${rulesHtml(tableState())}`),
     onFair: () => modal.open(`<h2>Fairness</h2><p>Das Deck dieser Partie steht seit dem Start fest. Fingerabdruck (SHA-256 des geheimen Seeds):</p><div class="hash">${esc(run.commit)}</div>
@@ -283,7 +290,7 @@ function results({ s, st, run, t, before, gain, Lb, La, unlocks, achs, won, plac
   const title = s.endReason === "resign" && !s.out[0] ? "Aufgegeben" : won ? (teams ? "Team-Sieg!" : "Gewonnen!") : teams ? "Team verloren" : `${place + 1}. Platz`;
   const L = lvl();
   const scr = screen(`<div class="result">
-    <h2>${title}</h2><p style="text-align:center">${s.endReason === "survivor" ? `${s.winner === 0 ? "Du bist" : esc(run.names[s.winner]) + " ist"} als Letzter übrig geblieben.` : s.endReason === "empty" ? `${esc(run.names[s.winner])} hat alle Karten abgelegt.` : ""}</p>
+    <h2>${title}</h2><p style="text-align:center">${s.endReason === "survivor" ? `${s.winner === 0 ? "Du bist" : esc(run.names[s.winner]) + " ist"} als Letzter übrig geblieben.` : s.endReason === "empty" ? `${esc(run.names[s.winner])} hat alle Karten abgelegt.` : s.endReason === "time" ? "Zeit abgelaufen – gewertet nach Handpunkten (weniger ist besser)." : ""}</p>
     ${t.m ? `<div class="gain"><span class="chip-ico"></span><span id="gainv" class="${st.delta[0] >= 0 ? "pos" : "neg"}">0</span></div><p style="text-align:center"><small>Guthaben: <span id="balv">${fmt(before)}</span> Chips${st.broke[0] ? " · Verlust auf dein Guthaben begrenzt" : ""}</small></p>` : ""}
     <div class="ranks">${s.ranking.map((q, i) => `<div class="rank ${q === 0 ? "me" : ""}"><span class="pl">${i + 1}</span><div class="nm">${esc(run.names[q])}${q ? ` <span class="badge">Bot</span>` : ""}<small>${s.out[q] ? "ausgeschieden · " : ""}${s.hands[q].length} Karte${s.hands[q].length === 1 ? "" : "n"} · ${handPoints(s, q)} Punkt${handPoints(s, q) === 1 ? "" : "e"}${teams ? ` · Team ${team(s, q) + 1}` : ""}</small></div>${t.m ? `<span class="dl ${st.delta[q] >= 0 ? "pos" : "neg"}">${st.delta[q] >= 0 ? "+" : ""}${fmt(st.delta[q])}</span>` : ""}</div>`).join("")}</div>
     <p><b>+${gain} EXP</b> · Level ${L.level}${La > Lb ? " – Aufstieg!" : ""}</p><div class="bar"><i style="width:${(L.into / L.need * 100).toFixed(0)}%"></i></div>
@@ -378,7 +385,7 @@ function regeln() {
     <h3>Chips</h3><p>Start: ${START_CHIPS} Chips. Nachschub: unter ${SUPPLY.below} Chips gibt es ${SUPPLY.amount}, höchstens ${SUPPLY.perDay}× in 24 Stunden. Tagesbonus ab Level 3: ${DAILY.join(" / ")} (Tag 1–7, dann von vorn, ohne Zurücksetzen). Chips sind Spielgeld: nicht kaufbar, nicht auszahlbar.</p>
     <h3>Erfahrung & Level</h3><p>EXP je Partie: Vierertisch ${EXP_FFA[4].join(" / ")} nach Platz, Teams ${EXP_TEAM.win} (Sieg) / ${EXP_TEAM.lose}. Nächstes Level braucht max(8 + 4·L, 10·L − 30) EXP.</p>
     <table class="t"><tr><th>Level</th><th>Freischaltung</th></tr>${UNLOCKS.map(u => `<tr><td>${u.level}</td><td>${esc(u.what)}</td></tr>`).join("")}</table>
-    <h3>Stufenturnier</h3><p>Start mit ${TOURNEY.start} Punkten, je Partie ${TOURNEY.delta.map(d => (d > 0 ? "+" : "") + d).join(" / ")} nach Platz. Nach Runde 1–8 musst du mindestens ${TOURNEY.targets.join(" / ")} haben. Dann Halbfinale (Platz 1–2 kommen weiter) und Finale. Preise: ${TOURNEY.prizes.map(fmt).join(" / ")} Chips, Halbfinale ${TOURNEY.semiPrize}. Kein Startgeld, Neustart gratis.</p>
+    <h3>Stufenturnier</h3><p>Start mit ${TOURNEY.start} Punkten, je Partie ${TOURNEY.delta.map(d => (d > 0 ? "+" : "") + d).join(" / ")} nach Platz. Nach Runde 1–8 musst du mindestens ${TOURNEY.targets.join(" / ")} haben. Dann Halbfinale (Platz 1–2 kommen weiter) und Finale. Jede Partie dauert ${TOURNEY.time} s mit ${TOURNEY.hand} Startkarten, danach zählen die Handpunkte. Preise: ${TOURNEY.prizes.map(fmt).join(" / ")} Chips, Halbfinale ${TOURNEY.semiPrize}. Kein Startgeld, Neustart gratis.</p>
     <h3>Decks</h3><table class="t"><tr><th>Deck</th><th class="r">Karten</th><th>Inhalt</th></tr>${decks}</table>
     <h3>Alle Karten</h3>${kinds.map(k => `<div class="cardrow"><div class="c">${cardSvg(sample(k))}</div><div><b>${KIND_NAMES[k]}</b>${KIND_HELP[k] || ""}${["n"].includes(k) ? "" : ` <small>(${cardPoints(sample(k))} Punkte)</small>`}</div></div>`).join("")}
     <h3>Bots</h3><p>Drei Stufen. Sie sehen nur ihre eigene Hand, die offenen Karten und wie viele Karten jeder hat. Unterschiede: wie gut sie Karten wählen, wie oft sie „Letzte!“ rufen (60 / 85 / 98 %), andere erwischen (30 / 60 / 90 %) und +4 prüfen.</p>`);
@@ -394,14 +401,17 @@ function settings() {
       <button class="tg ${st.sound ? "on" : ""}" data-k="sound"><div><b>Ton</b><small>Klänge beim Legen, Ziehen, Gewinnen</small></div><span class="sw"></span></button>
     </div>
     <h3>Tempo</h3><div class="seg" data-seg="speed">${["normal", "schnell"].map(v => `<button class="${st.speed === v ? "sel" : ""}" data-v="${v}">${v[0].toUpperCase() + v.slice(1)}</button>`).join("")}</div>
-    <h3>Zugzeit</h3><div class="seg" data-seg="turnTime">${[[0, "Aus"], [10, "10 s"], [15, "15 s"], [25, "25 s"]].map(([v, l]) => `<button class="${st.turnTime === v ? "sel" : ""}" data-v="${v}">${l}</button>`).join("")}</div>
+    <h3>Partie-Uhr</h3><div class="seg" data-seg="matchTime">${[[180, "3 min"], [300, "5 min"], [0, "Aus"]].map(([v, l]) => `<button class="${st.matchTime === v ? "sel" : ""}" data-v="${v}">${l}</button>`).join("")}</div>
+    <p class="hint-s">Wie im Original: Ist die Zeit um, gewinnt die Hand mit den wenigsten Punkten. In der letzten Minute ist die Zugzeit kürzer (höchstens 6 s). Turnierpartien dauern immer 90 s.</p>
+    <h3>Zugzeit</h3><div class="seg" data-seg="turnTime">${[[10, "10 s"], [15, "15 s"], [25, "25 s"], [0, "Aus"]].map(([v, l]) => `<button class="${st.turnTime === v ? "sel" : ""}" data-v="${v}">${l}</button>`).join("")}</div>
+    <p class="hint-s">Verpasst du zwei Züge hintereinander, spielt Auto-Play für dich weiter, bis du auf „Selbst spielen“ tippst.</p>
     <label class="field">Eigener Seed für alle Partien (optional)<input id="ps" maxlength="64" value="${esc(st.playerSeed)}" placeholder="leer = zufällig"></label>
     <h3>Spielstand</h3><p>Alles liegt nur auf diesem Gerät. Zum Umziehen exportieren und auf dem neuen Gerät importieren.</p>
     <div class="row wrap"><button class="btn ghost small" data-x="export">Exportieren</button><button class="btn ghost small" data-x="import">Importieren</button><button class="btn red small" data-x="reset">Zurücksetzen</button></div>
     <input type="file" id="file" accept="application/json,.json" hidden>
     <h3>Datenschutz</h3><p>UNOK sammelt keine Daten, hat keine Werbung und kein Tracking. Es gibt kein Konto. Der Spielstand bleibt im Speicher dieses Browsers bzw. dieser App.</p>
     <h3>Lizenzen</h3><p>Eigener Code und eigene Grafik. Schrift „Fredoka“ unter SIL Open Font License 1.1. Klänge werden im Gerät erzeugt.</p><p><button class="btn ghost small" data-lic>Lizenztexte anzeigen</button></p>
-    <p class="note">UNOK – UndNochOineKadde · Version 0.3.1</p>`);
+    <p class="note">UNOK – UndNochOineKadde · Version 0.4.0</p>`);
   s.querySelector("[data-lic]").onclick = async () => {
     let txt = "";
     for (const f of ["assets/LIZENZEN.txt", "assets/fonts/OFL.txt"]) { try { txt += (await (await fetch(f)).text()) + "\n\n"; } catch { /* offline ohne Cache */ } }
@@ -412,7 +422,7 @@ function settings() {
   s.querySelector("#ps").onchange = e => { st.playerSeed = e.target.value.trim(); save(); };
   s.querySelectorAll("[data-k]").forEach(b => b.onclick = () => { const k = b.dataset.k; st[k] = !st[k]; b.classList.toggle("on", st[k]); setSound(st.sound); save(); if (st.sound) snd("click"); });
   s.querySelectorAll("[data-seg]").forEach(seg => seg.querySelectorAll("[data-v]").forEach(b => b.onclick = () => {
-    const k = seg.dataset.seg, v = k === "turnTime" ? +b.dataset.v : b.dataset.v; st[k] = v;
+    const k = seg.dataset.seg, v = k === "turnTime" || k === "matchTime" ? +b.dataset.v : b.dataset.v; st[k] = v;
     seg.querySelectorAll("[data-v]").forEach(x => x.classList.toggle("sel", x === b)); fx.setSpeed(st.speed); save(); }));
   // Export: Datei-Download, dazu der Text zum Kopieren (in der Android-App gibt es keinen Browser-Download)
   s.querySelector('[data-x="export"]').onclick = () => {
@@ -455,7 +465,7 @@ function turnier() {
   const steps = [...TOURNEY.targets.map((g, i) => ({ label: `Runde ${i + 1}`, sub: `Ziel: ${fmt(g)} Punkte`, i })), { label: "Halbfinale", sub: "Platz 1–2 kommen weiter", i: 8 }, { label: "Finale", sub: `Preise ${TOURNEY.prizes.map(fmt).join(" / ")}`, i: 9 }];
   const at = !t ? -1 : t.phase === "quali" ? t.round : t.phase === "semi" ? 8 : t.phase === "final" ? 9 : 99;
   const s = screen(`${backLink}<h2>Stufenturnier</h2>
-    <p>Kein Startgeld. Je Partie ${TOURNEY.delta.map(d => (d > 0 ? "+" : "") + d).join(" / ")} Punkte nach Platz. Erreichst du ein Ziel nicht, ist das Turnier vorbei – Neustart ist gratis.</p>
+    <p>Kein Startgeld. Kurze Partien: ${TOURNEY.time} Sekunden, ${TOURNEY.hand} Startkarten – ist die Zeit um, zählen die Handpunkte. Je Partie ${TOURNEY.delta.map(d => (d > 0 ? "+" : "") + d).join(" / ")} Punkte nach Platz. Erreichst du ein Ziel nicht, ist das Turnier vorbei – Neustart ist gratis.</p>
     ${t ? `<div class="gain">${t.phase === "done" ? (t.place != null ? `Platz ${t.place + 1}` : t.out === "semi" ? "Im Halbfinale raus" : "Ausgeschieden") : `${fmt(t.score)} Punkte`}</div>` : ""}
     <div class="path">${steps.map(x => `<div class="step ${x.i < at ? "done" : x.i === at ? "cur" : ""}"><span class="dot">${x.i < at ? "✓" : x.i + 1}</span><div><b>${x.label}</b><br><small>${x.sub}</small></div></div>`).join("")}</div>
     ${!t || t.phase === "done" ? `<button class="btn gold wide" data-new>${t ? "Neues Turnier" : "Turnier starten"}</button>` : `<button class="btn gold wide" data-play>${tourneyLabel(t)} spielen</button>`}`);

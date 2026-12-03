@@ -10,7 +10,7 @@ if (process.env.REDUCED) await b.cmd("Emulation.setEmulatedMedia", { features: [
 try {
   await goto(b, "http://127.0.0.1:8765/index.html", 800);
   // schnelles Tempo, hohes Level für alle Modi, genug Chips
-  await b.q(`localStorage.clear(); const p = { v: 1, name: "Test", wallet: { chips: 5000, supplies: [], dailyLast: null, dailyCount: 0 }, exp: 2000, settings: { sound: false, speed: "schnell", turnTime: ${+(process.env.TURN || 0)}, botLevel: "gemischt", playerSeed: "" } }; localStorage.setItem("fk:profil", JSON.stringify(p)); true`);
+  await b.q(`localStorage.clear(); const p = { v: 2, name: "Test", wallet: { chips: 5000, supplies: [], dailyLast: null, dailyCount: 0 }, exp: 2000, settings: { sound: false, speed: "schnell", turnTime: ${+(process.env.TURN || 0)}, botLevel: "gemischt", playerSeed: "" } }; localStorage.setItem("fk:profil", JSON.stringify(p)); true`);
   await b.cmd("Page.reload", { ignoreCache: true }); await sleep(1500);
   await b.shot(out + "/ui-lobby.png");
   await b.tap(`[data-mode="${mode}"]`, { wait: 700 });

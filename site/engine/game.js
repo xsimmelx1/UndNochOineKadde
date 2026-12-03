@@ -292,6 +292,12 @@ export function apply(s, a) {
       break;
     }
     case "play": playCard(s, ev, p, a); break;
+    case "timeup": {
+      // Partie-Uhr abgelaufen (Oberfläche): alle Hände aufdecken, nach Handpunkten werten – wird mitprotokolliert wie jeder Zug
+      if (!s.cfg.matchTime) break;
+      finish(s, ev, -1, "time");
+      break;
+    }
     case "resign": {
       // Aufgeben zählt als letzter Platz (im Team verliert das eigene Team)
       // Schon ausgeschieden (Überleben): Partie beenden, die Übrigen werden nach Handpunkten gewertet – der eigene Platz ändert sich nicht
