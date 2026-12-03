@@ -1,6 +1,6 @@
 // Spielstand lokal im Gerät (localStorage). Kein Konto, kein Server, keine Datenübertragung.
 import { newWallet, LADDERS } from "../engine/economy.js";
-import { newStats, TOURNEY } from "../engine/progress.js";
+import { newStats, TOURNEY, newTrophies, ROAD } from "../engine/progress.js";
 import { MODES, SPECIALS, HOUSE_RULES } from "../engine/modes.js";
 import { newGame, apply } from "../engine/game.js";
 
@@ -8,8 +8,8 @@ const KEY = "fk:profil";
 export const STORE_KEY = KEY;
 export const VERSION = 2;
 export function freshProfile() {
-  return { v: VERSION, name: "Du", wallet: newWallet(), exp: 0, stats: newStats(), achievements: {},
-    settings: { sound: true, speed: "normal", turnTime: 10, matchTime: 180, botLevel: "gemischt", playerSeed: "" },
+  return { v: VERSION, name: "Du", wallet: newWallet(), exp: 0, stats: newStats(), achievements: {}, trophies: newTrophies(),
+    settings: { sound: true, speed: "normal", turnTime: 10, matchTime: 180, chat: true, botLevel: "gemischt", playerSeed: "" },
     fair: [], tourney: null, running: null, gameNo: 0, last: { mode: "grund", table: {}, house: {}, specials: [] }, created: Date.now() };
 }
 // Es gibt genau ein Profil-Objekt; Import/Zurücksetzen ersetzen seinen Inhalt, nicht das Objekt (die App hält eine Referenz darauf)
@@ -56,11 +56,17 @@ function migrate(p) {
   // Ab Version 2 wie im Original: Zugzeit 10 s und Partie-Uhr 3 Minuten (beides in den Einstellungen abschaltbar)
   const old = int(p.v, 1) < 2;
   const settings = { sound: typeof s1.sound === "boolean" ? s1.sound : f.settings.sound, speed: oneOf(s1.speed, ["normal", "schnell"]),
-    turnTime: old && !s1.turnTime ? 10 : oneOf(s1.turnTime, [10, 0, 15, 25]), matchTime: oneOf(s1.matchTime, [180, 300, 0]), botLevel: oneOf(s1.botLevel, ["gemischt", "leicht", "stark"]), playerSeed: str(s1.playerSeed) };
+    turnTime: old && !s1.turnTime ? 10 : oneOf(s1.turnTime, [10, 0, 15, 25]), matchTime: oneOf(s1.matchTime, [180, 300, 0]), chat: typeof s1.chat === "boolean" ? s1.chat : true, botLevel: oneOf(s1.botLevel, ["gemischt", "leicht", "stark"]), playerSeed: str(s1.playerSeed) };
   const achievements = {};
   for (const [k, v] of Object.entries(obj(p.achievements, {}))) if (typeof v === "number") achievements[k] = v;
   return { ...f, v: VERSION, created: num(p.created, now), name: typeof p.name === "string" && p.name.trim() ? p.name.trim().slice(0, 16) : f.name, wallet, exp: int(p.exp), stats,
-    achievements, settings, fair, running: cleanRunning(p.running), tourney: cleanTourney(p.tourney), gameNo: int(p.gameNo), last: cleanLast(p.last, f.last) };
+    achievements, settings, fair, trophies: cleanTrophies(p.trophies), running: cleanRunning(p.running), tourney: cleanTourney(p.tourney), gameNo: int(p.gameNo), last: cleanLast(p.last, f.last) };
+}
+function cleanTrophies(t) {
+  t = obj(t, {});
+  const cur = int(t.cur, 0, 0, 10_000_000), best = Math.max(cur, int(t.best, 0, 0, 10_000_000));
+  // erreichte Stufen ergeben sich aus dem Höchststand (deren Belohnung gilt als ausgezahlt)
+  return { cur, best, road: ROAD.filter(r => r.at <= best).length, lastWinDay: typeof t.lastWinDay === "string" ? t.lastWinDay.slice(0, 10) : null };
 }
 function cleanLast(l, f) {
   l = obj(l, {});

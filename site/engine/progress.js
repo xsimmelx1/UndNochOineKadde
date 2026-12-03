@@ -59,7 +59,7 @@ export function recordGame(stats, r) {
   return won;
 }
 
-// ---------- Erfolge (40, einige belohnen Pech) ----------
+// ---------- Erfolge (42, einige belohnen Pech) ----------
 const A = (key, name, desc, test, reward) => ({ key, name, desc, test, reward });
 export const ACHIEVEMENTS = [
   A("first", "Erste Runde", "Spiele deine erste Partie", s => s.games >= 1, 50),
@@ -102,13 +102,15 @@ export const ACHIEVEMENTS = [
   A("tourWin", "Champion", "Gewinne ein Stufenturnier", s => s.tournamentWins >= 1, 1000),
   A("level10", "Alles offen", "Erreiche Level 10", (s, p) => p.level >= 10, 500),
   A("level25", "Veteran", "Erreiche Level 25", (s, p) => p.level >= 25, 1000),
+  A("tro100", "Bronze", "Erreiche 100 Trophäen", (s, p) => (p.trophies || 0) >= 100, 300),
+  A("tro1000", "Gold", "Erreiche 1.000 Trophäen", (s, p) => (p.trophies || 0) >= 1000, 1000),
 ];
 // Neu erreichte Erfolge finden und als erledigt markieren
 export function checkAchievements(profile) {
   const done = profile.achievements || (profile.achievements = {});
   const lv = levelOf(profile.exp).level;
   const fresh = [];
-  for (const a of ACHIEVEMENTS) if (!done[a.key] && a.test(profile.stats, { level: lv })) { done[a.key] = Date.now(); fresh.push(a); }
+  for (const a of ACHIEVEMENTS) if (!done[a.key] && a.test(profile.stats, { level: lv, trophies: profile.trophies?.best || 0 })) { done[a.key] = Date.now(); fresh.push(a); }
   return fresh;
 }
 
@@ -134,4 +136,52 @@ export function tourneyPrize(t) {
   if (t.place != null && t.place < 4) return TOURNEY.prizes[t.place];
   if (t.out === "semi") return TOURNEY.semiPrize;
   return 0;
+}
+
+// ---------- Trophäen & Trophäenstraße ----------
+// Nach dem Vorbild: +8 je Sieg an einem Tisch mit Einsatz, erster Sieg des Tages (UTC) doppelt, Bonus bis +10 an hohen Tischen.
+// Der Bonus verlangt einen Mindest-Multiplikator, der mit den Trophäen steigt. Verlust wächst mit dem Stand, erreichte Stufen der
+// Straße sind gesichert. Die Original-Formeln für Gewinn/Verlust liegen nur auf dessen Server – diese hier sind eigene und offen.
+export const TROPHY = { win: 8, firstWinMult: 2, bonusMax: 10, lossBase: 2, lossPer: 250, lossMax: 8 };
+export const BONUS_MIN = [[100, 1], [200, 2], [500, 4], [10000, 8], [20000, 20], [30000, 40], [40000, 80], [Infinity, 200]];
+export const ROAD = [
+  { at: 25, reward: 100 }, { at: 50, reward: 150 }, { at: 75, reward: 200 }, { at: 100, reward: 300, medal: "Bronze" },
+  { at: 150, reward: 300 }, { at: 200, reward: 400 }, { at: 300, reward: 500 }, { at: 400, reward: 600 }, { at: 500, reward: 800, medal: "Silber" },
+  { at: 750, reward: 1000 }, { at: 1000, reward: 1500, medal: "Gold" }, { at: 1500, reward: 2000 }, { at: 2000, reward: 2500 },
+  { at: 3000, reward: 3000, medal: "Platin" }, { at: 5000, reward: 5000, medal: "Diamant" }, { at: 7500, reward: 6000 },
+  { at: 10000, reward: 8000, medal: "Meister" }, { at: 15000, reward: 10000 }, { at: 20000, reward: 12000, medal: "Großmeister" },
+  { at: 30000, reward: 15000 }, { at: 50000, reward: 20000, medal: "Legende" },
+];
+export const newTrophies = () => ({ cur: 0, best: 0, road: 0, lastWinDay: null });
+export const bonusMinMult = t => BONUS_MIN.find(([max]) => t <= max)[1];
+export const utcDay = (now = Date.now()) => new Date(now).toISOString().slice(0, 10);
+// Gesicherter Stand: die höchste erreichte Stufe der Straße
+export const trophyFloor = best => ROAD.filter(r => r.at <= best).reduce((a, r) => Math.max(a, r.at), 0);
+export const medalOf = best => [...ROAD].reverse().find(r => r.medal && r.at <= best)?.medal || null;
+export function trophyLoss(t, share = 1) { return Math.ceil(Math.min(TROPHY.lossMax, TROPHY.lossBase + Math.floor(t / TROPHY.lossPer)) * share); }
+
+// Trophäen einer Partie. r: { m, won, place, n, teams, now }. Liefert { delta, base, first, bonus, loss, floor, road: [neu erreichte Stufen] }
+export function applyTrophies(tr, r) {
+  const res = { delta: 0, base: 0, first: false, bonus: 0, loss: 0, floor: 0, road: [] };
+  if (!r.m) return res;                                               // Übungstisch und Turnier: keine Trophäen
+  const day = utcDay(r.now);
+  if (r.won) {
+    res.base = TROPHY.win;
+    if (tr.lastWinDay !== day) { res.first = true; res.base *= TROPHY.firstWinMult; tr.lastWinDay = day; }
+    const min = bonusMinMult(tr.cur);
+    if (r.m >= min) res.bonus = Math.min(TROPHY.bonusMax, 2 * (1 + Math.floor(Math.log2(r.m / min))));
+    res.delta = res.base + res.bonus;
+  } else {
+    // Vierertisch: Platz 2 ist neutral, Platz 3 verliert die Hälfte, Letzter alles; Teams/Zweier: Verlierer alles
+    const share = r.teams || r.n <= 2 ? 1 : r.place === r.n - 1 ? 1 : r.place >= 2 ? 0.5 : 0;
+    if (share) {
+      res.floor = trophyFloor(tr.best);
+      res.loss = Math.min(trophyLoss(tr.cur, share), Math.max(0, tr.cur - res.floor));
+      res.delta = res.loss ? -res.loss : 0;
+    }
+  }
+  tr.cur += res.delta;
+  tr.best = Math.max(tr.best, tr.cur);
+  while (tr.road < ROAD.length && ROAD[tr.road].at <= tr.best) res.road.push(ROAD[tr.road++]);
+  return res;
 }

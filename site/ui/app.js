@@ -1,7 +1,7 @@
 // App-Hülle: Lobby, Tischwahl, Ergebnis, Profil, Regeln & Zahlen, Fairness, Einstellungen, Stufenturnier.
-import { MODES, WEEKLY, HOUSE_RULES, SPECIALS, buildConfig, weekIndex } from "../engine/modes.js";
+import { MODES, WEEKLY, HOUSE_RULES, SPECIALS, buildConfig, weekIndex, DAY_RULES, DAY_NAMES, dayIndex, dayRulesText } from "../engine/modes.js";
 import { LADDERS, fee, maxLoss, settle, supplyState, claimSupply, dailyState, claimDaily, canEnter, START_CHIPS, FEE_FACTOR, MIN_LOSS, SUPPLY, DAILY } from "../engine/economy.js";
-import { levelOf, expFor, expNeed, recordGame, checkAchievements, ACHIEVEMENTS, UNLOCKS, unlocked, EXP_FFA, EXP_TEAM, TOURNEY, newTourney, tourneyResult, tourneyPrize } from "../engine/progress.js";
+import { levelOf, expFor, expNeed, recordGame, checkAchievements, ACHIEVEMENTS, UNLOCKS, unlocked, EXP_FFA, EXP_TEAM, TOURNEY, newTourney, tourneyResult, tourneyPrize, applyTrophies, TROPHY, BONUS_MIN, ROAD, medalOf, trophyFloor } from "../engine/progress.js";
 import { newGame, apply, team, handPoints } from "../engine/game.js";
 import { randomHex, commitment, gameSeed } from "../engine/rng.js";
 import { buildDeck, KIND_NAMES, KIND_HELP, cardPoints } from "../engine/cards.js";
@@ -21,6 +21,7 @@ const lvl = () => levelOf(P.exp);
 const BOTS = ["Ada", "Bo", "Cem", "Dana", "Emil", "Fia", "Gus", "Hanna", "Ivo", "Juna", "Kai", "Lio"];
 const MODE_ART = {
   grund: [["#7b5cff", "#4528c9"], [{ k: "n", c: 0, v: 7 }, { k: "n", c: 3, v: 2 }]],
+  tag: [["#f75fa8", "#7a3fd1"], [{ k: "n", c: 3, v: 0 }, { k: "n", c: 1, v: 7 }]],
   doppel: [["#ff7a59", "#d6336c"], [{ k: "clear", c: 1 }, { k: "w4", c: -1 }]],
   paar: [["#19b884", "#0b7a72"], [{ k: "d2", c: 2 }, { k: "n", c: 2, v: 5 }]],
   startwahl: [["#2fa4ff", "#2948c9"], [{ k: "n", c: 1, v: 9 }, { k: "w", c: -1 }]],
@@ -45,6 +46,7 @@ function topbar(mode = "app") {
   tb.hidden = false;
   const L = lvl();
   tb.innerHTML = `<button class="logo" data-go="lobby">${LOGO_SVG(30)}<span>UNOK</span></button><div class="grow"></div>
+    <button class="pill tro" data-go="trophaeen" aria-label="Trophäen: ${fmt(P.trophies.cur)}">${ICON.cup}<span>${fmt(P.trophies.cur)}</span></button>
     <div class="pill"><span class="chip-ico"></span><span id="chips">${fmt(P.wallet.chips)}</span></div>
     <button class="lvl" style="--p:${(L.into / L.need * 100).toFixed(0)}" data-go="profil" aria-label="Level ${L.level}"><span>${L.level}</span></button>
     <button class="icon-btn" data-go="einst" aria-label="Einstellungen">${ICON.gear}</button>`;
@@ -72,7 +74,7 @@ function route() {
   if (pendingResult) { const d = pendingResult; pendingResult = null; stopTable(); modal.close(); results(d); return; }
   const r = (location.hash || "#lobby").slice(1);
   if (r !== "tisch") { stopTable(); modal.close(); }
-  ({ lobby, profil, regeln, fair: fairness, einst: settings, turnier, tisch: () => (tableState() ? null : resume() || redirect("lobby")) }[r] || lobby)();
+  ({ lobby, profil, regeln, fair: fairness, einst: settings, turnier, trophaeen, tisch: () => (tableState() ? null : resume() || redirect("lobby")) }[r] || lobby)();
 }
 
 // ---------- Lobby ----------
@@ -90,14 +92,15 @@ function lobby() {
     return `<button class="mode ${lock ? "locked" : ""}" data-mode="${k}" style="--m1:${g[0]};--m2:${g[1]}">
       ${lock ? `<span class="lock">ab Level ${m.level}</span>` : ""}
       <div class="art">${cards.map((c, i) => `<div class="mini" style="right:${8 + i * 26}px;top:${10 + i * 6}px;transform:rotate(${i ? -14 : 12}deg)">${cardSvg({ v: 0, ...c })}</div>`).join("")}</div>
-      <b>${m.name}</b><small>${k === "woche" ? "Diese Woche: " + WEEKLY[weekIndex()].name : m.short}</small></button>`;
+      <b>${m.name}</b><small>${k === "woche" ? "Diese Woche: " + WEEKLY[weekIndex()].name : k === "tag" ? `${DAY_NAMES[dayIndex()]}: ${DAY_RULES[dayIndex()].name}` : m.short}</small></button>`;
   }).join("");
   const s = screen(`
     ${P.running ? `<button class="hero" data-resume style="width:100%;margin-bottom:10px;border-color:rgba(255,194,61,.6)"><div class="grow" style="text-align:left"><b>Partie läuft</b><br><small>${P.running.tourney ? "Turnier – " + tourneyLabel(P.tourney) : esc(MODES[P.running.mode]?.name)} – tippen zum Fortsetzen</small></div><span class="btn gold small">Weiter</span></button>` : ""}
     <div class="hero"><div class="avatar" style="--a1:#ffb347;--a2:#ff6a3d">${esc(P.name[0] || "D")}</div>
       <div class="grow"><b style="font-size:18px">${esc(P.name)}</b> <small>· Level ${L.level}</small>
         <div class="bar" style="margin:6px 0 3px"><i style="width:${(L.into / L.need * 100).toFixed(0)}%"></i></div>
-        <small>${L.into}/${L.need} EXP · ${pl(P.stats.wins, "Sieg", "Siege")} aus ${pl(P.stats.games, "Partie", "Partien")}</small></div></div>
+        <small>${L.into}/${L.need} EXP · ${pl(P.stats.wins, "Sieg", "Siege")} aus ${pl(P.stats.games, "Partie", "Partien")}</small></div>
+      <button class="trobox" data-go="trophaeen">${ICON.cup}<b>${fmt(P.trophies.cur)}</b><small>${medalOf(P.trophies.best) || "Trophäen"}</small></button></div>
     <div class="gifts">
       <button class="gift ${day.can && unlocked(L.level, "daily") ? "on" : ""}" data-daily><b>Tagesbonus</b><small>${!unlocked(L.level, "daily") ? "ab Level 3" : day.can ? `Tag ${day.day}: +${day.amount} Chips abholen` : "heute schon abgeholt"}</small></button>
       <button class="gift ${sup.eligible ? "on" : ""}" data-supply><b>Nachschub</b><small>${sup.eligible ? `+${SUPPLY.amount} Chips abholen` : P.wallet.chips < SUPPLY.below ? "wieder " + whenText(sup.nextAt) : `unter ${SUPPLY.below} Chips: +${SUPPLY.amount} (${sup.left}× frei)`}</small></button>
@@ -143,8 +146,8 @@ async function setupSheet(modeKey, preset = null) {
   const fair = await freshFair();
   const draw = () => {
     const t = ladder ? ladder[sel.table] : { m: 0, entry: 0 };
-    const wk = m.weekly ? WEEKLY[weekIndex()] : null;
-    const html = `<h2>${m.name}</h2><p>${wk ? `Diese Woche: <b>${wk.name}</b> – ${wk.extras.map(e => KIND_NAMES[e] || e).join(", ")}` : m.short}</p>
+    const wk = m.weekly ? WEEKLY[weekIndex()] : null, dy = m.daily ? DAY_RULES[dayIndex()] : null;
+    const html = `<h2>${m.name}</h2><p>${wk ? `Diese Woche: <b>${wk.name}</b> – ${wk.extras.map(e => KIND_NAMES[e] || e).join(", ")}` : dy ? `Heute (${DAY_NAMES[dayIndex()]}): <b>${dy.name}</b> – ${dayRulesText(dy)}. Morgen gibt es andere Regeln.` : m.short}</p>
       ${ladder ? `<h3>Tisch</h3><div class="ladder">${ladder.map((x, i) => {
         const off = x.level > L.level || !canEnter(P.wallet, x);
         return `<button class="tbl ${i === sel.table ? "sel" : ""} ${off ? "off" : ""}" data-t="${i}"><b>${x.m ? "×" + x.m : "Übung"}</b><small>${x.m ? `Gebühr ${fmt(fee(x.m))}<br>ab ${fmt(x.entry)}` : "ohne Einsatz"}</small>${x.level > L.level ? `<small>Level ${x.level}</small>` : ""}</button>`; }).join("")}</div>` : `<p class="muted">Ohne Einsatz – hier geht es nur um Ehre und Erfahrung.</p>`}
@@ -268,6 +271,10 @@ function finishGame(s) {
     tour = { ...P.tourney, prize: tourneyPrize(P.tourney) };
     if (P.tourney.phase === "done") { P.stats.tournaments++; if (P.tourney.place === 0) P.stats.tournamentWins++; P.wallet.chips += tour.prize; }
   }
+  // Trophäen (nur Tische mit Einsatz); Aufgeben zählt als Niederlage
+  const wonGame = !(resigned && !s.out[0]) && (teams ? teamWon : place === 0);
+  const tro = applyTrophies(P.trophies, { m: t.m, won: wonGame, place, n, teams });
+  for (const r of tro.road) P.wallet.chips += r.reward;
   const achs = checkAchievements(P);
   for (const a of achs) P.wallet.chips += a.reward;
   const h = P.stats.history.at(-1); if (count && h) h.chips = P.wallet.chips;   // Verlauf mit dem Stand nach Belohnungen
@@ -277,14 +284,14 @@ function finishGame(s) {
   P.fair = P.fair.slice(0, 20);
   save();
   // Ergebnis erscheint auf dem Eintrag vor dem Tisch (Lobby/Turnier): kein Tisch im Verlauf, keine wirkungslosen „Zurück“-Drücke
-  const data = { s, st, run, t, before, gain, Lb, La, unlocks, achs, won, place, tour };
+  const data = { s, st, run, t, before, gain, Lb, La, unlocks, achs, won, place, tour, tro };
   if (tischPushed && location.hash === "#tisch") {
     tischPushed = false; pendingResult = data; history.back();
     setTimeout(() => { if (pendingResult === data) { pendingResult = null; history.replaceState(null, "", "#lobby"); results(data); } }, 600);
   } else { tischPushed = false; if (location.hash === "#tisch") history.replaceState(null, "", "#lobby"); results(data); }
 }
 
-function results({ s, st, run, t, before, gain, Lb, La, unlocks, achs, won, place, tour }) {
+function results({ s, st, run, t, before, gain, Lb, La, unlocks, achs, won, place, tour, tro }) {
   topbar();
   const n = s.hands.length, teams = !!s.cfg.teams;
   const title = s.endReason === "resign" && !s.out[0] ? "Aufgegeben" : won ? (teams ? "Team-Sieg!" : "Gewonnen!") : teams ? "Team verloren" : `${place + 1}. Platz`;
@@ -293,8 +300,11 @@ function results({ s, st, run, t, before, gain, Lb, La, unlocks, achs, won, plac
     <h2>${title}</h2><p style="text-align:center">${s.endReason === "survivor" ? `${s.winner === 0 ? "Du bist" : esc(run.names[s.winner]) + " ist"} als Letzter übrig geblieben.` : s.endReason === "empty" ? `${esc(run.names[s.winner])} hat alle Karten abgelegt.` : s.endReason === "time" ? "Zeit abgelaufen – gewertet nach Handpunkten (weniger ist besser)." : ""}</p>
     ${t.m ? `<div class="gain"><span class="chip-ico"></span><span id="gainv" class="${st.delta[0] >= 0 ? "pos" : "neg"}">0</span></div><p style="text-align:center"><small>Guthaben: <span id="balv">${fmt(before)}</span> Chips${st.broke[0] ? " · Verlust auf dein Guthaben begrenzt" : ""}</small></p>` : ""}
     <div class="ranks">${s.ranking.map((q, i) => `<div class="rank ${q === 0 ? "me" : ""}"><span class="pl">${i + 1}</span><div class="nm">${esc(run.names[q])}${q ? ` <span class="badge">Bot</span>` : ""}<small>${s.out[q] ? "ausgeschieden · " : ""}${s.hands[q].length} Karte${s.hands[q].length === 1 ? "" : "n"} · ${handPoints(s, q)} Punkt${handPoints(s, q) === 1 ? "" : "e"}${teams ? ` · Team ${team(s, q) + 1}` : ""}</small></div>${t.m ? `<span class="dl ${st.delta[q] >= 0 ? "pos" : "neg"}">${st.delta[q] >= 0 ? "+" : ""}${fmt(st.delta[q])}</span>` : ""}</div>`).join("")}</div>
+    ${t.m ? `<div class="trores ${tro.delta > 0 ? "pos" : tro.delta < 0 ? "neg" : ""}">${ICON.cup}<b>${tro.delta > 0 ? "+" : ""}${tro.delta}</b> <span>Trophäen · jetzt ${fmt(P.trophies.cur)}</span>
+      <small>${tro.delta > 0 ? `Sieg +${TROPHY.win}${tro.first ? " · erster Sieg heute ×2" : ""}${tro.bonus ? ` · Tisch-Bonus +${tro.bonus}` : ""}` : tro.loss ? `Niederlage −${tro.loss}${tro.floor ? ` · unter ${fmt(tro.floor)} fällst du nicht mehr` : ""}` : tro.floor && P.trophies.cur === tro.floor && place > 1 ? `Stufe ${fmt(tro.floor)} ist gesichert` : "Platz 2: keine Trophäen verloren"}</small></div>` : ""}
     <p><b>+${gain} EXP</b> · Level ${L.level}${La > Lb ? " – Aufstieg!" : ""}</p><div class="bar"><i style="width:${(L.into / L.need * 100).toFixed(0)}%"></i></div>
     <div class="unlocks">${unlocks.map(u => `<div class="unlock">Neu frei: <b>${esc(u.what)}</b></div>`).join("")}
+      ${tro.road.map(r => `<div class="unlock">Trophäenstraße: <b>${fmt(r.at)}</b>${r.medal ? ` – Medaille <b>${r.medal}</b>` : ""} · +${fmt(r.reward)} Chips</div>`).join("")}
       ${achs.map(a => `<div class="unlock">Erfolg: <b>${esc(a.name)}</b> – ${esc(a.desc)} · +${a.reward} Chips</div>`).join("")}
       ${tour ? `<div class="unlock">Turnier: ${tour.phase === "done" ? (tour.place != null ? `Platz ${tour.place + 1}` : tour.out === "semi" ? "im Halbfinale ausgeschieden" : "ausgeschieden") + (tour.prize ? ` · +${fmt(tour.prize)} Chips` : "") : `${tourneyLabel(tour)} · ${tour.score} Punkte`}</div>` : ""}</div>
     <details style="margin:10px 0"><summary class="muted">Fairness: geheimer Seed dieser Partie</summary><div class="hash" style="margin-top:6px">${esc(run.serverSeed)}</div>
@@ -347,7 +357,7 @@ function profil() {
     return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="#ffc23d" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg><small>Chips der letzten ${hist.length} Partien: ${fmt(mn)} – ${fmt(mx)}</small>`; })() : "";
   const S = (v, l) => `<div class="stat"><b>${v}</b><small>${l}</small></div>`;
   const s = screen(`${backLink}
-    <div class="hero"><div class="avatar" style="--a1:#ffb347;--a2:#ff6a3d">${esc(P.name[0] || "D")}</div><div class="grow"><b style="font-size:18px">${esc(P.name)}</b><br><small>Level ${L.level} · ${fmt(P.exp)} EXP gesamt · ${fmt(P.wallet.chips)} Chips</small></div></div>
+    <div class="hero"><div class="avatar" style="--a1:#ffb347;--a2:#ff6a3d">${esc(P.name[0] || "D")}</div><div class="grow"><b style="font-size:18px">${esc(P.name)}</b><br><small>Level ${L.level} · ${fmt(P.exp)} EXP gesamt · ${fmt(P.wallet.chips)} Chips · ${fmt(P.trophies.cur)} Trophäen (Höchststand ${fmt(P.trophies.best)})</small></div></div>
     <h2>Statistik</h2><div class="stats">
       ${S(fmt(st.games), "Partien")}${S(fmt(st.wins), "Siege")}${S(st.games ? Math.round(st.wins / st.games * 100) + " %" : "–", "Siegquote")}
       ${S(st.bestStreak, "beste Serie")}${S(st.top2, "Platz 1–2")}${S(st.last, "Letzter")}
@@ -385,6 +395,10 @@ function regeln() {
     <h3>Chips</h3><p>Start: ${START_CHIPS} Chips. Nachschub: unter ${SUPPLY.below} Chips gibt es ${SUPPLY.amount}, höchstens ${SUPPLY.perDay}× in 24 Stunden. Tagesbonus ab Level 3: ${DAILY.join(" / ")} (Tag 1–7, dann von vorn, ohne Zurücksetzen). Chips sind Spielgeld: nicht kaufbar, nicht auszahlbar.</p>
     <h3>Erfahrung & Level</h3><p>EXP je Partie: Vierertisch ${EXP_FFA[4].join(" / ")} nach Platz, Teams ${EXP_TEAM.win} (Sieg) / ${EXP_TEAM.lose}. Nächstes Level braucht max(8 + 4·L, 10·L − 30) EXP.</p>
     <table class="t"><tr><th>Level</th><th>Freischaltung</th></tr>${UNLOCKS.map(u => `<tr><td>${u.level}</td><td>${esc(u.what)}</td></tr>`).join("")}</table>
+    <h3>Trophäen</h3><p>Nur an Tischen mit Einsatz. Sieg: +${TROPHY.win}, der erste Sieg des Tages (UTC) zählt doppelt. Tisch-Bonus: Spielst du mindestens am Mindest-Multiplikator für deinen Stand, gibt es +2, je Verdopplung darüber +2 mehr, höchstens +${TROPHY.bonusMax}. Mindest-Multiplikator: ${BONUS_MIN.map(([mx, mm]) => (mx === Infinity ? "darüber" : "bis " + fmt(mx)) + " ×" + mm).join(", ")}.
+      Niederlage (Letzter, verlorenes Team, Aufgeben): −(${TROPHY.lossBase} + 1 je ${TROPHY.lossPer} Trophäen), höchstens −${TROPHY.lossMax}; Platz 3 am Vierertisch die Hälfte, Platz 2 nichts. Unter die höchste erreichte Stufe der Trophäenstraße fällst du nie.</p>
+    <table class="t"><tr><th>Stufe</th><th>Medaille</th><th class="r">Belohnung</th></tr>${ROAD.map(r => `<tr><td>${fmt(r.at)}</td><td>${r.medal || ""}</td><td class="r">${fmt(r.reward)} Chips</td></tr>`).join("")}</table>
+    <h3>Tagesregeln</h3><table class="t"><tr><th>Tag</th><th>Name</th><th>Regeln</th></tr>${DAY_RULES.map((d, i) => `<tr><td>${DAY_NAMES[i]}</td><td>${d.name}</td><td>${dayRulesText(d)}</td></tr>`).join("")}</table>
     <h3>Stufenturnier</h3><p>Start mit ${TOURNEY.start} Punkten, je Partie ${TOURNEY.delta.map(d => (d > 0 ? "+" : "") + d).join(" / ")} nach Platz. Nach Runde 1–8 musst du mindestens ${TOURNEY.targets.join(" / ")} haben. Dann Halbfinale (Platz 1–2 kommen weiter) und Finale. Jede Partie dauert ${TOURNEY.time} s mit ${TOURNEY.hand} Startkarten, danach zählen die Handpunkte. Preise: ${TOURNEY.prizes.map(fmt).join(" / ")} Chips, Halbfinale ${TOURNEY.semiPrize}. Kein Startgeld, Neustart gratis.</p>
     <h3>Decks</h3><table class="t"><tr><th>Deck</th><th class="r">Karten</th><th>Inhalt</th></tr>${decks}</table>
     <h3>Alle Karten</h3>${kinds.map(k => `<div class="cardrow"><div class="c">${cardSvg(sample(k))}</div><div><b>${KIND_NAMES[k]}</b>${KIND_HELP[k] || ""}${["n"].includes(k) ? "" : ` <small>(${cardPoints(sample(k))} Punkte)</small>`}</div></div>`).join("")}
@@ -399,6 +413,7 @@ function settings() {
     <label class="field">Dein Name<input id="nm" maxlength="16" value="${esc(P.name)}"></label>
     <div class="toggles">
       <button class="tg ${st.sound ? "on" : ""}" data-k="sound"><div><b>Ton</b><small>Klänge beim Legen, Ziehen, Gewinnen</small></div><span class="sw"></span></button>
+      <button class="tg ${st.chat ? "on" : ""}" data-k="chat"><div><b>Sprüche der Bots</b><small>Bots kommentieren das Spiel und antworten auf deine Sprüche</small></div><span class="sw"></span></button>
     </div>
     <h3>Tempo</h3><div class="seg" data-seg="speed">${["normal", "schnell"].map(v => `<button class="${st.speed === v ? "sel" : ""}" data-v="${v}">${v[0].toUpperCase() + v.slice(1)}</button>`).join("")}</div>
     <h3>Partie-Uhr</h3><div class="seg" data-seg="matchTime">${[[180, "3 min"], [300, "5 min"], [0, "Aus"]].map(([v, l]) => `<button class="${st.matchTime === v ? "sel" : ""}" data-v="${v}">${l}</button>`).join("")}</div>
@@ -411,7 +426,7 @@ function settings() {
     <input type="file" id="file" accept="application/json,.json" hidden>
     <h3>Datenschutz</h3><p>UNOK sammelt keine Daten, hat keine Werbung und kein Tracking. Es gibt kein Konto. Der Spielstand bleibt im Speicher dieses Browsers bzw. dieser App.</p>
     <h3>Lizenzen</h3><p>Eigener Code und eigene Grafik. Schrift „Fredoka“ unter SIL Open Font License 1.1. Klänge werden im Gerät erzeugt.</p><p><button class="btn ghost small" data-lic>Lizenztexte anzeigen</button></p>
-    <p class="note">UNOK – UndNochOineKadde · Version 0.4.0</p>`);
+    <p class="note">UNOK – UndNochOineKadde · Version 0.5.0</p>`);
   s.querySelector("[data-lic]").onclick = async () => {
     let txt = "";
     for (const f of ["assets/LIZENZEN.txt", "assets/fonts/OFL.txt"]) { try { txt += (await (await fetch(f)).text()) + "\n\n"; } catch { /* offline ohne Cache */ } }
@@ -453,6 +468,21 @@ function settings() {
     sh.querySelector("[data-n]").onclick = () => modal.close();
     sh.querySelector("[data-y]").onclick = () => { store.reset(); setSound(P.settings.sound); fx.setSpeed(P.settings.speed); modal.close(); go("lobby"); };
   };
+}
+
+// ---------- Trophäenstraße ----------
+function trophaeen() {
+  topbar();
+  const tr = P.trophies, next = ROAD.find(r => r.at > tr.best), floor = trophyFloor(tr.best), medal = medalOf(tr.best);
+  const prev = ROAD.filter(r => r.at <= tr.best).at(-1)?.at || 0;
+  const pct = next ? Math.min(100, Math.max(0, (tr.cur - prev) / (next.at - prev) * 100)) : 100;
+  const firstToday = tr.lastWinDay !== new Date().toISOString().slice(0, 10);
+  screen(`${backLink}<h2>Trophäenstraße</h2>
+    <div class="hero"><div class="trobig">${ICON.cup}</div><div class="grow"><b style="font-size:22px">${fmt(tr.cur)}</b> <small>Trophäen${medal ? " · Medaille " + medal : ""}</small>
+      <div class="bar" style="margin:6px 0 3px"><i style="width:${pct.toFixed(0)}%"></i></div>
+      <small>${next ? `Nächste Stufe: ${fmt(next.at)} (+${fmt(next.reward)} Chips)` : "Alle Stufen erreicht!"} · Höchststand ${fmt(tr.best)}${floor ? ` · gesichert: ${fmt(floor)}` : ""}</small></div></div>
+    <p>Trophäen gibt es an Tischen mit Einsatz: +${TROPHY.win} je Sieg${firstToday ? ` – <b>dein erster Sieg heute zählt doppelt</b>` : ""}, bis zu +${TROPHY.bonusMax} Bonus an hohen Tischen (ab ×${BONUS_MIN.find(([mx]) => tr.cur <= mx)[1]} für deinen Stand). Wer verliert, gibt ein paar ab – aber nie unter die letzte erreichte Stufe.</p>
+    <div class="path road">${ROAD.map(r => `<div class="step ${r.at <= tr.best ? "done" : r === next ? "cur" : ""}"><span class="dot">${r.at <= tr.best ? "✓" : ""}</span><div class="grow"><b>${fmt(r.at)}</b>${r.medal ? ` · Medaille ${r.medal}` : ""}<br><small>+${fmt(r.reward)} Chips</small></div></div>`).join("")}</div>`);
 }
 
 // ---------- Stufenturnier ----------

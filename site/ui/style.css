@@ -380,3 +380,27 @@ table.t td.r, table.t th.r { text-align: right; }
 .pts.best, .seat .badge.pts.best { background: var(--gold); color: #3b1d00; }
 .me-info .pts { top: -26px; }
 @media (orientation: landscape) { .tbar .clock { margin-right: 4px; } }
+/* ---------- Trophäen ---------- */
+button.pill { color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
+.pill.tro { padding: 5px 12px 5px 8px; }
+.pill.tro svg { width: 18px; height: 18px; }
+.trobox { display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 64px; padding: 6px 8px; border-radius: 14px; border: 1px solid rgba(255,194,61,.45); background: rgba(255,194,61,.1); color: inherit; font: inherit; cursor: pointer; }
+.trobox svg { width: 22px; height: 22px; } .trobox b { font-size: 16px; } .trobox small { font-size: 11px; color: var(--ink2); }
+.trobig { width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center; background: rgba(255,194,61,.15); border: 2px solid rgba(255,194,61,.5); }
+.trobig svg { width: 30px; height: 30px; }
+.trores { display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: 6px; margin: 10px 0; padding: 8px 12px; border-radius: 14px; background: var(--panel); }
+.trores svg { width: 22px; height: 22px; } .trores b { font-size: 20px; } .trores span { color: var(--ink2); font-size: 14px; }
+.trores small { grid-column: 1 / -1; color: var(--ink3); font-size: 12.5px; }
+.trores.pos b { color: var(--good); } .trores.neg b { color: var(--bad); }
+/* ---------- Sprüche am Tisch ---------- */
+.bubble.say { background: #fff; color: #1b1240; font-size: 16px; border-radius: 16px 16px 16px 4px; max-width: 46vw; white-space: normal; text-align: center; }
+#tSay.cd { opacity: .4; }
+.emotes { position: absolute; z-index: 30; top: calc(52px + var(--safe-t)); right: 12px; width: min(330px, 70vw); padding: 10px; border-radius: 18px; background: rgba(20,12,60,.96); border: 1px solid var(--line); box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+.emotes[hidden] { display: none; }
+.em-ph { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.em-ph button { padding: 7px 8px; border-radius: 12px; border: 0; background: rgba(255,255,255,.1); color: #fff; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.em-em { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; margin-top: 8px; }
+.em-em button { padding: 4px 0; border: 0; border-radius: 10px; background: rgba(255,255,255,.06); font-size: 20px; cursor: pointer; }
+.em-ph button:active, .em-em button:active { background: rgba(255,194,61,.35); }
+.path.road { flex-direction: column; }
+@media (max-width: 420px) { #topbar { gap: 6px; padding-left: 10px; padding-right: 10px; } #topbar .logo span { display: none; } #topbar .pill { padding: 4px 9px 4px 5px; gap: 4px; font-size: 14px; } #topbar .pill.tro svg { width: 16px; height: 16px; } }

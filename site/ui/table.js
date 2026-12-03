@@ -19,6 +19,17 @@ const ICON = {
   rev: `<svg viewBox="0 0 48 48" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 20a15 15 0 0 1 26-7"/><path d="M38 6v8h-8"/><path d="M38 28a15 15 0 0 1-26 7"/><path d="M10 42v-8h8"/></svg>`,
 };
 const rotOf = id => ((id * 37) % 25) - 12;                        // feste „Wurf“-Drehung je Karte
+// Sprüche & Emojis am Tisch (wie im Original mit 10 s Abklingzeit). Bots reagieren gelegentlich – reine Zierde, ohne Einfluss aufs Spiel.
+const EMOTE_CD = 10000;
+const PHRASES = ["Gut gespielt!", "Glück gehabt!", "Schnell!", "Danke!", "Uff!", "Haha!", "Oh nein!", "Gleich hab ich dich!"];
+const EMOJI = ["😀", "😂", "😮", "😢", "😡", "👍", "🔥", "🙏"];
+const BOT_SAY = {
+  hit: ["Autsch!", "Na warte!", "Ernsthaft?", "😡", "😢"], caught: ["Mist!", "Oh nein!", "😮", "Vergessen…"],
+  catcher: ["Erwischt!", "Hab dich!", "😂"], win: ["Gut gespielt!", "Gewonnen!", "🔥", "😀"], challenged: ["Ertappt…", "😮", "Uff!"],
+};
+const REPLY = { "Gut gespielt!": ["Danke!", "👍", "Du auch!"], "Danke!": ["👍", "Gern!"], "Glück gehabt!": ["Können!", "😂", "Abwarten!"],
+  "Schnell!": ["Ich denk noch!", "🙏", "Ja ja…"], "Gleich hab ich dich!": ["Abwarten!", "😂", "Träum weiter!"] };
+const SAY_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9.5h8M8 12.5h5"/></svg>`;
 
 let T = null;   // aktueller Tisch
 
@@ -35,7 +46,7 @@ export function startTable(opts) {
   // Bot-Zufall: aus dem Seed, nach dem Fortsetzen an der Log-Länge weitergedreht (keine Wiederholung derselben Würfe)
   const botSeed = opts.seed.slice(32, 56) + (opts.resumeLog?.length || 0).toString(16).padStart(8, "0");
   T = { s, opts, n: cfg.players.length, gen: 0, timers: [], busy: false, botRng: makeRng(botSeed), handEls: new Map(), turnTimer: null,
-    paused: false, deferred: [], pendingAdvance: false, turnKey: null, turnLeft: 0, timeouts: 0, autoplay: false,
+    paused: false, deferred: [], pendingAdvance: false, turnKey: null, turnLeft: 0, timeouts: 0, autoplay: false, sayAt: {},
     // Partie-Uhr: läuft ab der ersten aufgedeckten Karte, steht in der Pause; Restzeit wird beim Speichern mitgegeben
     clockLeft: cfg.matchTime ? Math.max(0, opts.clockLeft ?? cfg.matchTime * 1000) : 0, clockOn: !!cfg.matchTime && s.discard.length > 0, clockTimer: null };
   T.timeUp = T.clockOn && T.clockLeft <= 0;
@@ -102,6 +113,7 @@ function buildDom() {
     <div class="tbar">
       <button class="icon-btn" id="tMenu" aria-label="Menü"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"><path d="M5 7h14M5 12h14M5 17h14"/></svg></button>
       <button class="info" id="tInfo"><b>${esc(opts.title)}</b><br><small>${esc(opts.sub)}</small></button>
+      <button class="icon-btn" id="tSay" aria-label="Spruch senden" aria-expanded="false">${SAY_ICON}</button>
       ${s.cfg.matchTime ? `<div class="clock" id="clock" role="timer" aria-label="Restzeit der Partie"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9.5 2.5h5"/></svg><span></span></div>` : ""}
       <button class="icon-btn" id="tFair" aria-label="Fairness"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg></button>
     </div>
@@ -124,9 +136,12 @@ function buildDom() {
     <div class="me-info" id="meinfo"><div class="avatar" style="--a1:${AV[0][0]};--a2:${AV[0][1]}">${esc((opts.names[0] || "D")[0])}<div class="cnt" aria-label="Karten auf deiner Hand">0</div></div><span>${esc(opts.names[0])}</span></div>
     <div class="timer" id="timer" hidden><span></span></div>
     <button class="bigcall" id="bigcall" disabled aria-label="Letzte! rufen"><span>Letzte!</span></button>
+    <div class="emotes" id="emotes" hidden role="menu" aria-label="Sprüche"><div class="em-ph">${PHRASES.map(t => `<button role="menuitem" data-say="${esc(t)}">${esc(t)}</button>`).join("")}</div><div class="em-em">${EMOJI.map(t => `<button role="menuitem" data-say="${t}" aria-label="Emoji ${t}">${t}</button>`).join("")}</div></div>
     <button class="autoplay" id="autoplay" hidden><span class="ap-dot"></span>Auto-Play spielt für dich · <b>Selbst spielen</b></button>
   </div>`;
   $("#autoplay").onclick = () => setAutoplay(false);
+  $("#tSay").onclick = () => toggleEmotes();
+  $("#emotes").querySelectorAll("[data-say]").forEach(b => b.onclick = () => sendEmote(b.dataset.say));
   $("#drawpile").onclick = () => tapDraw();
   const hb = $("#hand");
   hb.addEventListener("scroll", handEdges, { passive: true });
@@ -393,6 +408,42 @@ function setAutoplay(on, quiet) {
   T.timeouts = 0;
   // Zurück am Zug: normale Zugzeit startet frisch
   if (!quiet && !T.busy && !T.paused && !T.s.finished && (T.s.pend ? T.s.pend.p : T.s.cur) === ME && !T.s.lastOpen) { T.turnKey = null; humanTurn(); }
+}
+
+// ---------- Sprüche ----------
+function toggleEmotes(force) {
+  const el = $("#emotes"), btn = $("#tSay"); if (!el) return;
+  const open = force ?? el.hidden;
+  if (open && btn.classList.contains("cd")) return;
+  el.hidden = !open; btn.setAttribute("aria-expanded", String(open));
+  if (open) setTimeout(() => document.addEventListener("pointerdown", function off(e) { if (!el.contains(e.target) && e.target.closest("#tSay") == null) toggleEmotes(false); if (el.hidden) document.removeEventListener("pointerdown", off); }), 0);
+}
+function sendEmote(text) {
+  if (!T) return;
+  toggleEmotes(false);
+  say(ME, text);
+  const btn = $("#tSay"); btn.classList.add("cd"); btn.disabled = true;
+  const t = T; setTimeout(() => { if (T === t) { btn.classList.remove("cd"); btn.disabled = false; } }, EMOTE_CD);
+  // Ein Bot antwortet manchmal
+  const bots = [...Array(T.n).keys()].filter(q => q !== ME && !T.s.out[q]);
+  if (bots.length && Math.random() < 0.45) {
+    const q = bots[Math.floor(Math.random() * bots.length)];
+    const opts = REPLY[text] || (EMOJI.includes(text) ? [text, "😀", "👍"] : ["Haha!", "😀", "👍", "Abwarten!"]);
+    setTimeout(() => botSay(q, opts, 1), 900 + Math.random() * 1300);
+  }
+}
+// Sprechblase über einem Platz
+function say(p, text) {
+  if (!T) return;
+  const r = seatRect(p); if (!r) return;
+  T.sayAt[p] = Date.now();
+  fx.bubble(text, new DOMRect(r.left, r.top - r.height * 0.75, r.width, r.height), "say", 2200);
+}
+// Bot-Spruch: nur wenn eingeschaltet, mit Wahrscheinlichkeit und eigener Abklingzeit
+function botSay(p, list, prob = 0.35) {
+  if (!T || p === ME || T.s.out[p] || T.opts.settings?.chat === false) return;
+  if (Date.now() - (T.sayAt[p] || 0) < EMOTE_CD || Math.random() >= prob) return;
+  say(p, list[Math.floor(Math.random() * list.length)]);
 }
 
 // ---------- Partie-Uhr ----------
@@ -668,7 +719,7 @@ async function animate(e) {
       fx.stamp(ICON.skip, dr(), { color: (PAL[sn.color] || PAL[0]).b, size: 140 });
       fx.stamp(ICON.skip + `<b>${e.n === 2 ? "2× Aussetzen" : "Aussetzen"}</b>`, seatRect(e.p), { cls: "red", size: 80, ms: 1400 });
       fx.shake(seatEl(e.p)); await fx.wait(500); break;
-    case "hit": snd("hit"); fx.stamp(`<span class="num">+${e.n}</span>`, dr(), { color: (PAL[sn.color] || PAL[0]).b, size: 130, to: seatRect(e.p), ms: 850 }); await fx.wait(520); fx.shake(seatEl(e.p)); break;
+    case "hit": snd("hit"); fx.stamp(`<span class="num">+${e.n}</span>`, dr(), { color: (PAL[sn.color] || PAL[0]).b, size: 130, to: seatRect(e.p), ms: 850 }); await fx.wait(520); fx.shake(seatEl(e.p)); if (e.n >= 4) botSay(e.p, BOT_SAY.hit); break;
     case "stack": renderSnap(sn); snd("hit"); fx.pulse($("#stackbadge"), 1.3); await fx.wait(200); break;
     case "trick": fx.bubble(`Falle! +${e.extra}`, seatRect(e.p), "red"); await fx.wait(300); break;
     case "trickset": fx.bubble("Falle gestellt", dr(), "gold"); await fx.wait(250); break;
@@ -686,9 +737,10 @@ async function animate(e) {
       await Promise.all(pairs.map(([a, b], i) => fx.fly(BACK_SVG, cardRectAt(seatRect(a), 0.5), cardRectAt(seatRect(b), 0.5), { ms: 450, delay: i * 60 })));
       break;
     }
-    case "caught": snd("caught"); fx.burst(seatRect(e.p), "#ff5a6a", 12); fx.bubble("Erwischt! +2", seatRect(e.p), "red", 1300); fx.shake(seatEl(e.p)); await fx.wait(350); break;
+    case "caught": snd("caught"); fx.burst(seatRect(e.p), "#ff5a6a", 12); fx.bubble("Erwischt! +2", seatRect(e.p), "red", 1300); fx.shake(seatEl(e.p)); await fx.wait(350);
+      if (e.p === ME) botSay(e.by, BOT_SAY.catcher, 0.5); else botSay(e.p, BOT_SAY.caught, 0.4); break;
     case "called": case "call": if (e.p !== ME) { fx.burst(seatRect(e.p), "#ffc23d", 14); fx.bubble("Letzte!", seatRect(e.p), "gold"); snd("last"); } await fx.wait(250); break;
-    case "challenge": await challengeShow(e); break;
+    case "challenge": await challengeShow(e); if (e.ok) botSay(e.off, BOT_SAY.challenged, 0.4); break;
     case "offer": renderSnap(sn); break;
     case "pick": {
       const el = $(`#offer .c[data-id="${e.id}"]`);
@@ -698,7 +750,7 @@ async function animate(e) {
       break;
     }
     case "reshuffle": snd("shuffle"); fx.bubble("Neu gemischt", pr(), "", 900); await fx.riffle(P); break;
-    case "end": renderSnap(sn); await reveal(e, sn); break;
+    case "end": renderSnap(sn); toggleEmotes(false); if (e.ranking[0] !== ME) botSay(e.ranking[0], BOT_SAY.win, 0.5); await reveal(e, sn); break;
   }
   renderSnap(sn);
   if (e.e === "offer" || e.e === "pickturn" || e.e === "pick") renderOffer();

@@ -2,7 +2,7 @@
 // Aufruf: node tools/simulate.mjs [partienJeKonfig=2000]
 import { playOut } from "../site/engine/runner.js";
 import { buildDeck } from "../site/engine/cards.js";
-import { MODES, WEEKLY, buildConfig, SPECIALS } from "../site/engine/modes.js";
+import { MODES, WEEKLY, DAY_RULES, buildConfig, SPECIALS } from "../site/engine/modes.js";
 import { createHash } from "node:crypto";
 import { settle, LADDERS } from "../site/engine/economy.js";
 import { team, handPoints } from "../site/engine/game.js";
@@ -15,6 +15,7 @@ const LV = process.argv[3] === "gleich" ? ["mittel"] : ["leicht", "mittel", "sta
 const configs = [];
 for (const k of Object.keys(MODES)) {
   if (k === "woche") WEEKLY.forEach((w, i) => configs.push({ tag: "woche-" + w.name, cfg: buildConfig(k, { week: i, players: bots(LV) }) }));
+  else if (k === "tag") DAY_RULES.forEach((d, i) => configs.push({ tag: "tag-" + i, cfg: buildConfig(k, { day: i, players: bots(LV) }) }));
   else if (k === "labor") {
     configs.push({ tag: "labor-alle", cfg: buildConfig(k, { specials: SPECIALS.map(s => s.key), house: { stack: true, sevenZero: true, jumpIn: true }, players: bots(LV) }) });
     configs.push({ tag: "labor-ohneStapel", cfg: buildConfig(k, { specials: SPECIALS.map(s => s.key), house: { force: true, clear: true }, players: bots(LV) }) });

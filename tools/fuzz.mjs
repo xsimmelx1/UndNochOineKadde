@@ -4,7 +4,7 @@
 // Aufruf: node tools/fuzz.mjs [partienJeKonfig=500]
 import { newGame, apply, legal, active } from "../site/engine/game.js";
 import { buildDeck } from "../site/engine/cards.js";
-import { MODES, WEEKLY, buildConfig, SPECIALS } from "../site/engine/modes.js";
+import { MODES, WEEKLY, DAY_RULES, buildConfig, SPECIALS } from "../site/engine/modes.js";
 import { makeRng } from "../site/engine/rng.js";
 import { createHash } from "node:crypto";
 
@@ -14,6 +14,7 @@ const P4 = [0, 1, 2, 3].map(i => ({ name: "B" + i, bot: "mittel" }));
 const configs = [];
 for (const k of Object.keys(MODES)) {
   if (k === "woche") WEEKLY.forEach((w, i) => configs.push({ tag: "woche" + i, cfg: buildConfig(k, { week: i, players: P4 }) }));
+  else if (k === "tag") DAY_RULES.forEach((d, i) => configs.push({ tag: "tag-" + i, cfg: buildConfig(k, { day: i, players: P4 }) }));
   else if (k === "labor") {
     configs.push({ tag: "labor-alle", cfg: buildConfig(k, { specials: SPECIALS.map(s => s.key), house: { stack: true, sevenZero: true, jumpIn: true }, players: P4 }) });
     configs.push({ tag: "labor-force", cfg: buildConfig(k, { specials: SPECIALS.map(s => s.key), house: { force: true, clear: true, sevenZero: true, jumpIn: true }, players: P4 }) });

@@ -23,6 +23,23 @@ export const WEEKLY = [
   { name: "Räum-Joker", extras: ["wclear", "w6", "clear"], rules: { stack: true } },
   { name: "Tausch-Eskalation", extras: ["wr4", "w6", "clear"], rules: { stack: true, sevenZero: true } },
 ];
+// Tagesregeln – nach dem Vorbild der wechselnden „Spaßregeln“: Kombinationen aus Stapeln, 0-7, Zwangsspiel und Farbräumer,
+// der Wochentag (UTC) entscheidet. Index 0 = Montag.
+export const DAY_RULES = [
+  { name: "Stapeln & Tauschen", extras: [], rules: { stack: true, sevenZero: true } },
+  { name: "Zwang & Räumer", extras: ["clear"], rules: { force: true } },
+  { name: "Stapel-Räumer", extras: ["clear"], rules: { stack: true, force: true } },
+  { name: "Tausch-Räumer", extras: ["clear"], rules: { sevenZero: true } },
+  { name: "Zwangstausch", extras: [], rules: { stack: true, force: true, sevenZero: true } },
+  { name: "Alles an", extras: ["clear"], rules: { stack: true, force: true, sevenZero: true } },
+  { name: "Sonntagsmix", extras: ["clear"], rules: { stack: true, sevenZero: true } },
+];
+export const dayIndex = (date = new Date()) => (date.getUTCDay() + 6) % 7;
+export const DAY_NAMES = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
+export function dayRulesText(d) {
+  const r = d.rules, x = [r.stack && "Stapeln", r.sevenZero && "0-7-Tausch", r.force && "Zwangsspiel", d.extras.includes("clear") && "Farbräumer"].filter(Boolean);
+  return x.join(", ");
+}
 export function weekIndex(date = new Date()) {
   const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
   const day = d.getUTCDay() || 7; d.setUTCDate(d.getUTCDate() + 4 - day);
@@ -34,6 +51,7 @@ export function weekIndex(date = new Date()) {
 export const MODES = {
   grund: { name: "Grundspiel", short: "108 Karten, klassische Regeln", deck: "basis", extras: [], rules: {}, houseRules: true, level: 1, ladder: "grund" },
   doppel: { name: "Doppeldeck", short: "160 Karten, Stapeln, Farbräumer", deck: "doppel", extras: ["clear"], rules: { stack: true }, level: 2, ladder: "doppel" },
+  tag: { name: "Tagesregeln", short: "Jeden Tag andere Hausregeln", deck: "basis", daily: true, level: 3, ladder: "grund" },
   paar: { name: "Paartisch", short: "2 gegen 2 mit Bot-Partner gegenüber", deck: "basis", extras: [], rules: {}, teams: "gegenueber", houseRules: true, level: 3, ladder: "grund" },
   startwahl: { name: "Startauswahl", short: "3 Karten + 4 Wahlrunden aus offenen Karten", deck: "doppel", extras: ["clear"], rules: { stack: true, draft: true }, level: 5, ladder: "doppel" },
   woche: { name: "Regel der Woche", short: "Wöchentlich wechselnde Sonderkarten", deck: "doppel", weekly: true, level: 6, ladder: "doppel" },
@@ -53,6 +71,7 @@ export function buildConfig(modeKey, opts = {}) {
   const m = MODES[modeKey];
   let extras = [...(m.extras || [])], rules = { ...(m.rules || {}) };
   if (m.weekly) { const w = WEEKLY[opts.week ?? weekIndex()]; extras = [...w.extras]; rules = { ...w.rules }; }
+  if (m.daily) { const d = DAY_RULES[opts.day ?? dayIndex()]; extras = [...d.extras]; rules = { ...d.rules }; }
   if (m.houseRules || m.custom) {
     for (const h of HOUSE_RULES) if (opts.house?.[h.key]) { if (h.extra) { if (!extras.includes(h.extra)) extras.push(h.extra); } else rules[h.key] = true; }
   }

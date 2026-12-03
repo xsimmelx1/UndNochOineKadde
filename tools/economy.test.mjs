@@ -77,8 +77,8 @@ test("Level-Kurve und EXP", () => {
 });
 
 test("Statistik und Erfolge", () => {
-  assert.equal(ACHIEVEMENTS.length, 40);
-  assert.equal(new Set(ACHIEVEMENTS.map(a => a.key)).size, 40);
+  assert.equal(ACHIEVEMENTS.length, 42);
+  assert.equal(new Set(ACHIEVEMENTS.map(a => a.key)).size, 42);
   const p = { exp: 0, stats: newStats(), achievements: {} };
   recordGame(p.stats, { mode: "grund", m: 1, place: 0, n: 4, drawn: 0, played: 7, delta: 120, maxHand: 7 });
   const fresh = checkAchievements(p).map(a => a.key);
@@ -108,4 +108,46 @@ test("Aufgeben zählt nicht als Überleben, Perfekt nur bei eigenem Sieg", async
   assert.equal(st.perfect, 0);
   recordGame(st, { mode: "paar", place: 0, n: 4, teams: true, teamWon: true, drawn: 0 });
   assert.equal(st.perfect, 1);
+});
+
+import { applyTrophies, newTrophies, bonusMinMult, trophyFloor, medalOf, ROAD } from "../site/engine/progress.js";
+const DAY = Date.UTC(2026, 11, 3, 12);
+test("Trophäen: Sieg +8, erster Sieg des Tages doppelt, Übungstisch nichts", () => {
+  const t = newTrophies();
+  assert.equal(applyTrophies(t, { m: 0, won: true, place: 0, n: 4, now: DAY }).delta, 0);
+  const a = applyTrophies(t, { m: 1, won: true, place: 0, n: 4, now: DAY });
+  assert.equal(a.first, true); assert.equal(a.base, 16); assert.equal(a.bonus, 2); assert.equal(t.cur, 18);
+  const b = applyTrophies(t, { m: 1, won: true, place: 0, n: 4, now: DAY + 3600e3 });
+  assert.equal(b.first, false); assert.equal(b.delta, 10);
+  const c = applyTrophies(t, { m: 1, won: true, place: 0, n: 4, now: DAY + 86400e3 });
+  assert.equal(c.first, true);
+});
+test("Trophäen: Bonus nur ab Mindest-Multiplikator, höchstens +10", () => {
+  assert.equal(bonusMinMult(100), 1); assert.equal(bonusMinMult(101), 2); assert.equal(bonusMinMult(50000), 200);
+  const t = { ...newTrophies(), cur: 150, best: 150, road: 5, lastWinDay: "2026-12-03" };
+  assert.equal(applyTrophies({ ...t }, { m: 1, won: true, place: 0, n: 4, now: DAY }).bonus, 0);   // ×1 < ×2
+  assert.equal(applyTrophies({ ...t }, { m: 2, won: true, place: 0, n: 4, now: DAY }).bonus, 2);
+  assert.equal(applyTrophies({ ...t }, { m: 8, won: true, place: 0, n: 4, now: DAY }).bonus, 6);
+  assert.equal(applyTrophies({ ...t }, { m: 600, won: true, place: 0, n: 4, now: DAY }).bonus, 10);
+});
+test("Trophäen: Verlust nach Platz, wächst mit dem Stand, erreichte Stufe gesichert", () => {
+  const t = { ...newTrophies(), cur: 110, best: 110, road: 4 };
+  assert.equal(applyTrophies(t, { m: 1, won: false, place: 1, n: 4, now: DAY }).delta, 0);   // Platz 2 neutral
+  assert.equal(applyTrophies(t, { m: 1, won: false, place: 3, n: 4, now: DAY }).delta, -2);  // 2 + floor(110/250)
+  assert.equal(applyTrophies(t, { m: 1, won: false, place: 2, n: 4, now: DAY }).delta, -1);  // Platz 3: halb
+  assert.equal(trophyFloor(107), 100);
+  const u = { ...newTrophies(), cur: 101, best: 101, road: 4 };
+  const r = applyTrophies(u, { m: 1, won: false, place: 3, n: 4, now: DAY });
+  assert.equal(r.loss, 1); assert.equal(u.cur, 100);                                          // nicht unter Bronze
+  assert.equal(applyTrophies(u, { m: 1, won: false, place: 3, n: 4, now: DAY }).delta, 0);
+  const big = { ...newTrophies(), cur: 4000, best: 4000, road: 14 };
+  assert.equal(applyTrophies(big, { m: 1, won: false, teams: true, place: 2, n: 4, now: DAY }).loss, 8);   // Deckel 8
+});
+test("Trophäenstraße: Stufen einmalig, Medaillen", () => {
+  const t = newTrophies();
+  const r = applyTrophies(t, { m: 20, won: true, place: 0, n: 4, now: DAY });   // 16 + 10 = 26
+  assert.deepEqual(r.road.map(x => x.at), [25]);
+  assert.deepEqual(applyTrophies(t, { m: 20, won: true, place: 0, n: 4, now: DAY }).road.map(x => x.at), []);   // 26+18=44
+  assert.equal(medalOf(99), null); assert.equal(medalOf(100), "Bronze"); assert.equal(medalOf(60000), "Legende");
+  assert.ok(ROAD.every((x, i) => !i || x.at > ROAD[i - 1].at));
 });

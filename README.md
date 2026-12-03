@@ -7,6 +7,8 @@ Ein faires Farbkartenspiel im Browser, das sich installieren lässt (PWA). Gespi
 ## Wie im Original
 Eine Partie dauert 3 Minuten. In der letzten Minute ist die Zugzeit höchstens 6 s. Ist die Zeit um, werden alle Hände aufgedeckt, und die wenigsten Handpunkte gewinnen. Wer zwei Züge in Folge verpasst, bekommt Auto-Play. Turnierpartien dauern 90 s mit 5 Startkarten. Uhr und Zugzeit lassen sich in den Einstellungen ändern.
 
+An Tischen mit Einsatz gibt es Trophäen: +8 je Sieg, der erste Sieg am Tag doppelt, Bonus an hohen Tischen. Die Trophäenstraße hat Stufen mit Chips und Medaillen, erreichte Stufen sind gesichert. Am Tisch gibt es Sprüche und Emojis mit 10 s Abklingzeit. Die Bots antworten manchmal, das lässt sich abschalten. Der Modus „Tagesregeln“ wechselt die Hausregeln nach Wochentag. Alle Formeln stehen in der App unter „Regeln & Zahlen“.
+
 ## Nachprüfbares Mischen
 Vor jeder Partie wird ein SHA-256-Fingerabdruck des geheimen Seeds angezeigt. Nach der Partie wird der Seed offengelegt. Dann lässt sich die ganze Partie Zug für Zug nachrechnen.
 
@@ -23,6 +25,7 @@ node tools/simulate.mjs 2000
 node tools/fuzz.mjs 300
 node tools/serve.mjs          # dann z. B. node tools/uitest.mjs grund
 node tools/clocktest.mjs      # Partie-Uhr, Auto-Play, Zeitablauf (Server muss laufen)
+node tools/metatest.mjs       # Trophäen, Trophäenstraße, Tagesregeln, Sprüche
 ```
 
 Die Schriften stehen unter der SIL Open Font License, Details in `site/assets/LIZENZEN.txt`.
