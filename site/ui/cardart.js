@@ -8,7 +8,7 @@ export const PAL = [
   { a: "#45d18f", b: "#13a064", d: "#0a6640" },   // Grün
   { a: "#5b9bff", b: "#2563e0", d: "#123c94" },   // Blau
 ];
-export const WILD = { a: "#3a2f6b", b: "#1a1438", d: "#0d0a20" };
+export const WILD = { a: "#3a3a3a", b: "#111111", d: "#000000" };
 
 // Formen im Feld -50..50
 const SHAPES = [
@@ -79,24 +79,21 @@ export function cardSvg(c) {
   if (cache.has(key)) return cache.get(key);
   const wild = c.c < 0, P = wild ? WILD : PAL[c.c];
   const g = "g" + key.replace(/[^a-z0-9]/gi, "");
-  let bg = `<linearGradient id="${g}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${P.a}"/><stop offset="1" stop-color="${P.b}"/></linearGradient>`;
-  let body = `<rect x="2" y="2" width="96" height="146" rx="13" fill="url(#${g})"/>`;
+  let bg = `<linearGradient id="${g}" x1="0" y1="0" x2=".6" y2="1"><stop offset="0" stop-color="${P.a}"/><stop offset=".55" stop-color="${P.b}"/><stop offset="1" stop-color="${P.b}"/></linearGradient>`;
+  let body = `<rect x="6" y="6" width="88" height="138" rx="8" fill="url(#${g})"/>`;
   if (c.k === "dclear") {
     const Q = PAL[c.c2];
     bg += `<linearGradient id="${g}b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${Q.a}"/><stop offset="1" stop-color="${Q.b}"/></linearGradient>`;
-    body += `<path d="M98 60V135A13 13 0 0 1 85 148H30Z" fill="url(#${g}b)"/><g transform="translate(54 135)" fill="#fff" opacity=".9">${SHAPES[c.c2](6)}</g>`;   // Zweitfarbe auch als Form (Farbsehschwäche)
+    body += `<path d="M94 60V136A8 8 0 0 1 86 144H30Z" fill="url(#${g}b)"/><g transform="translate(56 133)" fill="#fff" opacity=".95">${SHAPES[c.c2](6)}</g>`;   // Zweitfarbe auch als Form (Farbsehschwäche)
   }
-  // Muster: feine Diagonalstreifen, dazu die Farbform groß und halbtransparent in der Mitte
-  const pattern = `<g opacity=".08" stroke="#fff" stroke-width="6">${[...Array(9)].map((_, i) => `<path d="M${-60 + i * 25} 160L${40 + i * 25} -10"/>`).join("")}</g>`;
-  const medal = wild ? `<circle cx="50" cy="75" r="36" fill="rgba(255,255,255,.07)"/>`
-    : `<g transform="translate(50 75)" fill="rgba(255,255,255,.22)" stroke="rgba(255,255,255,.35)" stroke-width="2">${SHAPES[c.c](34)}</g>`;
-  const cornerShape = (x, y) => wild ? "" : `<g transform="translate(${x} ${y})" fill="#fff" opacity=".9">${SHAPES[c.c](5)}</g>`;
-  const svg = `<svg viewBox="0 0 100 150" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${cardLabel(c)}"><defs>${bg}<clipPath id="${g}c"><rect x="2" y="2" width="96" height="146" rx="13"/></clipPath></defs>
-  <rect x="0" y="0" width="100" height="150" rx="15" fill="${P.d}"/>${body}<g clip-path="url(#${g}c)">${pattern}</g>
-  <rect x="7" y="7" width="86" height="136" rx="10" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="1.5"/>
-  ${medal}<g transform="translate(50 75)">${centerFor(c, 34)}</g>
-  <g transform="translate(19 23)">${cornerFor(c)}</g>${cornerShape(19, 42)}
-  <g transform="rotate(180 50 75)"><g transform="translate(19 23)">${cornerFor(c)}</g>${cornerShape(19, 42)}</g></svg>`;
+  // Glanz oben links, große Mitte mit dunkler Kontur; die Farbform steht klein in den Ecken (Farbsehschwäche)
+  const sheen = `<path d="M6 14a8 8 0 0 1 8-8h56L6 78z" fill="#fff" opacity=".14"/>`;
+  const cornerShape = (x, y) => wild ? "" : `<g transform="translate(${x} ${y})" fill="#fff" stroke="#141414" stroke-width="1.6" paint-order="stroke">${SHAPES[c.c](5.2)}</g>`;
+  const svg = `<svg viewBox="0 0 100 150" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${cardLabel(c)}"><defs>${bg}</defs>
+  <rect x="0" y="0" width="100" height="150" rx="12" fill="#fff"/><rect x=".6" y=".6" width="98.8" height="148.8" rx="11.4" fill="none" stroke="rgba(0,0,0,.2)" stroke-width="1.2"/>${body}${sheen}
+  <g transform="translate(50 76)" filter="url(#kol)">${centerFor(c, 38)}</g>
+  <g transform="translate(19 24)">${cornerFor(c)}</g>${cornerShape(19, 42)}
+  <g transform="rotate(180 50 75)"><g transform="translate(19 24)">${cornerFor(c)}</g>${cornerShape(19, 42)}</g></svg>`;
   cache.set(key, svg);
   return svg;
 }
@@ -104,13 +101,14 @@ export function cardSvg(c) {
 // Rückseite: eigenes Zeichen – vier Farbwinkel als Kaskade
 // Verläufe/Muster der Rückseite stehen genau einmal im Dokument (BACK_DEFS, beim Start eingefügt) –
 // doppelte IDs in ausgeblendeten Fächern würden sie sonst „verschlucken“
-export const BACK_DEFS = `<svg id="kartendefs" width="0" height="0" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true" focusable="false"><defs><linearGradient id="bk" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4b3a9c"/><stop offset="1" stop-color="#22184f"/></linearGradient>
-<pattern id="bkp" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="12" height="12" fill="none"/><circle cx="6" cy="6" r="1.4" fill="rgba(255,255,255,.12)"/></pattern></defs></svg>`;
+export const BACK_DEFS = `<svg id="kartendefs" width="0" height="0" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true" focusable="false"><defs><linearGradient id="bk" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#363636"/><stop offset="1" stop-color="#0c0c0c"/></linearGradient>
+<pattern id="bkp" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="12" height="12" fill="none"/><circle cx="6" cy="6" r="1.3" fill="rgba(255,255,255,.07)"/></pattern>
+<filter id="kol" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB"><feMorphology in="SourceAlpha" operator="dilate" radius="2.6" result="d"/><feFlood flood-color="#141414"/><feComposite in2="d" operator="in" result="o"/><feOffset in="o" dy="2.6" result="s"/><feMerge><feMergeNode in="s"/><feMergeNode in="o"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs></svg>`;
 export function installDefs(doc = document) { if (!doc.getElementById("kartendefs")) doc.body.insertAdjacentHTML("afterbegin", BACK_DEFS); }
 export const BACK_SVG = `<svg viewBox="0 0 100 150" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-<rect width="100" height="150" rx="15" fill="#140f30"/><rect x="2" y="2" width="96" height="146" rx="13" fill="url(#bk)"/><rect x="2" y="2" width="96" height="146" rx="13" fill="url(#bkp)"/>
-<rect x="8" y="8" width="84" height="134" rx="10" fill="none" stroke="rgba(255,255,255,.25)" stroke-width="1.5"/>
-<g transform="translate(50 75)" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="9">
+<rect width="100" height="150" rx="12" fill="#fff"/><rect x=".6" y=".6" width="98.8" height="148.8" rx="11.4" fill="none" stroke="rgba(0,0,0,.2)" stroke-width="1.2"/><rect x="6" y="6" width="88" height="138" rx="8" fill="url(#bk)"/><rect x="6" y="6" width="88" height="138" rx="8" fill="url(#bkp)"/>
+<path d="M6 14a8 8 0 0 1 8-8h56L6 78z" fill="#fff" opacity=".08"/>
+<g transform="translate(50 72) rotate(-16) scale(1.12)" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="9">
 <path d="M-26 -34L0 -18L26 -34" stroke="${PAL[0].b}"/><path d="M-26 -14L0 2L26 -14" stroke="${PAL[1].b}"/><path d="M-26 6L0 22L26 6" stroke="${PAL[2].b}"/><path d="M-26 26L0 42L26 26" stroke="${PAL[3].b}"/></g></svg>`;
 
 export const LOGO_SVG = (size = 64) => `<svg width="${size}" height="${size}" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><g stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="9" transform="translate(50 50)">

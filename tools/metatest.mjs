@@ -29,6 +29,7 @@ try {
   const run = (await prof()).running;
   const want = await b.q(`import("./engine/modes.js").then(m => m.DAY_RULES[m.dayIndex()])`);
   check(run?.mode === "tag" && JSON.stringify(run.cfg.rules) === JSON.stringify(want.rules) && JSON.stringify(run.cfg.extras) === JSON.stringify(want.extras), "Partie nutzt die heutigen Regeln: " + want.name);
+  check(await b.q(`!!document.querySelector(".table.th-wiese") && document.querySelectorAll(".seat .avatar svg.face").length >= 1 && !!document.querySelector("#meinfo .avatar svg.face")`), "Tisch in der Kulisse „Wiese“ mit gezeichneten Avataren");
   // Sprüche
   await b.tap("#tSay", { wait: 300 });
   check(await b.q(`!document.querySelector("#emotes").hidden`), "Spruch-Auswahl öffnet sich");
@@ -53,6 +54,8 @@ try {
   await b.shot(out + "/meta-ergebnis.png");
   await b.q(`location.hash = "#einst"; true`); await sleep(600);
   check(await b.q(`!!document.querySelector('[data-k="chat"]')`), "Einstellung „Sprüche der Bots“ vorhanden");
+  await b.tap(`[data-seg="theme"] [data-v="arena"]`, { wait: 200 });
+  check(await b.q(`document.body.dataset.theme === "arena" && JSON.parse(localStorage.getItem("fk:profil")).settings.theme === "arena"`), "Tisch-Kulisse umschaltbar (Arena) und gespeichert");
   if (b.tapFails.length) { console.log("Tipp-Fehler:\n  " + b.tapFails.join("\n  ")); fails += b.tapFails.length; }
   console.log("Fehler:", b.realErrors().join("\n") || "keine");
   if (b.realErrors().length) fails++;

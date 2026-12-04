@@ -10,6 +10,7 @@ import { startTable, stopTable, rulesHtml, tableState, tableClock } from "./tabl
 import * as store from "./store.js";
 import * as fx from "./fx.js";
 import * as modal from "./modal.js";
+import { faceSvg } from "./avatar.js";
 import { play as snd, setSound, unlock } from "./sound.js";
 
 installDefs();
@@ -44,12 +45,13 @@ const ICON = {
 
 // ---------- Rahmen ----------
 function topbar(mode = "app") {
+  document.body.dataset.theme = P.settings.theme;
   const tb = $("#topbar");
   if (mode === "none") { tb.hidden = true; return; }
   tb.hidden = false;
   const L = lvl();
   tb.innerHTML = `<button class="logo" data-go="lobby" aria-label="Lobby">${LOGO_SVG(30)}<span>UNOK</span></button>
-    <button class="mechip" data-go="profil" aria-label="Profil: ${esc(P.name)}, Level ${L.level}"><span class="avatar" style="--a1:#ffb347;--a2:#ff6a3d">${esc(P.name[0] || "D")}</span><span class="mc-t"><b>${esc(P.name)}</b><span class="mc-bar"><i style="width:${(L.into / L.need * 100).toFixed(0)}%"></i></span></span><span class="mc-lv">${L.level}</span></button><div class="grow"></div>
+    <button class="mechip" data-go="profil" aria-label="Profil: ${esc(P.name)}, Level ${L.level}"><span class="avatar">${faceSvg(P.name)}</span><span class="mc-t"><b>${esc(P.name)}</b><span class="mc-bar"><i style="width:${(L.into / L.need * 100).toFixed(0)}%"></i></span></span><span class="mc-lv">${L.level}</span></button><div class="grow"></div>
     <button class="pill tro" data-go="trophaeen" aria-label="Trophäen: ${fmt(P.trophies.cur)}">${ICON.cup}<span>${fmt(P.trophies.cur)}</span></button>
     <div class="pill"><span class="chip-ico"></span><span id="chips">${fmt(P.wallet.chips)}</span></div>
     <button class="lvl" style="--p:${(L.into / L.need * 100).toFixed(0)}" data-go="profil" aria-label="Level ${L.level}"><span>${L.level}</span></button>
@@ -100,7 +102,7 @@ function lobby() {
   }).join("");
   const s = screen(`<div class="lobby">
     ${P.running ? `<button class="hero resume" data-resume style="width:100%;margin-bottom:10px;border-color:rgba(255,194,61,.6)"><div class="grow" style="text-align:left"><b>Partie läuft</b><br><small>${P.running.tourney ? "Turnier – " + tourneyLabel(P.tourney) : esc(MODES[P.running.mode]?.name)} – tippen zum Fortsetzen</small></div><span class="btn gold small">Weiter</span></button>` : ""}
-    <div class="hero profilecard"><div class="avatar" style="--a1:#ffb347;--a2:#ff6a3d">${esc(P.name[0] || "D")}</div>
+    <div class="hero profilecard"><div class="avatar">${faceSvg(P.name)}</div>
       <div class="grow"><b style="font-size:18px">${esc(P.name)}</b> <small>· Level ${L.level}</small>
         <div class="bar" style="margin:6px 0 3px"><i style="width:${(L.into / L.need * 100).toFixed(0)}%"></i></div>
         <small>${L.into}/${L.need} EXP · ${pl(P.stats.wins, "Sieg", "Siege")} aus ${pl(P.stats.games, "Partie", "Partien")}</small></div>
@@ -152,7 +154,7 @@ async function setupSheet(modeKey, preset = null) {
   const draw = () => {
     const t = ladder ? ladder[sel.table] : { m: 0, entry: 0 };
     const wk = m.weekly ? WEEKLY[weekIndex()] : null, dy = m.daily ? DAY_RULES[dayIndex()] : null;
-    const html = `<div class="setup"><div class="su-l"><div class="su-head"><h2>${m.name}</h2><p>${wk ? `Diese Woche: <b>${wk.name}</b> – ${wk.extras.map(e => KIND_NAMES[e] || e).join(", ")}` : dy ? `Heute (${DAY_NAMES[dayIndex()]}): <b>${dy.name}</b> – ${dayRulesText(dy)}. Morgen gibt es andere Regeln.` : m.short}</p></div>      ${m.houseRules || m.custom ? `<h3>Hausregeln</h3><div class="toggles">${HOUSE_RULES.map(h => `<button class="tg ${sel.house[h.key] ? "on" : ""}" data-h="${h.key}"><div><b>${h.name}</b><small>${h.help}</small></div><span class="sw"></span></button>`).join("")}</div>` : ""}
+    const html = `<div class="setup" style="--m1:${MODE_ART[modeKey][0][0]};--m2:${MODE_ART[modeKey][0][1]}"><div class="su-l"><div class="su-head"><h2>${m.name}</h2><p>${wk ? `Diese Woche: <b>${wk.name}</b> – ${wk.extras.map(e => KIND_NAMES[e] || e).join(", ")}` : dy ? `Heute (${DAY_NAMES[dayIndex()]}): <b>${dy.name}</b> – ${dayRulesText(dy)}. Morgen gibt es andere Regeln.` : m.short}</p></div>      ${m.houseRules || m.custom ? `<h3>Hausregeln</h3><div class="toggles">${HOUSE_RULES.map(h => `<button class="tg ${sel.house[h.key] ? "on" : ""}" data-h="${h.key}"><div><b>${h.name}</b><small>${h.help}</small></div><span class="sw"></span></button>`).join("")}</div>` : ""}
       ${m.custom ? `<h3>Sonderkarten</h3><div class="toggles">${SPECIALS.map(x => `<button class="tg ${sel.specials.includes(x.key) ? "on" : ""}" data-sp="${x.key}"><div><b>${x.name}</b><small>${KIND_HELP[x.key] || ""}</small></div><span class="sw"></span></button>`).join("")}</div>` : ""}
       <h3>Gegner</h3><div class="seg">${["leicht", "gemischt", "stark"].map(b => `<button class="${sel.bots === b ? "sel" : ""}" data-b="${b}">${b[0].toUpperCase() + b.slice(1)}</button>`).join("")}</div>
       <details><summary class="muted" style="font-size:13px">Fairness-Fingerabdruck dieser Partie</summary>
@@ -304,7 +306,7 @@ function results({ s, st, run, t, before, gain, Lb, La, unlocks, achs, won, plac
   const scr = screen(`<div class="result"><div class="res-l">
     <h2>${title}</h2><p style="text-align:center">${s.endReason === "survivor" ? `${s.winner === 0 ? "Du bist" : esc(run.names[s.winner]) + " ist"} als Letzter übrig geblieben.` : s.endReason === "empty" ? `${esc(run.names[s.winner])} hat alle Karten abgelegt.` : s.endReason === "time" ? "Zeit abgelaufen – gewertet nach Handpunkten (weniger ist besser)." : ""}</p>
     ${t.m ? `<div class="gain"><span class="chip-ico"></span><span id="gainv" class="${st.delta[0] >= 0 ? "pos" : "neg"}">0</span></div><p style="text-align:center"><small>Guthaben: <span id="balv">${fmt(before)}</span> Chips${st.broke[0] ? " · Verlust auf dein Guthaben begrenzt" : ""}</small></p>` : ""}
-    </div><div class="res-r"><div class="ranks">${s.ranking.map((q, i) => `<div class="rank ${q === 0 ? "me" : ""}"><span class="pl">${i + 1}</span><div class="nm">${esc(run.names[q])}${q ? ` <span class="badge">Bot</span>` : ""}<small>${s.out[q] ? "ausgeschieden · " : ""}${s.hands[q].length} Karte${s.hands[q].length === 1 ? "" : "n"} · ${handPoints(s, q)} Punkt${handPoints(s, q) === 1 ? "" : "e"}${teams ? ` · Team ${team(s, q) + 1}` : ""}</small></div>${t.m ? `<span class="dl ${st.delta[q] >= 0 ? "pos" : "neg"}">${st.delta[q] >= 0 ? "+" : ""}${fmt(st.delta[q])}</span>` : ""}</div>`).join("")}</div>
+    </div><div class="res-r"><div class="ranks">${s.ranking.map((q, i) => `<div class="rank ${q === 0 ? "me" : ""}"><span class="pl">${i + 1}</span><span class="avatar sm">${faceSvg(run.names[q])}</span><div class="nm">${esc(run.names[q])}${q ? ` <span class="badge">Bot</span>` : ""}<small>${s.out[q] ? "ausgeschieden · " : ""}${s.hands[q].length} Karte${s.hands[q].length === 1 ? "" : "n"} · ${handPoints(s, q)} Punkt${handPoints(s, q) === 1 ? "" : "e"}${teams ? ` · Team ${team(s, q) + 1}` : ""}</small></div>${t.m ? `<span class="dl ${st.delta[q] >= 0 ? "pos" : "neg"}">${st.delta[q] >= 0 ? "+" : ""}${fmt(st.delta[q])}</span>` : ""}</div>`).join("")}</div>
     <details style="margin:10px 0"><summary class="muted">Fairness: geheimer Seed dieser Partie</summary><div class="hash" style="margin-top:6px">${esc(run.serverSeed)}</div>
       <p style="font-size:13px">Fingerabdruck vorher: ${esc(run.commit).slice(0, 16)}…</p><button class="btn ghost small" data-verify>Jetzt nachrechnen</button><p id="vres" style="font-size:14px"></p></details></div>
     <div class="res-m">
@@ -364,7 +366,7 @@ function profil() {
     return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="#ffc23d" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg><small>Chips der letzten ${hist.length} Partien: ${fmt(mn)} – ${fmt(mx)}</small>`; })() : "";
   const S = (v, l) => `<div class="stat"><b>${v}</b><small>${l}</small></div>`;
   const s = screen(`${backLink}
-    <div class="hero"><div class="avatar" style="--a1:#ffb347;--a2:#ff6a3d">${esc(P.name[0] || "D")}</div><div class="grow"><b style="font-size:18px">${esc(P.name)}</b><br><small>Level ${L.level} · ${fmt(P.exp)} EXP gesamt · ${fmt(P.wallet.chips)} Chips · ${fmt(P.trophies.cur)} Trophäen (Höchststand ${fmt(P.trophies.best)})</small></div></div>
+    <div class="hero"><div class="avatar">${faceSvg(P.name)}</div><div class="grow"><b style="font-size:18px">${esc(P.name)}</b><br><small>Level ${L.level} · ${fmt(P.exp)} EXP gesamt · ${fmt(P.wallet.chips)} Chips · ${fmt(P.trophies.cur)} Trophäen (Höchststand ${fmt(P.trophies.best)})</small></div></div>
     <h2>Statistik</h2><div class="stats">
       ${S(fmt(st.games), "Partien")}${S(fmt(st.wins), "Siege")}${S(st.games ? Math.round(st.wins / st.games * 100) + " %" : "–", "Siegquote")}
       ${S(st.bestStreak, "beste Serie")}${S(st.top2, "Platz 1–2")}${S(st.last, "Letzter")}
@@ -422,6 +424,8 @@ function settings() {
       <button class="tg ${st.sound ? "on" : ""}" data-k="sound"><div><b>Ton</b><small>Klänge beim Legen, Ziehen, Gewinnen</small></div><span class="sw"></span></button>
       <button class="tg ${st.chat ? "on" : ""}" data-k="chat"><div><b>Sprüche der Bots</b><small>Bots kommentieren das Spiel und antworten auf deine Sprüche</small></div><span class="sw"></span></button>
     </div>
+    <h3>Tisch</h3><div class="seg" data-seg="theme">${[["wiese", "Wiese"], ["arena", "Arena"], ["nacht", "Nacht"]].map(([v, l]) => `<button class="${st.theme === v ? "sel" : ""}" data-v="${v}">${l}</button>`).join("")}</div>
+    <p class="hint-s">Wiese und Arena sind hell und bunt wie im Original, Nacht ist die ruhige dunkle Kulisse.</p>
     <h3>Tempo</h3><div class="seg" data-seg="speed">${["normal", "schnell"].map(v => `<button class="${st.speed === v ? "sel" : ""}" data-v="${v}">${v[0].toUpperCase() + v.slice(1)}</button>`).join("")}</div>
     <h3>Partie-Uhr</h3><div class="seg" data-seg="matchTime">${[[180, "3 min"], [300, "5 min"], [0, "Aus"]].map(([v, l]) => `<button class="${st.matchTime === v ? "sel" : ""}" data-v="${v}">${l}</button>`).join("")}</div>
     <p class="hint-s">Wie im Original: Ist die Zeit um, gewinnt die Hand mit den wenigsten Punkten. In der letzten Minute ist die Zugzeit kürzer (höchstens 6 s). Turnierpartien dauern immer 90 s.</p>
@@ -433,7 +437,7 @@ function settings() {
     <input type="file" id="file" accept="application/json,.json" hidden>
     <h3>Datenschutz</h3><p>UNOK sammelt keine Daten, hat keine Werbung und kein Tracking. Es gibt kein Konto. Der Spielstand bleibt im Speicher dieses Browsers bzw. dieser App.</p>
     <h3>Lizenzen</h3><p>Eigener Code und eigene Grafik. Schrift „Fredoka“ unter SIL Open Font License 1.1. Klänge werden im Gerät erzeugt.</p><p><button class="btn ghost small" data-lic>Lizenztexte anzeigen</button></p>
-    <p class="note">UNOK – UndNochOineKadde · Version 0.6.0</p>`);
+    <p class="note">UNOK – UndNochOineKadde · Version 0.7.0</p>`);
   s.querySelector("[data-lic]").onclick = async () => {
     let txt = "";
     for (const f of ["assets/LIZENZEN.txt", "assets/fonts/OFL.txt"]) { try { txt += (await (await fetch(f)).text()) + "\n\n"; } catch { /* offline ohne Cache */ } }
@@ -445,7 +449,7 @@ function settings() {
   s.querySelectorAll("[data-k]").forEach(b => b.onclick = () => { const k = b.dataset.k; st[k] = !st[k]; b.classList.toggle("on", st[k]); setSound(st.sound); save(); if (st.sound) snd("click"); });
   s.querySelectorAll("[data-seg]").forEach(seg => seg.querySelectorAll("[data-v]").forEach(b => b.onclick = () => {
     const k = seg.dataset.seg, v = k === "turnTime" || k === "matchTime" ? +b.dataset.v : b.dataset.v; st[k] = v;
-    seg.querySelectorAll("[data-v]").forEach(x => x.classList.toggle("sel", x === b)); fx.setSpeed(st.speed); save(); }));
+    seg.querySelectorAll("[data-v]").forEach(x => x.classList.toggle("sel", x === b)); fx.setSpeed(st.speed); document.body.dataset.theme = st.theme; save(); }));
   // Export: Datei-Download, dazu der Text zum Kopieren (in der Android-App gibt es keinen Browser-Download)
   s.querySelector('[data-x="export"]').onclick = () => {
     const json = store.exportJson();

@@ -64,7 +64,7 @@ try {
   check(moved, "nach „Weiterspielen“ geht es weiter");
   // Regeln-Dialog während eines Bot-Zugs bleibt offen
   await playUntilBot(b, sleep);
-  await b.tap("#tInfo", { wait: 4000 });
+  await b.tap("#tMenu", { wait: 300 }); await b.tap('[data-m="rules"]', { wait: 4000 });
   check(await b.q(`!document.querySelector("#modal").hidden && /Regeln/.test(document.querySelector("#modal").textContent)`), "Regeln-Dialog wird von Bot-Zügen nicht geschlossen");
   await b.tapAt(8, 8); await sleep(300);                         // neben den Dialog tippen schließt ihn
   check(await b.q(`document.querySelector("#modal").hidden`), "Tippen neben den Dialog schließt ihn");

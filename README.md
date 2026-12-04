@@ -9,6 +9,8 @@ Eine Partie dauert 3 Minuten. In der letzten Minute ist die Zugzeit höchstens 6
 
 An Tischen mit Einsatz gibt es Trophäen: +8 je Sieg, der erste Sieg am Tag doppelt, Bonus an hohen Tischen. Die Trophäenstraße hat Stufen mit Chips und Medaillen, erreichte Stufen sind gesichert. Am Tisch gibt es Sprüche und Emojis mit 10 s Abklingzeit. Die Bots antworten manchmal, das lässt sich abschalten. Der Modus „Tagesregeln“ wechselt die Hausregeln nach Wochentag. Alle Formeln stehen in der App unter „Regeln & Zahlen“.
 
+Die Optik ist hell und comicartig wie im Original, aber selbst gestaltet: gezeichnete Avatare (aus dem Namen erzeugt, `site/ui/avatar.js`), drei Tisch-Kulissen (Wiese, Arena, Nacht; Einstellung „Tisch“), ein glänzender Ruf-Knopf, Tisch-Kacheln mit großem Multiplikator, Karten mit weißem Rand und konturierten Zahlen (schwarze Rückseite), große eigene Hand und Anordnung wie im Original (Uhr oben links, Zahnrad oben rechts mit Regeln/Fairness, Emoji-Knopf und eigene Handpunkte am eigenen Bild). Logo, Kartenbild und Namen des Originals werden nicht verwendet.
+
 ## Nachprüfbares Mischen
 Vor jeder Partie wird ein SHA-256-Fingerabdruck des geheimen Seeds angezeigt. Nach der Partie wird der Seed offengelegt. Dann lässt sich die ganze Partie Zug für Zug nachrechnen.
 

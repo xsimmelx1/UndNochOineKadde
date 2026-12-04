@@ -87,7 +87,7 @@ for (const [w, h, size] of SIZES) {
       await step("Pause", async () => {
         await b.tap("#tMenu", { wait: 400 }); await snap("pause");
         await b.tap('[data-m="rules"]', { wait: 500 }); await snap("regeln-am-tisch"); await snap("regeln-am-tisch-unten", { scrollBottom: true }); await closeDlg();
-        await b.tap("#tFair", { wait: 500 }); await snap("fairness-am-tisch"); await closeDlg();
+        await b.tap("#tMenu", { wait: 300 }); await b.tap('[data-m="fair"]', { wait: 500 }); await snap("fairness-am-tisch"); await closeDlg();
         await b.tap("#tMenu", { wait: 400 }); await b.tap('[data-m="resign"]', { wait: 400 }); await snap("aufgeben-frage");
         await b.tap("#modal [data-y]", { wait: 2800 }); await snap("ergebnis");
         await b.tap(".result details summary", { wait: 300 }); await b.tap("[data-verify]", { wait: 900 }); await snap("ergebnis-nachgerechnet", { scrollBottom: true });

@@ -2,16 +2,17 @@
 import { newGame, apply, legal, view, canPlay, snapshot, team } from "../engine/game.js";
 import { decide, wantsCall, wantsCatch, wantsJump } from "../engine/bots.js";
 import { makeRng } from "../engine/rng.js";
-import { COLOR_NAMES, KIND_NAMES, KIND_HELP, isWild, cardLabel } from "../engine/cards.js";
+import { COLOR_NAMES, KIND_NAMES, KIND_HELP, isWild, cardLabel, cardPoints } from "../engine/cards.js";
 import { cardSvg, BACK_SVG, PAL, shapeSvg } from "./cardart.js";
 import * as fx from "./fx.js";
 import { play as snd } from "./sound.js";
 import * as modal from "./modal.js";
+import { faceSvg } from "./avatar.js";
 
 const ME = 0;
 const BOT_NAMES = ["Ada", "Bo", "Cem", "Dana", "Emil", "Fia", "Gus", "Hanna", "Ivo", "Juna", "Kai", "Lio"];
-const AV = [["#ffb347", "#ff6a3d"], ["#5ee7df", "#2a8fd6"], ["#f78fb3", "#c2418b"], ["#a3e635", "#3f9e3a"]];
-const ROBOT = `<svg class="robot" viewBox="0 0 32 32" fill="#fff" aria-hidden="true"><rect x="6" y="9" width="20" height="16" rx="5"/><rect x="15" y="3" width="2" height="6" rx="1"/><circle cx="16" cy="3" r="2.2"/><circle cx="12" cy="17" r="2.6" fill="#2a1d63"/><circle cx="20" cy="17" r="2.6" fill="#2a1d63"/><rect x="11" y="21.5" width="10" height="2" rx="1" fill="#2a1d63"/><rect x="2.5" y="14" width="3" height="7" rx="1.5"/><rect x="26.5" y="14" width="3" height="7" rx="1.5"/></svg>`;
+const HAND_K = 1.5;                                        // eigene Karten im Verhältnis zur Ablage-Grundgröße (CSS: .hand .c)
+const THEMES = ["wiese", "arena", "nacht"];             // Tisch-Kulissen (Einstellung „Tisch“)
 const POS = { 2: ["me", "top"], 3: ["me", "left", "right"], 4: ["me", "left", "top", "right"] };
 const kindOrder = ["n", "d2", "skip", "dskip", "rev", "clear", "dclear", "fuse", "w", "w4", "w6", "wr4", "wr6", "trick", "punch", "press", "wclear", "swap", "half"];
 const ICON = {
@@ -29,6 +30,8 @@ const BOT_SAY = {
 };
 const REPLY = { "Gut gespielt!": ["Danke!", "👍", "Du auch!"], "Danke!": ["👍", "Gern!"], "Glück gehabt!": ["Können!", "😂", "Abwarten!"],
   "Schnell!": ["Ich denk noch!", "🙏", "Ja ja…"], "Gleich hab ich dich!": ["Abwarten!", "😂", "Träum weiter!"] };
+const GEAR_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#ffc531" stroke="#7a4a00" stroke-width="1.3" stroke-linejoin="round" d="M10.3 2h3.4l.5 2.6 1.6.7 2.2-1.5 2.4 2.4-1.5 2.2.7 1.6 2.6.5v3.4l-2.6.5-.7 1.6 1.5 2.2-2.4 2.4-2.2-1.5-1.6.7-.5 2.6h-3.4l-.5-2.6-1.6-.7-2.2 1.5-2.4-2.4 1.5-2.2-.7-1.6L2 13.7v-3.4l2.6-.5.7-1.6-1.5-2.2 2.4-2.4 2.2 1.5 1.6-.7z"/><circle cx="12" cy="12" r="3.6" fill="#fff6d6" stroke="#7a4a00" stroke-width="1.3"/></svg>`;
+const SMILE_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#fff" stroke="#9aa7c4" stroke-width="1.4"/><circle cx="8.6" cy="10" r="1.4" fill="#4a5470"/><circle cx="15.4" cy="10" r="1.4" fill="#4a5470"/><path d="M7.5 14q4.5 4.5 9 0" fill="none" stroke="#4a5470" stroke-width="1.6" stroke-linecap="round"/></svg>`;
 const SAY_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9.5h8M8 12.5h5"/></svg>`;
 
 let T = null;   // aktueller Tisch
@@ -102,27 +105,25 @@ function buildDom() {
   const { s, opts } = T;
   const seats = s.hands.map((_, p) => p === ME ? "" : `
     <div class="seat pos-${seatPos(p)}" data-seat="${p}">
-      <div class="avatar" style="--a1:${AV[p][0]};--a2:${AV[p][1]}">${ROBOT}<div class="ring"></div><div class="cnt">0</div><div class="think" aria-hidden="true"><i></i><i></i><i></i></div></div>
+      <div class="avatar">${faceSvg(opts.names[p])}<span class="botmark" aria-hidden="true">${isPartner(p) ? "Partner" : "Bot"}</span><div class="ring"></div><div class="cnt">0</div><div class="think" aria-hidden="true"><i></i><i></i><i></i></div></div>
       <div class="nm">${esc(opts.names[p])}</div>
       <div class="badge ${isPartner(p) ? "team" : ""}">${isPartner(p) ? "Partner · " : ""}Bot · ${opts.levels[p]}</div>
       <div class="fan"></div>
     </div>`).join("");
-  scr.innerHTML = `<div class="table">
+  scr.innerHTML = `<div class="table th-${THEMES.includes(opts.settings?.theme) ? opts.settings.theme : THEMES[0]}">
     <div class="rotate-hint" role="status"><div><svg viewBox="0 0 24 24" width="56" height="56" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="7" width="19" height="10" rx="2"/><path d="M18.5 11v2"/></svg><p>Bitte dreh dein Gerät quer.<br><small>Das Spiel ist so lange angehalten.</small></p></div></div>
-    <div class="felt"></div><div class="tintglow"></div>
+    <div class="scene" aria-hidden="true"><i></i><i></i><i></i><i></i></div><div class="felt"></div><div class="tintglow"></div>
     <div class="tbar">
-      <button class="icon-btn" id="tMenu" aria-label="Menü"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"><path d="M5 7h14M5 12h14M5 17h14"/></svg></button>
-      <button class="info" id="tInfo"><b>${esc(opts.title)}</b><br><small>${esc(opts.sub)}</small></button>
-      <button class="icon-btn" id="tSay" aria-label="Spruch senden" aria-expanded="false">${SAY_ICON}</button>
       ${s.cfg.matchTime ? `<div class="clock" id="clock" role="timer" aria-label="Restzeit der Partie"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9.5 2.5h5"/></svg><span></span></div>` : ""}
-      <button class="icon-btn" id="tFair" aria-label="Fairness"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg></button>
+      <span class="grow"></span>
+      <button class="icon-btn gear" id="tMenu" aria-label="Menü">${GEAR_ICON}</button>
     </div>
     <div class="arena">
       ${seats}
       <div class="dirring" aria-hidden="true"><svg viewBox="-6 -6 112 112"><g fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"><path d="M56 6.4A44 44 0 0 1 93.6 44"/><path d="M44 93.6A44 44 0 0 1 6.4 56"/></g><g fill="currentColor"><path d="M86.5 43h15L94 56z"/><path d="M-1.5 57h15L6 44z"/></g></svg></div>
       <div class="colorring"></div>
+      <div class="pile drawpile" id="drawpile" role="button" aria-label="Nachziehstapel"><div class="c">${BACK_SVG}</div><div class="c">${BACK_SVG}</div><div class="c">${BACK_SVG}</div><div class="n"></div></div>
       <div class="mid">
-        <div class="pile drawpile" id="drawpile" role="button" aria-label="Nachziehstapel"><div class="c">${BACK_SVG}</div><div class="c">${BACK_SVG}</div><div class="c">${BACK_SVG}</div><div class="n"></div></div>
         <div class="pile discard" id="discard"></div>
       </div>
       <div class="colortag" id="colortag"></div>
@@ -133,8 +134,8 @@ function buildDom() {
     <div class="hint" id="hint" aria-live="polite"></div>
     <div class="actions" id="actions"></div>
     <div class="hand" id="hand"><div class="hand-track"></div></div>
-    <div class="me-info" id="meinfo"><div class="avatar" style="--a1:${AV[0][0]};--a2:${AV[0][1]}">${esc((opts.names[0] || "D")[0])}<div class="cnt" aria-label="Karten auf deiner Hand">0</div></div><span>${esc(opts.names[0])}</span></div>
-    <div class="timer" id="timer" hidden><span></span></div>
+    <div class="me-info" id="meinfo"><div class="avatar">${faceSvg(opts.names[0])}<div class="cnt" aria-label="Karten auf deiner Hand">0</div><div class="timer" id="timer" hidden><span></span></div></div><span>${esc(opts.names[0])}</span></div>
+    <div class="mytools"><button class="emo" id="tSay" aria-label="Spruch senden" aria-expanded="false">${SMILE_ICON}</button><div class="mypts" id="mypts" title="Deine Handpunkte – zählen, wenn die Zeit abläuft"></div></div>
     <button class="bigcall" id="bigcall" disabled aria-label="Letzte! rufen"><span>Letzte!</span></button>
     <div class="emotes" id="emotes" hidden role="menu" aria-label="Sprüche"><div class="em-ph">${PHRASES.map(t => `<button role="menuitem" data-say="${esc(t)}">${esc(t)}</button>`).join("")}</div><div class="em-em">${EMOJI.map(t => `<button role="menuitem" data-say="${t}" aria-label="Emoji ${t}">${t}</button>`).join("")}</div></div>
     <button class="autoplay" id="autoplay" hidden><span class="ap-dot"></span>Auto-Play spielt für dich · <b>Selbst spielen</b></button>
@@ -149,11 +150,7 @@ function buildDom() {
   hb.addEventListener("wheel", e => { if (!hb.classList.contains("scroll") || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return; hb.scrollLeft += e.deltaY; e.preventDefault(); }, { passive: false });
   keyActivate($("#drawpile"));
   $("#tMenu").onclick = () => menu();
-  $("#tInfo").onclick = () => paused(() => opts.onInfo?.());
-  $("#tFair").onclick = () => paused(() => opts.onFair?.());
 }
-// Dialog öffnen und das Spiel so lange anhalten
-function paused(openFn) { pause(true); openFn(); if (modal.isOpen()) modal.whenClosed(() => pause(false)); else pause(false); }
 // Tastatur: Enter/Leertaste lösen „Klick“ aus (für role=button)
 function keyActivate(el) { el.tabIndex = 0; el.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); el.click(); } }; }
 const esc = t => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -194,6 +191,8 @@ function renderSnap(sn) {
   const mc = $("#meinfo .cnt"), mk = sn.hands[ME].length;
   if (mc.textContent !== String(mk)) { const grew = +mc.textContent < mk; mc.textContent = mk; if (T.ready) fx.pulse(mc, grew ? 1.35 : 1.2); }
   mc.classList.toggle("one", mk === 1); mc.setAttribute("aria-label", `${mk} Karte${mk === 1 ? "" : "n"} auf deiner Hand`);
+  const pts = sn.hands[ME].reduce((a, id) => a + cardPoints(s.cards[id]), 0), mp = $("#mypts");
+  if (mp.dataset.v !== String(pts)) { mp.dataset.v = pts; mp.innerHTML = `<b>${pts}</b> Pkt`; mp.setAttribute("aria-label", `Deine Handpunkte: ${pts}`); }
   // Ablage: die obersten Karten leicht verdreht
   const d = $("#discard");
   d.innerHTML = sn.top.map((id, i) => `<div class="c" style="transform:rotate(${rotOf(id)}deg)${i < sn.top.length - 1 ? ";filter:brightness(.8)" : ""}">${faceHtml(id)}</div>`).join("");
@@ -224,7 +223,7 @@ function renderHand(ids) {
   const sorted = sortHand(ids);
   const keep = new Set(sorted);
   for (const [id, el] of T.handEls) if (!keep.has(id)) { el.remove(); T.handEls.delete(id); }
-  const W = box.clientWidth, cw = cardW() * 1.22, n = sorted.length, pad = 8 + cw * 0.28;   // äußere Karten sind gedreht und ragen über
+  const W = box.clientWidth, cw = cardW() * HAND_K, n = sorted.length, pad = 8 + cw * 0.28;   // äußere Karten sind gedreht und ragen über
   const fit = n > 1 ? (W - 2 * pad - cw) / (n - 1) : 0, minGap = cw * 0.42;               // 0,42 Kartenbreite: Ecke mit Wert und Form bleibt sichtbar
   const scroll = n > 1 && fit < minGap;
   const gap = n > 1 ? (scroll ? minGap : Math.min(cw * 0.72, fit)) : 0;
@@ -261,7 +260,7 @@ function showPlayable() {
   const box = $("#hand"); if (!box?.classList.contains("scroll")) return;
   const xs = [...box.querySelectorAll(".c.ok")].map(el => +el.dataset.x);
   if (!xs.length) return;
-  const cw = cardW() * 1.22, l = box.scrollLeft, r = l + box.clientWidth;
+  const cw = cardW() * HAND_K, l = box.scrollLeft, r = l + box.clientWidth;
   if (xs.some(x => x >= l && x + cw * .42 <= r)) return;
   box.scrollTo({ left: Math.max(0, xs[0] - box.clientWidth / 3), behavior: fx.dur(300) > 1 ? "smooth" : "auto" });
 }
@@ -593,7 +592,7 @@ function colorPicker(id) {
 function targetPicker(why) {
   const { s } = T;
   const opts = [...Array(T.n).keys()].filter(q => q !== ME && !s.out[q]);
-  const sh = modal.open(`<h2>${why === "seven" ? "7: Hand tauschen mit…" : "Handtausch mit…"}</h2><div class="targets">${opts.map(q => `<button class="target" data-q="${q}"><div class="avatar" style="--a1:${AV[q][0]};--a2:${AV[q][1]}">${ROBOT}</div><div><b>${esc(T.opts.names[q])}</b><br><small>${s.hands[q].length} Karte${s.hands[q].length === 1 ? "" : "n"}${isPartner(q) ? " · Partner" : ""}</small></div></button>`).join("")}</div>`, { center: true, dismiss: false });
+  const sh = modal.open(`<h2>${why === "seven" ? "7: Hand tauschen mit…" : "Handtausch mit…"}</h2><div class="targets">${opts.map(q => `<button class="target" data-q="${q}"><div class="avatar">${faceSvg(T.opts.names[q])}</div><div><b>${esc(T.opts.names[q])}</b><br><small>${s.hands[q].length} Karte${s.hands[q].length === 1 ? "" : "n"}${isPartner(q) ? " · Partner" : ""}</small></div></button>`).join("")}</div>`, { center: true, dismiss: false });
   sh.querySelectorAll("[data-q]").forEach(b => b.onclick = () => act({ t: "target", p: ME, q: +b.dataset.q }));
 }
 function givePicker(n) {
@@ -626,12 +625,15 @@ function menu() {
   if (!T || T.s.finished) return;
   const out = T.s.out[ME];
   pause(true);
-  const sh = modal.open(`<h2>Pause</h2><div class="stack">
+  const who = T.opts.names.map((nm, p) => p === ME ? null : `${esc(nm)} (${isPartner(p) ? "Partner · " : ""}Bot · ${esc(T.opts.levels[p])})`).filter(Boolean).join(", ");
+  const sh = modal.open(`<h2>Pause</h2><p class="hint-s">${esc(T.opts.title)} · ${esc(T.opts.sub)}<br>Mitspieler: ${who}</p><div class="stack">
     <button class="btn wide" data-m="on">Weiterspielen</button>
-    <button class="btn ghost wide" data-m="rules">Regeln dieser Partie</button>
+    <div class="row"><button class="btn ghost" style="flex:1" data-m="rules">Regeln</button><button class="btn ghost" style="flex:1" data-m="fair">Fairness</button></div>
     <button class="btn red wide" data-m="resign">${out ? "Partie beenden (dein Platz bleibt)" : "Aufgeben"}</button></div>`, { center: true, onclose: () => pause(false) });
   sh.querySelector('[data-m="on"]').onclick = () => modal.close();
-  sh.querySelector('[data-m="rules"]').onclick = () => { modal.whenClosed(null); modal.close(); T.opts.onInfo?.(); if (modal.isOpen()) modal.whenClosed(() => pause(false)); else pause(false); };
+  const sub = fn => () => { modal.whenClosed(null); modal.close(); fn?.(); if (modal.isOpen()) modal.whenClosed(() => pause(false)); else pause(false); };
+  sh.querySelector('[data-m="rules"]').onclick = sub(T.opts.onInfo);
+  sh.querySelector('[data-m="fair"]').onclick = sub(T.opts.onFair);
   sh.querySelector('[data-m="resign"]').onclick = () => {
     if (out) { modal.close(); return act({ t: "resign", p: ME }); }
     const c = modal.open(`<h2>Wirklich aufgeben?</h2><p>${esc(T.opts.resignNote || "Aufgeben zählt als letzter Platz.")}</p>
@@ -646,7 +648,7 @@ function menu() {
 async function intro() {
   const { opts } = T, tbl = $(".table"); if (!tbl) return;
   const el = document.createElement("div"); el.className = "intro";
-  el.innerHTML = `<div class="intro-t">${esc(opts.title)}<small>${esc(opts.sub || "")}</small></div><div class="intro-p">${opts.names.map((nm, p) => `<div class="ip" style="--i:${p}"><div class="avatar" style="--a1:${AV[p][0]};--a2:${AV[p][1]}">${p === ME ? esc((nm || "D")[0]) : ROBOT}</div><b>${esc(nm)}</b><small>${p === ME ? "Du" : (isPartner(p) ? "Partner · " : "") + "Bot · " + esc(opts.levels[p])}</small></div>`).join("")}</div><div class="intro-go">Los geht's!</div>`;
+  el.innerHTML = `<div class="intro-t">${esc(opts.title)}<small>${esc(opts.sub || "")}</small></div><div class="intro-p">${opts.names.map((nm, p) => `<div class="ip" style="--i:${p}"><div class="avatar">${faceSvg(nm)}</div><b>${esc(nm)}</b><small>${p === ME ? "Du" : (isPartner(p) ? "Partner · " : "") + "Bot · " + esc(opts.levels[p])}</small></div>`).join("")}</div><div class="intro-go">Los geht's!</div>`;
   tbl.appendChild(el);
   await Promise.race([new Promise(r => setTimeout(r, fx.pace(1500))), new Promise(r => { el.onclick = r; })]);
   el.classList.add("out");
@@ -761,7 +763,7 @@ async function animate(e) {
 // Partie-Ende: alle Hände aufdecken und Handpunkte zeigen (bei Zeitablauf entscheiden sie über die Plätze)
 async function reveal(e, sn) {
   const tbl = $(".table"); if (!tbl || e.reason === "resign") return;
-  $("#autoplay").hidden = true; $("#timer").hidden = true;
+  $("#autoplay").hidden = true; $("#timer").hidden = true; $("#mypts").hidden = true;
   if (e.reason === "time") { snd("boom"); fx.stamp(`<span class="num">0:00</span><b>Zeit!</b>`, fx.rectOf($("#discard")), { cls: "red", size: 150, ms: 1300 }); await fx.wait(700); if (!T) return; }
   for (let p = 0; p < T.n; p++) {
     const seat = p === ME ? $("#meinfo") : $(`.seat[data-seat="${p}"]`); if (!seat) continue;

@@ -1,7 +1,7 @@
 UNOK – UndNochOineKadde – Lizenzen
 ======================
 
-Programmcode und Grafiken (Karten, Symbole, Logo): eigene Arbeit.
+Programmcode und Grafiken (Karten, Symbole, Logo, Avatare, Tisch-Kulissen): eigene Arbeit.
 Klänge: werden zur Laufzeit per Web Audio erzeugt, keine Tondateien.
 
 Schrift „Fredoka“
