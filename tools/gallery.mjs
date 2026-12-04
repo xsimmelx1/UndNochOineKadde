@@ -45,7 +45,7 @@ for (const [w, h, size] of SIZES) {
   const snap = async (name, { scrollBottom = false } = {}) => {
     await sleep(350);
     if (scrollBottom) {                                   // echt wischen (Mausrad) in der Mitte des Dialogs bzw. der Seite
-      const p = await b.q(`(() => { const m = document.querySelector("#modal:not([hidden]) .sheet"); const r = (m || document.querySelector("#screen")).getBoundingClientRect(); return { x: r.left + r.width / 2, y: Math.min(innerHeight - 20, r.top + r.height / 2) }; })()`);
+      const p = await b.q(`(() => { const m = document.querySelector("#modal:not([hidden]) .su-opts") || document.querySelector("#modal:not([hidden]) .sheet"); const r = (m || document.querySelector("#screen")).getBoundingClientRect(); return { x: r.left + r.width / 2, y: Math.min(innerHeight - 20, r.top + r.height / 2) }; })()`);
       for (let i = 0; i < 4; i++) { await b.cmd("Input.dispatchMouseEvent", { type: "mouseWheel", x: p.x, y: p.y, deltaX: 0, deltaY: 2500 }); await sleep(150); }
       await sleep(300);
     }
@@ -56,7 +56,8 @@ for (const [w, h, size] of SIZES) {
     if (a.length) console.log(`  ${name}: ${a.length} Auffälligkeiten`);
   };
   const setProfile = async p => { await b.q(`localStorage.clear(); localStorage.setItem("fk:profil", ${JSON.stringify(JSON.stringify(p))}); true`); await goto(b, URL + "#lobby", 300); await b.cmd("Page.reload", { ignoreCache: true }); await sleep(1500); };
-  const closeDlg = async () => { if (await b.q(`!document.querySelector("#modal").hidden`)) { await b.tapAt(6, 6); await sleep(350); } };
+  const closeDlg = async () => { if (await b.q(`!document.querySelector("#modal").hidden`)) {   // Vollbild-Dialoge haben einen Zurück-Knopf statt Hintergrund
+    if (await b.q(`!!document.querySelector("#modal [data-close]")`)) await b.tap("#modal [data-close]"); else await b.tapAt(6, 6); await sleep(350); } };
   const step = async (label, f) => { try { await f(); } catch (e) { findings.push(`${size} · ${label}: Abbruch – ${e.message}`); console.log("  ✘ " + label + ": " + e.message); } };
   try {
     await goto(b, URL, 600);

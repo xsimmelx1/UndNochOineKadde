@@ -697,3 +697,56 @@ body[data-theme="nacht"] .wheel-x { background: #241a5c; }
 @media (orientation: landscape) { .arena > .drawpile { left: 24%; top: max(13%, 56px); } }
 .me-info .timer span { left: -16px; top: calc(50% - 12px); }
 @media (orientation: landscape) { :root { --av: clamp(48px, 18vh, 124px); } }
+/* ---------- v0.7.2 Tischwahl wie der eigene Screen im Original: Kachelreihe, Schnellstart ---------- */
+.su-head { display: flex; align-items: center; gap: 10px; }
+.su-head h2 { margin: 0; } .su-head p { margin: 2px 0 0; font-size: 14px; }
+.su-x { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: radial-gradient(circle at 40% 28%, #8fd0ff, #2f86ea 58%, #1a56b8); border: 2px solid #fff; box-shadow: 0 3px 0 rgba(0,0,0,.28); }
+.su-x svg { width: 22px; height: 22px; }
+.su-ladder h3 { display: none; }
+.su-ladder .ladder { display: flex; gap: 10px; overflow-x: auto; overflow-y: hidden; padding: 12px 6px 10px; scroll-snap-type: x proximity; scrollbar-width: thin; }
+.su-opts { order: 2; } .su-gobox { order: 3; }
+.tbl { flex: 0 0 auto; width: clamp(76px, 10.4vw, 124px); aspect-ratio: 5 / 7; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 6px 4px; scroll-snap-align: start; }
+.sheet .tbl b, .sheet.wide .tbl b { font-size: clamp(22px, 3.3vw, 34px); }
+.sheet .tbl small, .sheet.wide .tbl small { font-size: 11px; line-height: 1.25; }
+.t-coins { display: flex; justify-content: center; height: 18px; margin-bottom: 4px; }
+.t-coins i { width: 17px; height: 17px; margin: 0 -4px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff3c4, var(--gold) 45%, var(--gold2)); box-shadow: 0 1px 0 rgba(0,0,0,.3), inset 0 0 0 2px rgba(255,255,255,.35); }
+.tbl .t-min { display: flex; align-items: center; gap: 3px; font-weight: 700; color: #fff; font-size: 12px; }
+.t-min .chip-ico { width: 14px; height: 14px; }
+.su-gobox .facts { margin-top: 0; }
+@media (orientation: landscape) {
+  #modal .sheet.wide { position: fixed; inset: 0; width: auto; height: 100%; max-width: none; max-height: 100%; border-radius: 0; border: 0; overflow: hidden; animation: fadein .2s;
+    padding: calc(10px + var(--safe-t)) calc(16px + env(safe-area-inset-right, 0px)) calc(10px + var(--safe-b)) calc(16px + env(safe-area-inset-left, 0px));
+    background: linear-gradient(180deg, var(--bg1) 0%, #3b98ef 48%, var(--bg2) 100%); box-shadow: none; }
+  body[data-theme="nacht"] #modal .sheet.wide { background: radial-gradient(120% 80% at 50% 0%, var(--bg1), var(--bg2)); }
+  .sheet.wide .setup { display: grid; grid-template-columns: minmax(0, 1fr) minmax(250px, 34%); grid-template-rows: auto auto minmax(0, 1fr); grid-template-areas: "head head" "ladder ladder" "opts go"; gap: 2px 16px; height: 100%; }
+  .sheet.wide .su-head { grid-area: head; } .sheet.wide .su-ladder { grid-area: ladder; min-width: 0; }
+  .sheet.wide .su-opts { grid-area: opts; overflow-y: auto; min-height: 0; padding: 0 6px 0 0; border-radius: 14px; }
+  .sheet.wide .su-opts > h3:first-child { margin-top: 2px; }
+  .sheet.wide .su-gobox { grid-area: go; display: flex; flex-direction: column; justify-content: flex-end; min-height: 0; }
+  .sheet.wide .su-gobox .facts { margin: 0 0 8px; }
+  .sheet.wide .su-go { position: static; margin: 0; min-height: 50px; font-size: 19px; }
+}
+.sheet .tbl b.u, .sheet.wide .tbl b.u { font-size: clamp(16px, 2.2vw, 22px); }
+/* Lobby: Symbolleiste unten wie im Original – runde Symbole, Beschriftung darunter */
+@media (orientation: landscape) {
+  .lobby .tiles { padding: 3px 10px; gap: 4px; border-radius: 18px; background: rgba(8,32,96,.42); border: 2px solid rgba(255,255,255,.22); }
+  .lobby .tile { flex-direction: column; gap: 1px; padding: 2px; background: none; border: 0; box-shadow: none; font-size: 12px; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.45); }
+  .lobby .tile svg { width: 34px; height: 34px; padding: 6px; border-radius: 50%; background: radial-gradient(circle at 40% 28%, #8fd0ff, #2f86ea 58%, #1a56b8); border: 2px solid #fff; box-shadow: 0 2px 0 rgba(0,0,0,.25); }
+  body[data-theme="nacht"] .lobby .tile svg { background: radial-gradient(circle at 40% 28%, #9d86ff, #5a3fe0 60%, #3a2699); }
+}
+/* Lobby mit „Partie läuft“-Leiste: Geschenke-Spalte kompakter, nie über die Symbolleiste */
+@media (orientation: landscape) {
+  .lobby .gifts { min-height: 0; overflow-y: auto; scrollbar-width: none; }
+  .lobby:has(> .resume:not([hidden])) .gift { padding: 7px 10px; gap: 0; }
+  .lobby:has(> .resume:not([hidden])) .gift svg { width: 20px; height: 20px; }
+  .lobby:has(> .resume:not([hidden])) .gift b { font-size: 15px; }
+  .lobby:has(> .resume:not([hidden])) .gift small { font-size: 11px; line-height: 1.2; }
+}
+/* Farbrad-Abbrechen ohne transform zentrieren: die Drück-Animation (scale) überschrieb translate, der Knopf sprang weg und der Klick ging daneben */
+.wheel-x, .colors.wheel .wheel-x { left: 35%; top: 35%; transform: none; }
+.wheel-x:active { transform: scale(.94); }
+/* Tablet quer: Modus-Karten nicht überlang strecken, Kartenproportion behalten */
+@media (orientation: landscape) {
+  .lobby .modes { align-items: center; }
+  .lobby .mode { max-height: calc(clamp(148px, 21vw, 220px) * 1.6); }
+}

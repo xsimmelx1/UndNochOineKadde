@@ -105,6 +105,7 @@ export async function open({w = 844, h = 390, port = 9333} = {}){
         if (tr.width < 1) continue;
         for (let x = el; x && x !== document.body; x = x.parentElement) {
           const cs = getComputedStyle(x);
+          if (/auto|scroll/.test(cs.overflowX + cs.overflowY)) break;   // weggescrollt, nicht abgeschnitten
           const cx = /hidden|clip/.test(cs.overflowX), cy = /hidden|clip/.test(cs.overflowY);
           if (!cx && !cy) continue;
           if (cs.textOverflow === "ellipsis" || getComputedStyle(el).textOverflow === "ellipsis") break;
@@ -122,6 +123,7 @@ export async function open({w = 844, h = 390, port = 9333} = {}){
     const solo = ctrls.filter(e => !e.closest("#hand") && visibleIn(e));
     for (let i = 0; i < solo.length; i++) for (let j = i + 1; j < solo.length; j++) {
       const a = solo[i], b = solo[j]; if (a.contains(b) || b.contains(a)) continue;
+      if (a.matches(".wheel-x") || b.matches(".wheel-x")) continue;   // liegt in der freien Mitte der runden Viertel (nur die Rechtecke überlappen)
       const r = visRect(a), s = visRect(b);
       const ox = Math.min(r.right, s.right) - Math.max(r.left, s.left), oy = Math.min(r.bottom, s.bottom) - Math.max(r.top, s.top);
       if (ox > 4 && oy > 4 && !!fixedBar(a) === !!fixedBar(b)) out.push("überlappen: " + name(a) + " / " + name(b));
