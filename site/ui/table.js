@@ -3,7 +3,7 @@ import { newGame, apply, legal, view, canPlay, snapshot, team } from "../engine/
 import { decide, wantsCall, wantsCatch, wantsJump } from "../engine/bots.js";
 import { makeRng } from "../engine/rng.js";
 import { COLOR_NAMES, KIND_NAMES, KIND_HELP, isWild, cardLabel, cardPoints } from "../engine/cards.js";
-import { cardSvg, BACK_SVG, PAL, shapeSvg } from "./cardart.js";
+import { cardSvg, BACK_SVG, PAL, shapeSvg, LOGO_SVG } from "./cardart.js";
 import * as fx from "./fx.js";
 import { play as snd } from "./sound.js";
 import * as modal from "./modal.js";
@@ -11,8 +11,10 @@ import { faceSvg } from "./avatar.js";
 
 const ME = 0;
 const BOT_NAMES = ["Ada", "Bo", "Cem", "Dana", "Emil", "Fia", "Gus", "Hanna", "Ivo", "Juna", "Kai", "Lio"];
-const HAND_K = 1.5;                                        // eigene Karten im Verhältnis zur Ablage-Grundgröße (CSS: .hand .c)
-const THEMES = ["wiese", "arena", "nacht"];             // Tisch-Kulissen (Einstellung „Tisch“)
+const HAND_K = 1.4;                                        // eigene Karten im Verhältnis zur Ablage-Grundgröße (CSS: .hand .c)
+const THEMES = ["wiese", "arena", "nacht"];
+const LAND = window.matchMedia?.("(orientation: landscape)");
+const BOT_ICON = `<svg class="bot-i" viewBox="0 0 32 32" fill="currentColor" aria-hidden="true"><rect x="6" y="9" width="20" height="16" rx="5"/><rect x="15" y="3" width="2" height="6" rx="1"/><circle cx="16" cy="3" r="2.2"/><circle cx="12" cy="17" r="2.6" fill="#14204a"/><circle cx="20" cy="17" r="2.6" fill="#14204a"/></svg>`;             // Tisch-Kulissen (Einstellung „Tisch“)
 const POS = { 2: ["me", "top"], 3: ["me", "left", "right"], 4: ["me", "left", "top", "right"] };
 const kindOrder = ["n", "d2", "skip", "dskip", "rev", "clear", "dclear", "fuse", "w", "w4", "w6", "wr4", "wr6", "trick", "punch", "press", "wclear", "swap", "half"];
 const ICON = {
@@ -105,8 +107,8 @@ function buildDom() {
   const { s, opts } = T;
   const seats = s.hands.map((_, p) => p === ME ? "" : `
     <div class="seat pos-${seatPos(p)}" data-seat="${p}">
-      <div class="avatar">${faceSvg(opts.names[p])}<span class="botmark" aria-hidden="true">${isPartner(p) ? "Partner" : "Bot"}</span><div class="ring"></div><div class="cnt">0</div><div class="think" aria-hidden="true"><i></i><i></i><i></i></div></div>
-      <div class="nm">${esc(opts.names[p])}</div>
+      <div class="avatar">${faceSvg(opts.names[p])}<div class="ring"></div><div class="cnt">0</div><div class="think" aria-hidden="true"><i></i><i></i><i></i></div></div>
+      <div class="nm">${BOT_ICON}<span>${esc(opts.names[p])}</span></div>
       <div class="badge ${isPartner(p) ? "team" : ""}">${isPartner(p) ? "Partner · " : ""}Bot · ${opts.levels[p]}</div>
       <div class="fan"></div>
     </div>`).join("");
@@ -121,6 +123,7 @@ function buildDom() {
     <div class="arena">
       ${seats}
       <div class="dirring" aria-hidden="true"><svg viewBox="-6 -6 112 112"><g fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"><path d="M56 6.4A44 44 0 0 1 93.6 44"/><path d="M44 93.6A44 44 0 0 1 6.4 56"/></g><g fill="currentColor"><path d="M86.5 43h15L94 56z"/><path d="M-1.5 57h15L6 44z"/></g></svg></div>
+      <div class="floor" aria-hidden="true">${LOGO_SVG(100)}</div>
       <div class="colorring"></div>
       <div class="pile drawpile" id="drawpile" role="button" aria-label="Nachziehstapel"><div class="c">${BACK_SVG}</div><div class="c">${BACK_SVG}</div><div class="c">${BACK_SVG}</div><div class="n"></div></div>
       <div class="mid">
@@ -180,8 +183,12 @@ function renderSnap(sn) {
     while (fan.childElementCount < show) { const c = document.createElement("i"); c.innerHTML = BACK_SVG; fan.appendChild(c); added.push(c); }
     while (fan.childElementCount > show) fan.lastElementChild.remove();
     const spread = show > 1 ? Math.min(partner ? 8 : 10, (partner ? 56 : 64) / (show - 1)) : 0;
+    const side = !partner && LAND?.matches ? (el.classList.contains("pos-left") ? -1 : el.classList.contains("pos-right") ? 1 : 0) : 0;
+    const len = Math.min(1, (show - 1) / 7);                       // wenige Karten → kürzeres Band
     [...fan.children].forEach((c, i) => {
-      c.style.transform = `rotate(${((i - (show - 1) / 2) * spread).toFixed(1)}deg)`;
+      const t = show > 1 ? i / (show - 1) * len : 0;
+      c.style.transform = side ? `translate(${(side * t * 90).toFixed(1)}%, ${(t * 150).toFixed(1)}%) rotate(${(side * (14 + t * 26)).toFixed(1)}deg)`
+        : `rotate(${((i - (show - 1) / 2) * spread).toFixed(1)}deg)`;
       if (partner && c.dataset.id !== String(ids[i])) { c.dataset.id = ids[i]; c.innerHTML = faceHtml(ids[i]); }
     });
     if (partner) { fan.setAttribute("role", "img"); fan.setAttribute("aria-label", `Karten von ${T.opts.names[p]}: ` + ids.map(id => cardLabel(T.s.cards[id])).join(", ")); }
@@ -201,7 +208,8 @@ function renderSnap(sn) {
   const col = PAL[sn.color] || PAL[0];
   $(".colorring").style.setProperty("--cc", col.b);
   $(".table").style.setProperty("--tint", sn.top.length ? col.b : "#ffffff");
-  $(".colorring").hidden = $("#colortag").hidden = !sn.top.length;
+  $(".colorring").hidden = !sn.top.length;
+  $("#colortag").hidden = !sn.top.length || !isWild(s.cards[sn.top[sn.top.length - 1]]);
   $("#colortag").innerHTML = `${shapeSvg(sn.color, 9, `transform="translate(12 12)" fill="${col.b}"`).replace("<g", `<svg viewBox="0 0 24 24"><g`)}</svg>${COLOR_NAMES[sn.color]}`;
   $(".dirring").classList.toggle("ccw", sn.dir < 0);
   const sb = $("#stackbadge"); sb.hidden = !sn.stack; sb.textContent = "+" + sn.stack;
@@ -226,7 +234,7 @@ function renderHand(ids) {
   const W = box.clientWidth, cw = cardW() * HAND_K, n = sorted.length, pad = 8 + cw * 0.28;   // äußere Karten sind gedreht und ragen über
   const fit = n > 1 ? (W - 2 * pad - cw) / (n - 1) : 0, minGap = cw * 0.42;               // 0,42 Kartenbreite: Ecke mit Wert und Form bleibt sichtbar
   const scroll = n > 1 && fit < minGap;
-  const gap = n > 1 ? (scroll ? minGap : Math.min(cw * 0.72, fit)) : 0;
+  const gap = n > 1 ? (scroll ? minGap : Math.min(cw * 0.5, fit)) : 0;
   const x0 = scroll ? 12 : (W - (cw + gap * (n - 1))) / 2;
   box.classList.toggle("scroll", scroll);
   box.querySelector(".hand-track").style.width = scroll ? `${Math.ceil(x0 * 2 + cw + gap * (n - 1))}px` : "";
