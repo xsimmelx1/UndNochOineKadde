@@ -115,7 +115,7 @@ function buildDom() {
     </div>`).join("");
   scr.innerHTML = `<div class="table th-${THEMES.includes(opts.settings?.theme) ? opts.settings.theme : THEMES[0]}">
     <div class="rotate-hint" role="status"><div><svg viewBox="0 0 24 24" width="56" height="56" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="7" width="19" height="10" rx="2"/><path d="M18.5 11v2"/></svg><p>Bitte dreh dein Gerät quer.<br><small>Das Spiel ist so lange angehalten.</small></p></div></div>
-    <div class="scene" aria-hidden="true"><i></i><i></i><i></i><i></i></div><div class="felt"></div><div class="tintglow"></div>
+    <div class="scene" aria-hidden="true"><i></i><i></i><i></i><i></i></div><div class="felt"></div><div class="tabletop" aria-hidden="true"><i></i></div><div class="tintglow"></div><div class="vig" aria-hidden="true"></div>
     <div class="tbar">
       ${s.cfg.matchTime ? `<div class="clock" id="clock" role="timer" aria-label="Restzeit der Partie"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9.5 2.5h5"/></svg><span></span></div>` : ""}
       <span class="grow"></span>

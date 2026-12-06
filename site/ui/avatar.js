@@ -38,14 +38,18 @@ export function faceSvg(name) {
   const mth = mouth === 0 ? `<path d="M27.5 38.5q4.5 4 9 0" fill="none" stroke="#7a2e22" stroke-width="2" stroke-linecap="round"/>`
     : mouth === 1 ? `<path d="M27 37.5h10q-1 6-5 6t-5-6z" fill="#7a2e22"/><path d="M28 37.5h8v1.6h-8z" fill="#fff"/>`
     : `<path d="M28.5 38.5q3.5 2.5 7 0" fill="none" stroke="#7a2e22" stroke-width="2" stroke-linecap="round"/><path d="M31 39.5q1 1.6 2 0" fill="#e86a7a"/>`;
-  return `<svg class="face" viewBox="6 5 52 52" aria-hidden="true"><defs><radialGradient id="${id}" cx="35%" cy="25%" r="85%"><stop offset="0" stop-color="${b1}"/><stop offset="1" stop-color="${b2}"/></radialGradient></defs>
-<rect width="64" height="64" fill="url(#${id})"/>
-<path d="M0 64V60c3-9 12-13 22-14h20c10 1 19 5 22 14v4z" fill="${shirt}"/><path d="M26 46h12l-6 6z" fill="#fff" opacity=".85"/>
-${back ? HAIR_BACK[back](hair) : ""}
+  const OL = `stroke="#2e1d16" stroke-width="1.1" stroke-linejoin="round"`;
+  const rays = Array.from({ length: 12 }, (_, i) => { const a = i * Math.PI / 6, b = a + Math.PI / 12, R = 60; return `M32 30L${(32 + R * Math.cos(a)).toFixed(1)} ${(30 + R * Math.sin(a)).toFixed(1)}L${(32 + R * Math.cos(b)).toFixed(1)} ${(30 + R * Math.sin(b)).toFixed(1)}Z`; }).join("");
+  return `<svg class="face" viewBox="6 5 52 52" aria-hidden="true"><defs><radialGradient id="${id}" cx="35%" cy="25%" r="85%"><stop offset="0" stop-color="${b1}"/><stop offset="1" stop-color="${b2}"/></radialGradient>
+<radialGradient id="${id}s" cx="38%" cy="30%" r="70%"><stop offset=".55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".2"/></radialGradient>
+<linearGradient id="${id}t" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".18"/><stop offset="1" stop-color="#000" stop-opacity=".18"/></linearGradient></defs>
+<rect width="64" height="64" fill="url(#${id})"/><path d="${rays}" fill="#fff" opacity=".13"/>
+<path d="M0 64V60c3-9 12-13 22-14h20c10 1 19 5 22 14v4z" fill="${shirt}" ${OL}/><path d="M0 64V60c3-9 12-13 22-14h20c10 1 19 5 22 14v4z" fill="url(#${id}t)"/><path d="M26 46h12l-6 6z" fill="#fff" opacity=".85"/>
+${back ? `<g ${OL}>${HAIR_BACK[back](hair)}</g>` : ""}
 <rect x="27" y="38" width="10" height="9" rx="3" fill="${skin}"/><path d="M27 42q5 3 10 0v-2H27z" fill="#000" opacity=".12"/>
-<circle cx="18" cy="32" r="3.6" fill="${skin}"/><circle cx="46" cy="32" r="3.6" fill="${skin}"/>
-<ellipse cx="32" cy="30" rx="14" ry="15.5" fill="${skin}"/>
-${HAIR_FRONT[front](hair, shirt)}
+<g ${OL}><circle cx="18" cy="32" r="3.6" fill="${skin}"/><circle cx="46" cy="32" r="3.6" fill="${skin}"/>
+<ellipse cx="32" cy="30" rx="14" ry="15.5" fill="${skin}"/></g><ellipse cx="32" cy="30" rx="14" ry="15.5" fill="url(#${id}s)"/>
+<g ${OL}>${HAIR_FRONT[front](hair, shirt)}</g><path d="M22 20q6-6 14-5" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" opacity="${front === "cap" ? 0 : 0.35}"/>
 <path d="M23 26.5q3-1.6 6 0M35 26.5q3-1.6 6 0" fill="none" stroke="${front === "cap" ? "#3a2a20" : hair}" stroke-width="1.8" stroke-linecap="round" opacity=".9"/>
 ${eye}
 <path d="M31 33.5q1 2.2 2.4 1" fill="none" stroke="#000" stroke-opacity=".25" stroke-width="1.4" stroke-linecap="round"/>
