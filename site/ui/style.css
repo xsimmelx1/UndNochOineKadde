@@ -210,7 +210,6 @@ textarea.field { display: block; font-family: ui-monospace, Consolas, monospace;
 .stamp svg { width: 46%; height: 46%; } .stamp b { font-size: 12px; letter-spacing: .3px; white-space: nowrap; text-shadow: 0 1px 2px rgba(0,0,0,.4); }
 .stamp .num { font-size: 1.15em; line-height: 1; text-shadow: 0 3px 0 rgba(0,0,0,.3); }
 .impact { position: fixed; z-index: 43; pointer-events: none; border-radius: 22%; border: 4px solid #fff; }
-.spark { position: fixed; z-index: 46; pointer-events: none; width: 16px; height: 4px; margin-top: -2px; border-radius: 2px; transform-origin: 0 50%; }
 .stamp .wheel { width: 72%; height: 72%; border-radius: 50%; border: 3px solid #fff; box-shadow: inset 0 0 0 4px rgba(0,0,0,.15); }
 .bigcall { position: absolute; right: 10px; bottom: calc(var(--ch) * 1.3 + 92px + var(--safe-b)); z-index: 5; width: 72px; height: 72px; border-radius: 50%; color: #fff; font-weight: 700; font-size: 14px; line-height: 1.05; padding: 0 4px;
   background: radial-gradient(circle at 35% 30%, #ff9aa3, #e23a4a 55%, #a3172b); border: 3px solid rgba(255,255,255,.9); box-shadow: 0 6px 0 #6e0f1c, 0 9px 16px rgba(0,0,0,.45); text-shadow: 0 1px 2px rgba(0,0,0,.4); transition: transform .1s, box-shadow .1s, filter .2s; }
@@ -745,3 +744,26 @@ body[data-theme="nacht"] .wheel-x { background: #241a5c; }
   .lobby .modes { align-items: center; }
   .lobby .mode { max-height: calc(clamp(148px, 21vw, 220px) * 1.6); }
 }
+
+/* ---------- v0.8 Dynamik: kräftiger Richtungsring, Zeiger auf den Spieler am Zug, unordentliche Ablage, glühende Zieh-Zahl ---------- */
+.fxspark { position: fixed; z-index: 46; pointer-events: none; width: 16px; height: 4px; margin-top: -2px; border-radius: 2px; transform-origin: 0 50%; }
+.dirring { opacity: .95; filter: drop-shadow(0 2px 0 rgba(0,0,0,.35)) drop-shadow(0 0 9px var(--tint, #fff)); }
+.dirring svg { animation-duration: 6s; }
+.colorring { display: block; opacity: .45; background: radial-gradient(closest-side, var(--cc) 0%, transparent 100%); }
+.colorring[hidden] { display: none; }
+.turnptr { position: absolute; left: 50%; top: 50%; width: 0; height: 0; z-index: 2; pointer-events: none; transform: rotate(var(--ang, 90deg)); transition: transform .5s cubic-bezier(.3,1.35,.5,1); }
+.turnptr[hidden] { display: none; }
+.turnptr i { position: absolute; left: var(--rr, 90px); top: -11px; width: 0; height: 0; border-top: 11px solid transparent; border-bottom: 11px solid transparent; border-left: 17px solid var(--tint, #fff);
+  filter: drop-shadow(0 2px 0 rgba(0,0,0,.35)) drop-shadow(0 0 5px var(--tint, #fff)); animation: ptrbob .8s ease-in-out infinite; }
+@keyframes ptrbob { 50% { translate: 6px 0; } }
+@media (orientation: landscape) { .turnptr { top: var(--my); } }
+.seat.turn .avatar, .me-info.turn .avatar { border-color: #ffd23d; box-shadow: 0 0 0 3px #ffd23d, 0 0 0 7px rgba(255,210,61,.35), 0 0 24px 8px rgba(255,196,40,.9); animation: turnpop 1s ease-in-out infinite; }
+@keyframes turnpop { 50% { scale: 1.08; } }
+.stamp.hot { background: radial-gradient(circle, #fff3b0 0 20%, #ffb52e 40%, #ff6a00 58%, rgba(255,90,0,.45) 66%, rgba(255,80,0,0) 72%); box-shadow: none; }
+.stamp.hot .num { font-size: 1.35em; color: #fff; -webkit-text-stroke: 4px #8a2c00; paint-order: stroke fill; text-shadow: 0 4px 0 rgba(0,0,0,.25); }
+/* Ring liegt flach auf dem Tisch (Ellipse) und ist breiter; der Zeiger sitzt auf der Ellipse (Position aus table.js) */
+.dirring { transform: scaleY(.56); } .dirring.ccw { transform: scaleX(-1) scaleY(.56); }
+@media (orientation: landscape) { .dirring { width: calc(var(--ch) * 2.75); height: calc(var(--ch) * 2.75); margin: calc(var(--ch) * -1.375) 0 0 calc(var(--ch) * -1.375); } }
+.turnptr { left: 50%; top: 50%; transition: left .45s cubic-bezier(.3,1.2,.5,1), top .45s cubic-bezier(.3,1.2,.5,1), transform .45s cubic-bezier(.3,1.2,.5,1); }
+.turnptr i { left: 0; top: -11px; margin-left: -6px; }
+@media (orientation: landscape) { .turnptr { top: 50%; } }

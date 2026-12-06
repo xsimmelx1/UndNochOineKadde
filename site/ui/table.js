@@ -22,6 +22,7 @@ const ICON = {
   rev: `<svg viewBox="0 0 48 48" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 20a15 15 0 0 1 26-7"/><path d="M38 6v8h-8"/><path d="M38 28a15 15 0 0 1-26 7"/><path d="M10 42v-8h8"/></svg>`,
 };
 const rotOf = id => ((id * 37) % 25) - 12;                        // feste „Wurf“-Drehung je Karte
+const offOf = (id, k = 1) => [(((id * 53) % 23) - 11) * 0.9 * k, (((id * 29) % 17) - 8) * 0.7 * k].map(v => v.toFixed(1));   // fester Versatz in % der Karte
 // Sprüche & Emojis am Tisch (wie im Original mit 10 s Abklingzeit). Bots reagieren gelegentlich – reine Zierde, ohne Einfluss aufs Spiel.
 const EMOTE_CD = 10000;
 const PHRASES = ["Gut gespielt!", "Glück gehabt!", "Schnell!", "Danke!", "Uff!", "Haha!", "Oh nein!", "Gleich hab ich dich!"];
@@ -122,7 +123,8 @@ function buildDom() {
     </div>
     <div class="arena">
       ${seats}
-      <div class="dirring" aria-hidden="true"><svg viewBox="-6 -6 112 112"><g fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"><path d="M56 6.4A44 44 0 0 1 93.6 44"/><path d="M44 93.6A44 44 0 0 1 6.4 56"/></g><g fill="currentColor"><path d="M86.5 43h15L94 56z"/><path d="M-1.5 57h15L6 44z"/></g></svg></div>
+      <div class="dirring" aria-hidden="true"><svg viewBox="-8 -8 116 116"><g fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round"><path d="M58 6.6A44 44 0 0 1 92 38"/><path d="M42 93.4A44 44 0 0 1 8 62"/></g><g fill="currentColor"><path d="M83 38h19L94 54z"/><path d="M-2 62h19L6 46z"/></g></svg></div>
+      <div class="turnptr" aria-hidden="true" hidden><i></i></div>
       <div class="floor" aria-hidden="true">${LOGO_SVG(100)}</div>
       <div class="colorring"></div>
       <div class="pile drawpile" id="drawpile" role="button" aria-label="Nachziehstapel"><div class="c">${BACK_SVG}</div><div class="c">${BACK_SVG}</div><div class="c">${BACK_SVG}</div><div class="n"></div></div>
@@ -202,7 +204,8 @@ function renderSnap(sn) {
   if (mp.dataset.v !== String(pts)) { mp.dataset.v = pts; mp.innerHTML = `<b>${pts}</b> Pkt`; mp.setAttribute("aria-label", `Deine Handpunkte: ${pts}`); }
   // Ablage: die obersten Karten leicht verdreht
   const d = $("#discard");
-  d.innerHTML = sn.top.map((id, i) => `<div class="c" style="transform:rotate(${rotOf(id)}deg)${i < sn.top.length - 1 ? ";filter:brightness(.8)" : ""}">${faceHtml(id)}</div>`).join("");
+  d.innerHTML = sn.top.map((id, i) => { const last = i === sn.top.length - 1, [ox, oy] = offOf(id, last ? 0.3 : 1);
+    return `<div class="c" style="transform:translate(${ox}%,${oy}%) rotate(${rotOf(id)}deg)${last ? "" : ";filter:brightness(.88)"}">${faceHtml(id)}</div>`; }).join("");
   const dp = $("#drawpile"); dp.querySelector(".n").textContent = sn.drawN;
   dp.style.opacity = sn.drawN ? 1 : 0.35;
   const col = PAL[sn.color] || PAL[0];
@@ -212,6 +215,7 @@ function renderSnap(sn) {
   $("#colortag").hidden = !sn.top.length || !isWild(s.cards[sn.top[sn.top.length - 1]]);
   $("#colortag").innerHTML = `${shapeSvg(sn.color, 9, `transform="translate(12 12)" fill="${col.b}"`).replace("<g", `<svg viewBox="0 0 24 24"><g`)}</svg>${COLOR_NAMES[sn.color]}`;
   $(".dirring").classList.toggle("ccw", sn.dir < 0);
+  turnPointer(sn);
   const sb = $("#stackbadge"); sb.hidden = !sn.stack; sb.textContent = "+" + sn.stack;
   const ex = [];
   if (sn.trick) ex.push(`<span>Falle ×${sn.trick}</span>`);
@@ -219,6 +223,21 @@ function renderSnap(sn) {
   if (sn.countdown != null) ex.push(`<span>Countdown ${sn.countdown}</span>`);
   $("#extras").innerHTML = ex.join("");
   renderHand(sn.hands[ME]);
+}
+
+// Zeiger auf dem (flach liegenden) Ring zeigt auf den, der dran ist (kürzester Drehweg)
+function turnPointer(sn) {
+  const ptr = $(".turnptr"), ar = fx.rectOf($(".arena")); if (!ptr || !ar) return;
+  const rr = fx.rectOf($(".dirring")), tr = seatRect(sn.cur);
+  if (!rr || !tr || !sn.top.length || T.s.finished || sn.out[sn.cur]) { ptr.hidden = true; return; }
+  const cx = rr.left + rr.width / 2, cy = rr.top + rr.height / 2, rx = rr.width * 0.43, ry = rr.height * 0.43;
+  const dx = tr.left + tr.width / 2 - cx, dy = tr.top + tr.height / 2 - cy;
+  const th = Math.atan2(dy / ry, dx / rx);                         // Punkt auf der Ellipse in Richtung des Spielers
+  let a = Math.atan2(dy, dx) * 180 / Math.PI;
+  const prev = T.ptrAng ?? a; while (a - prev > 180) a -= 360; while (a - prev < -180) a += 360; T.ptrAng = a;
+  ptr.style.left = (cx - ar.left + rx * Math.cos(th)).toFixed(1) + "px"; ptr.style.top = (cy - ar.top + ry * Math.sin(th)).toFixed(1) + "px";
+  ptr.style.setProperty("--ang", a.toFixed(1) + "deg");
+  ptr.hidden = false;
 }
 
 function sortHand(ids) {
@@ -686,7 +705,7 @@ async function animate(e) {
       const per = sn.hands[0].length, jobs = [];
       for (let r = 0; r < per; r++) for (let i = 0; i < T.n; i++) {
         const p = (e.first + i) % T.n, k = r * T.n + i;
-        jobs.push(fx.fly(BACK_SVG, pr(), target(p), { ms: 300, delay: k * 32, arc: -20, rot: p === ME ? 0 : 10 }));
+        jobs.push(fx.fly(BACK_SVG, pr(), target(p), { ms: 420, delay: k * 34, arc: -70, rot0: ((k * 47) % 70) - 35, rot: p === ME ? 0 : 10, flipTo: p === ME ? faceHtml(sn.hands[ME][r]) : null }));
       }
       setTimeout(() => snd("deal"), fx.dur(200));
       await Promise.all(jobs);
@@ -698,7 +717,8 @@ async function animate(e) {
       const el = e.p === ME ? T.handEls.get(e.id) : null;
       const from = el ? fx.rectOf(el) : cardRectAt(seatRect(e.p), 0.5);
       if (el) el.style.visibility = "hidden";
-      await fx.fly(faceHtml(e.id), from, cardRectAt(dr(), 1.15), { ms: 360, rot: rotOf(e.id), rot0: el ? 0 : -20, arc: -30 });
+      if (el) await fx.fly(faceHtml(e.id), from, cardRectAt(dr(), 1.15), { ms: 340, rot: rotOf(e.id), arc: -34 });
+      else await fx.fly(BACK_SVG, from, cardRectAt(dr(), 1.15), { ms: 440, rot: rotOf(e.id), rot0: -30, arc: -60, flipTo: faceHtml(e.id) });
       snd("card"); landFx(e.id);
       break;
     }
@@ -727,10 +747,11 @@ async function animate(e) {
       await fx.wait(550); break;
     }
     case "skip": snd("skip");
-      fx.stamp(ICON.skip, dr(), { color: (PAL[sn.color] || PAL[0]).b, size: 140 });
-      fx.stamp(ICON.skip + `<b>${e.n === 2 ? "2× Aussetzen" : "Aussetzen"}</b>`, seatRect(e.p), { cls: "red", size: 80, ms: 1400 });
-      fx.shake(seatEl(e.p)); await fx.wait(500); break;
-    case "hit": snd("hit"); fx.stamp(`<span class="num">+${e.n}</span>`, dr(), { color: (PAL[sn.color] || PAL[0]).b, size: 130, to: seatRect(e.p), ms: 850 }); await fx.wait(520); fx.shake(seatEl(e.p)); if (e.n >= 4) botSay(e.p, BOT_SAY.hit); break;
+      fx.stamp(ICON.skip, dr(), { color: (PAL[sn.color] || PAL[0]).b, size: 160, to: seatRect(e.p), ms: 900 });
+      await fx.wait(620); if (!T) return;
+      fx.stamp(ICON.skip + `<b>${e.n === 2 ? "2× Aussetzen" : "Aussetzen"}</b>`, seatRect(e.p), { cls: "red", size: 80, ms: 1300 });
+      fx.shake(seatEl(e.p)); await fx.wait(260); break;
+    case "hit": snd("hit"); fx.stamp(`<span class="num">+${e.n}</span>`, dr(), { cls: "hot", size: 170, to: seatRect(e.p), ms: 1000 }); await fx.wait(620); fx.shake(seatEl(e.p)); if (e.n >= 4) botSay(e.p, BOT_SAY.hit); break;
     case "stack": renderSnap(sn); snd("hit"); fx.pulse($("#stackbadge"), 1.3); await fx.wait(200); break;
     case "trick": fx.bubble(`Falle! +${e.extra}`, seatRect(e.p), "red"); await fx.wait(300); break;
     case "trickset": fx.bubble("Falle gestellt", dr(), "gold"); await fx.wait(250); break;

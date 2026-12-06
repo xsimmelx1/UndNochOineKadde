@@ -109,7 +109,7 @@ export function burst(r, color = "#ffc23d", n = 12, reach = 1) {
   if (!r || reduced()) return;
   const cx = r.left + r.width / 2, cy = r.top + r.height / 2, r0 = Math.max(r.width, r.height) / 2;
   for (let i = 0; i < n; i++) {
-    const el = document.createElement("div"); el.className = "spark"; el.style.background = color;
+    const el = document.createElement("div"); el.className = "fxspark"; el.style.background = color;
     el.style.left = cx + "px"; el.style.top = cy + "px";
     const a = i / n * 360 + Math.random() * 12, d = (r0 + 24 + Math.random() * 22) * reach;
     document.body.appendChild(el);
