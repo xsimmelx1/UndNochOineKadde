@@ -242,11 +242,6 @@ textarea.field { display: block; font-family: ui-monospace, Consolas, monospace;
 .vd-t { font-size: clamp(40px, 13vh, 76px); font-weight: 800; letter-spacing: .02em; transform: rotate(-4deg); animation: ipin .45s cubic-bezier(.3,1.6,.5,1) both; text-shadow: 0 4px 0 rgba(0,0,0,.35); }
 .verdict.ok .vd-t { color: #3ddc84; } .verdict.bad .vd-t { color: #ff5a6a; }
 .verdict p { margin: 0; font-size: 16px; font-weight: 600; max-width: 520px; }
-.vd-hand { display: flex; justify-content: center; max-width: 92vw; }
-.vd-hand i { width: calc(var(--cw) * .78); height: calc(var(--ch) * .78); margin-left: calc(var(--cw) * -.22); opacity: .4; filter: saturate(.5); animation: ipin .35s both; transition: transform .2s; }
-.vd-hand i:first-child { margin-left: 0; }
-.vd-hand i.hit { opacity: 1; filter: drop-shadow(0 0 8px #fff); transform: translateY(-10px); z-index: 1; }
-.vd-hand i svg { width: 100%; height: 100%; display: block; }
 .wave { position: fixed; z-index: 1; pointer-events: none; border-radius: 50%; }
 .offerbox { position: absolute; left: 8px; right: 8px; top: 50%; transform: translateY(-50%); z-index: 5; padding: 12px 8px 14px; border-radius: 22px; background: rgba(20,12,50,.88); border: 1px solid var(--line); backdrop-filter: blur(4px); box-shadow: 0 10px 30px rgba(0,0,0,.4); }
 .offer { display: flex; justify-content: center; gap: 6px; }

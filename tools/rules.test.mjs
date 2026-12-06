@@ -98,14 +98,13 @@ test("+4-Prüfung: erlaubt gelegt → Prüfer zieht 6 und setzt aus", () => {
   assert.equal(s.hands[1].length, 8); assert.equal(s.hands[0].length, 2); assert.equal(s.cur, 2);
 });
 
-test("+4-Prüfung: Frage kennt die Farbe davor, Ergebnis zeigt die Hand des Legers", () => {
+test("+4-Prüfung: Frage kennt die Farbe davor, Ergebnis nennt nur Treffer und Farbe (Hand bleibt verdeckt)", () => {
   const s = setup({ hands: [[K("w4"), N(0, 1), N(2, 2)], [N(3, 1), N(3, 3)], [N(3, 2)], [N(3, 4)]], top: N(0, 5) });
   apply(s, { t: "play", p: 0, id: s.hands[0][0] });                // erst Karte, dann Farbe (wie in der App)
   apply(s, { t: "color", p: 0, color: 1 });
   assert.equal(s.pend.prevColor, 0); assert.equal(s.pend.from, 0);
-  const before = [...s.hands[0]];
   const ev = apply(s, { t: "challenge", p: 1 }).find(e => e.e === "challenge");
-  assert.equal(ev.ok, true); assert.equal(ev.color, 0); assert.deepEqual(ev.hand, before);
+  assert.equal(ev.ok, true); assert.equal(ev.color, 0); assert.equal(ev.hand, undefined);
 });
 
 test("+4 ohne Prüfung: Opfer zieht 4 und setzt aus", () => {
@@ -207,11 +206,79 @@ test("Falle: nächster Zieher bekommt 3 extra", () => {
   assert.equal(s.hands[1].length, 1 + 4); assert.equal(s.trick, 0);
 });
 
-test("Konter wirft den Stapel zurück", () => {
+test("Konter: Richtung dreht sich, Leger zieht den Stapel, weiter hinter ihm", () => {
   const s = setup({ deck: "doppel", extras: ["punch"], rules: { stack: true }, hands: [[K("d2", 0), N(0, 1)], [K("punch"), N(3, 3)], [N(2, 2)], [N(3, 4)]], top: N(0, 5) });
   apply(s, { t: "play", p: 0, id: s.hands[0][0] });
   apply(s, { t: "play", p: 1, id: s.hands[1][0], color: 3 });
-  assert.equal(s.hands[0].length, 3); assert.equal(s.stack, null); assert.equal(s.cur, 2);
+  assert.equal(s.hands[0].length, 3); assert.equal(s.stack, null); assert.equal(s.dir, -1); assert.equal(s.cur, 3);
+});
+
+test("Konter: Leger mit eigenem Konter darf zurückkontern, sonst nur ziehen", () => {
+  const s = setup({ deck: "doppel", extras: ["punch"], rules: { stack: true }, hands: [[K("d2", 0), K("punch"), K("d2", 2), N(0, 1)], [K("punch"), N(3, 3)], [N(2, 2)], [N(3, 4)]], top: N(0, 5) });
+  apply(s, { t: "play", p: 0, id: s.hands[0][0] });
+  apply(s, { t: "play", p: 1, id: s.hands[1][0], color: 3 });
+  assert.equal(s.cur, 0); assert.equal(s.stack.amount, 2); assert.equal(s.pend.type, "stack"); assert.equal(s.pend.canChallenge, false);
+  const plays = legal(s, 0).filter(a => a.t === "play").map(a => s.cards[a.id].k);
+  assert.deepEqual(plays, ["punch"]);                                // kein +2 auf den zurückgeprallten Stapel
+  apply(s, { t: "play", p: 0, id: s.hands[0].find(id => s.cards[id].k === "punch"), color: 1 });
+  assert.equal(s.dir, 1); assert.equal(s.hands[1].length, 1 + 2); assert.equal(s.cur, 2);
+});
+
+test("Stapeln nach Rang: Wende +4 auf +4 ja, +4 auf Wende +4 nein, kleinere Zieh-Karte zuerst", () => {
+  const s = setup({ deck: "doppel", extras: ["wr4", "w6"], rules: { stack: true }, hands: [[K("w4"), N(0, 1)], [K("wr4"), K("w6"), N(3, 3)], [K("w4"), N(2, 2)], [N(3, 4)]], top: N(0, 5) });
+  apply(s, { t: "play", p: 0, id: s.hands[0][0], color: 3 });
+  const plays = legal(s, 1).filter(a => a.t === "play").map(a => s.cards[a.id].k);
+  assert.deepEqual(plays, ["wr4"]);                                  // +6 erst, wenn keine Wende +4 mehr da ist
+  apply(s, { t: "play", p: 1, id: s.hands[1][0], color: 3 });
+  assert.equal(s.cur, 0);                                            // Wende +4 dreht: zurück zu Spieler 0
+  assert.equal(canPlay(s, 0, s.cards[s.hands[0][0]]), false);        // dort liegt nur noch eine Zahl
+  const s2 = setup({ deck: "doppel", extras: ["wr4"], rules: { stack: true }, hands: [[K("wr4"), N(0, 1)], [K("w4"), N(3, 3)], [N(2, 2)], [N(3, 4)]], top: N(0, 5) });
+  apply(s2, { t: "play", p: 0, id: s2.hands[0][0], color: 3 });
+  assert.equal(s2.cur, 3); assert.equal(canPlay(s2, 3, s2.cards[s2.hands[3][0]]), false);
+  s2.hands[3].push(s2.hands[1].shift());                             // +4 in die Hand des Opfers
+  assert.equal(canPlay(s2, 3, s2.cards[s2.hands[3][1]]), false);     // +4 ist kleiner als Wende +4
+});
+
+test("Ruf nur mit 2 Karten, von denen eine passt", () => {
+  const s = setup({ hands: [[N(1, 1), N(2, 2)], [N(3, 1)], [N(3, 2)], [N(3, 4)]], top: N(0, 5) });
+  assert.equal(legal(s, 0).some(a => a.t === "call"), false);
+  const s2 = setup({ hands: [[N(0, 1), N(2, 2)], [N(3, 1)], [N(3, 2)], [N(3, 4)]], top: N(0, 5) });
+  assert.equal(legal(s2, 0).some(a => a.t === "call"), true);
+});
+
+test("Gezogene Karte auf 1 Karte gelegt: Ruf gilt automatisch", () => {
+  const s = setup({ hands: [[N(2, 2)], [N(3, 1), N(3, 2)], [N(3, 2)], [N(3, 4)]], top: N(0, 5) });
+  const red = s.draw.find(id => s.cards[id].k === "n" && s.cards[id].c === 0);
+  s.draw = s.draw.filter(id => id !== red); s.draw.push(red);        // oben liegt eine passende Karte
+  apply(s, { t: "draw", p: 0 });
+  assert.equal(s.pend.type, "drawn");
+  const ev = apply(s, { t: "play", p: 0, id: red });
+  assert.ok(ev.some(e => e.e === "called" && e.p === 0)); assert.equal(s.lastOpen, null);
+});
+
+test("Handtausch auf 1 Karte: Ruf gilt automatisch", () => {
+  const s = setup({ rules: { sevenZero: true }, hands: [[N(0, 7), N(1, 1), N(2, 2)], [N(3, 1)], [N(3, 2), N(3, 3)], [N(3, 4), N(3, 5)]], top: N(0, 5) });
+  apply(s, { t: "play", p: 0, id: s.hands[0][0] });
+  const ev = apply(s, { t: "target", p: 0, q: 1 });
+  assert.equal(s.hands[0].length, 1); assert.ok(ev.some(e => e.e === "called" && e.p === 0)); assert.equal(s.lastOpen, null);
+});
+
+test("Falle greift nicht bei der Ruf-Strafe", () => {
+  const s = setup({ deck: "doppel", extras: ["trick"], hands: [[K("trick"), N(0, 1), N(0, 2)], [N(3, 1), N(3, 2)], [N(3, 2)], [N(3, 4)]], top: N(0, 5) });
+  apply(s, { t: "play", p: 0, id: s.hands[0][0], color: 0 });       // Falle liegt, Spieler 0 hat 2 Karten
+  apply(s, { t: "draw", p: 1 }); if (s.pend?.type === "drawn") apply(s, { t: "keep", p: 1 });
+  assert.equal(s.hands[1].length, 2 + 1 + 3); assert.equal(s.trick, 0);
+  s.trick = 1; s.lastOpen = { p: 2 };
+  apply(s, { t: "catch", p: 3 });
+  assert.equal(s.hands[2].length, 1 + 2); assert.equal(s.trick, 1);
+});
+
+test("Stapel leer: Partie endet, Wertung nach Handpunkten", () => {
+  const s = setup({ hands: [[N(1, 1), N(1, 2)], [N(3, 1)], [N(3, 2)], [N(3, 4)]], top: N(0, 5) });
+  s.draw = []; s.discard = [s.discard[0]];
+  apply(s, { t: "draw", p: 0 });
+  assert.equal(s.finished, true); assert.equal(s.endReason, "deck"); assert.equal(s.winner, -1);
+  assert.deepEqual(s.ranking, [1, 2, 0, 3]);
 });
 
 test("Zündschnur: nach 5–7 Zügen 2 Karten für den, der dran ist", () => {
@@ -360,7 +427,7 @@ test("Joker-Räumer räumt auf 1 Karte ab: Fenster öffnet sich (ohne Ruf erwisc
 });
 
 test("Reinwerfen: Ruf des übersprungenen Spielers verfällt", () => {
-  const s = setup({ rules: { jumpIn: true }, hands: [[N(1, 1), N(2, 2)], [N(0, 7), N(0, 8)], [N(0, 5), N(0, 6), N(0, 3)], [N(0, 4), N(0, 2)]], top: N(0, 5) });
+  const s = setup({ rules: { jumpIn: true }, hands: [[N(0, 1), N(2, 2)], [N(0, 7), N(0, 8)], [N(0, 5), N(0, 6), N(0, 3)], [N(0, 4), N(0, 2)]], top: N(0, 5) });
   apply(s, { t: "call", p: 0 });
   assert.equal(s.armed[0], true);
   apply(s, { t: "jump", p: 2, id: s.hands[2][0] });

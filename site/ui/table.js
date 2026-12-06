@@ -1,5 +1,5 @@
 // Der Spieltisch: verbindet Engine, Bots, Animationen und Eingaben. Sitz 0 ist immer der Mensch.
-import { newGame, apply, legal, view, canPlay, snapshot, team } from "../engine/game.js";
+import { newGame, apply, legal, view, canPlay, playable, snapshot, team } from "../engine/game.js";
 import { decide, wantsCall, wantsCatch, wantsJump } from "../engine/bots.js";
 import { makeRng } from "../engine/rng.js";
 import { COLOR_NAMES, KIND_NAMES, KIND_HELP, isWild, cardLabel, cardPoints } from "../engine/cards.js";
@@ -373,6 +373,8 @@ function humanTurn() {
   if (fresh) { snd("turn"); showPlayable(); fx.hop([...document.querySelectorAll("#hand .c.ok")]); }
   // +4 bekommen: Frage „Hatte X noch eine Karte der Farbe?“ (wie im Original); „Karte drauflegen“ schließt sie
   if (pd?.type === "stack" && pd.canChallenge && T.askDone !== key && !modal.isOpen()) challengeAsk(pd, key);
+  // Passt keine Karte, zieht das Spiel nach kurzer Pause selbst (wie im Original)
+  if (!pd && !s.stack && !playable(s, ME).length) later(fx.pace(900), () => { if (!T.busy && T.s.cur === ME && !T.s.pend && !T.s.lastOpen && !T.s.finished) act({ t: "draw", p: ME }, { auto: true }); });
   let secs = T.opts.settings?.turnTime || 0;
   if (secs && finalMinute()) secs = Math.min(secs, 6);              // letzte Minute: 5 (+1) s wie im Original
   if (!secs || s.out[ME]) return;
@@ -402,10 +404,10 @@ function autoMove() {
   const { s } = T, pd = s.pend;
   if ((pd ? pd.p : s.cur) !== ME || s.lastOpen) return;
   modal.close();
-  let v = view(s, ME);
-  if (v.hand.length === 2 && v.legal.some(a => a.t === "call") && wantsCall(v, T.botRng, "mittel")) apply(s, { t: "call", p: ME });
-  v = view(s, ME);
-  act({ ...decide(v, T.botRng, "mittel"), p: ME }, { auto: true });
+  // Wie im Original: Der Auto-Zug ruft nicht „Letzte!“, prüft kein +4 und behält eine gezogene Karte (Zwangsspiel legt sie ohnehin)
+  let a = pd?.type === "drawn" ? { t: "keep" } : decide(view(s, ME), T.botRng, "mittel");
+  if (a.t === "challenge") a = { t: "draw" };
+  act({ ...a, p: ME }, { auto: true });
 }
 function setAutoplay(on, quiet) {
   if (!T || T.autoplay === on) return;
@@ -565,7 +567,7 @@ function challengeAsk(pd, key) {
   sh.querySelector('[data-ch="no"]').onclick = () => { T.askDone = key; act({ t: "draw", p: ME }); };
   sh.querySelector('[data-ch="stack"]')?.addEventListener("click", () => { T.askDone = key; modal.close(); fx.hop([...document.querySelectorAll("#hand .c.ok")]); });
 }
-// Ergebnis der Prüfung: großer Stempel, kurze Erklärung; der Prüfer sieht die Hand des Legers (wie bei echten Regeln)
+// Ergebnis der Prüfung: großer Stempel, kurze Erklärung – wie im Original nur Ergebnis und Farbe, die Hand bleibt verdeckt
 async function challengeShow(e) {
   const tbl = $(".table"); if (!tbl) return;
   const nm = p => p === ME ? "Du" : esc(T.opts.names[p]);
@@ -573,16 +575,14 @@ async function challengeShow(e) {
   if (e.off === ME) { fx.stamp(`<b>${nm(e.p)} prüft dein +4</b>`, fx.rectOf(tbl), { cls: "gold", size: 150, ms: 1100 }); await fx.wait(fx.pace(900)); if (!T) return; }
   const col = e.color >= 0 ? colorAdj(e.color) : "passende";
   const why = e.ok ? `${nm(e.off)} ${had(e.off)} eine ${col} Karte – ${draws(e.off, 4)}.` : `${nm(e.off)} ${had(e.off)} keine ${col} Karte – ${draws(e.p, 6)}.`;
-  const showHand = e.p === ME && e.hand?.length;
   const el = document.createElement("div"); el.className = "verdict " + (e.ok ? "ok" : "bad");
   el.setAttribute("role", "status");
   el.innerHTML = `<small class="vd-who">${e.p === ME ? "Du prüfst" : nm(e.p) + " prüft"} das +4 von ${e.off === ME ? "dir" : nm(e.off)}</small><div class="vd-t">${e.ok ? "Treffer!" : "Daneben!"}</div>
-    ${showHand ? `<div class="vd-hand" aria-label="Karten von ${nm(e.off)}">${sortHand(e.hand).slice(0, 16).map(id => { const c = T.s.cards[id]; return `<i class="${!isWild(c) && c.c === e.color ? "hit" : ""}">${faceHtml(id)}</i>`; }).join("")}</div>` : ""}
     <p>${why}</p>`;
   tbl.appendChild(el);
   snd(e.ok === (e.p === ME || isPartner(e.p)) ? "caught" : "hit");
   if (e.ok) fx.burst(fx.rectOf(el.querySelector(".vd-t")), "#3ddc84", 18); else fx.shake(seatEl(e.p));
-  await Promise.race([new Promise(r => setTimeout(r, fx.pace(showHand ? 2600 : 1900))), new Promise(r => { el.onclick = r; })]);
+  await Promise.race([new Promise(r => setTimeout(r, fx.pace(1900))), new Promise(r => { el.onclick = r; })]);
   el.classList.add("out");
   await new Promise(r => setTimeout(r, 250));
   el.remove();
@@ -772,6 +772,7 @@ async function animate(e) {
 async function reveal(e, sn) {
   const tbl = $(".table"); if (!tbl || e.reason === "resign") return;
   $("#autoplay").hidden = true; $("#timer").hidden = true; $("#mypts").hidden = true;
+  if (e.reason === "deck") { snd("boom"); fx.stamp(`<b>Stapel leer!</b>`, fx.rectOf($("#discard")), { cls: "red", size: 150, ms: 1300 }); await fx.wait(700); if (!T) return; }
   if (e.reason === "time") { snd("boom"); fx.stamp(`<span class="num">0:00</span><b>Zeit!</b>`, fx.rectOf($("#discard")), { cls: "red", size: 150, ms: 1300 }); await fx.wait(700); if (!T) return; }
   for (let p = 0; p < T.n; p++) {
     const seat = p === ME ? $("#meinfo") : $(`.seat[data-seat="${p}"]`); if (!seat) continue;
@@ -787,13 +788,13 @@ async function reveal(e, sn) {
     if (p === ME) seat.appendChild(b);
     fx.popIn(b);
   }
-  await Promise.race([new Promise(r => setTimeout(r, fx.pace(e.reason === "time" ? 2600 : 1700))), new Promise(r => { tbl.addEventListener("click", r, { once: true }); })]);
+  await Promise.race([new Promise(r => setTimeout(r, fx.pace(e.reason === "time" || e.reason === "deck" ? 2600 : 1700))), new Promise(r => { tbl.addEventListener("click", r, { once: true }); })]);
 }
 
 // Regeln dieser Partie als Text (für Info-Dialog)
 export function rulesHtml(s) {
   const r = s.cfg.rules || {}, kinds = [...new Set(s.cards.map(c => c.k))].filter(k => k !== "n");
-  const on = [r.stack && "Stapeln (+2 auf +2, +4 auf +2 nur ohne eigenes +2, kein +2 auf +4)", r.sevenZero && "0-7-Tausch", r.force && "Zwangsspiel", r.jumpIn && "Reinwerfen", r.draft && "Startauswahl", r.survival && "Überleben (ab 16 Karten raus, Countdown ab Zug 40)"].filter(Boolean);
+  const on = [r.stack && "Stapeln (gleich hoch oder höher, kleinere Zieh-Karte zuerst, kein +2 auf +4)", r.sevenZero && "0-7-Tausch", r.force && "Zwangsspiel", r.jumpIn && "Reinwerfen", r.draft && "Startauswahl", r.survival && "Überleben (ab 16 Karten raus, Countdown ab Zug 40)"].filter(Boolean);
   const mt = s.cfg.matchTime, clock = mt ? `<p>Partie-Uhr ${Math.floor(mt / 60)}:${String(mt % 60).padStart(2, "0")}: Ist die Zeit um, werden alle Hände aufgedeckt. Es gewinnt, wer die wenigsten Punkte hat (Zahl = Augenwert, farbige Aktion 20, schwarze Karte 50). In der letzten Minute ist die Zugzeit höchstens 6 s.</p>` : "";
   return `<h3>Regeln</h3><p>${on.length ? on.join(" · ") : "Klassische Regeln ohne Hausregeln."}</p>${clock}${s.cfg.teams ? "<p>Team: Die Karten deines Partners liegen offen. Das gilt für beide Teams – auch die Bots sehen die Karten ihres Partners.</p>" : ""}<p>${s.cards.length} Karten. „Letzte!“ rufen, sobald du nur noch eine Karte hast – sonst kann man dich 3 Sekunden lang erwischen (+2).</p>
   <h3>Sonderkarten</h3>${kinds.map(k => { const c = s.cards.find(x => x.k === k); return `<div class="cardrow"><div class="c">${cardSvg(c)}</div><div><b>${KIND_NAMES[k]}</b>${KIND_HELP[k] || ""}</div></div>`; }).join("")}`;

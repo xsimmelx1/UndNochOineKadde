@@ -88,7 +88,8 @@ function refill(s, ev) {
 // Karten ziehen (inkl. Falle). Liefert die gezogenen IDs.
 function drawCards(s, ev, p, n, why) {
   let total = n;
-  if (s.trick > 0 && n > 0) { total += 3 * s.trick; ev.push({ e: "trick", p, extra: 3 * s.trick }); s.trick = 0; }
+  // Falle: greift bei jedem Ziehen außer der Ruf-Strafe (wie im Original)
+  if (s.trick > 0 && n > 0 && why !== "caught") { total += 3 * s.trick; ev.push({ e: "trick", p, extra: 3 * s.trick }); s.trick = 0; }
   const ids = [];
   for (let i = 0; i < total; i++) { refill(s, ev); if (!s.draw.length) break; const id = s.draw.pop(); s.hands[p].push(id); ids.push(id); }
   s.stats[p].drawn += ids.length;
@@ -97,6 +98,9 @@ function drawCards(s, ev, p, n, why) {
   ev.push({ e: "draw", p, ids, why });
   if (s.lastOpen && s.lastOpen.p === p && s.hands[p].length !== 1) s.lastOpen = null;
   checkKnockout(s, ev, p);
+  // Wie im Original: Reicht der Stapel auch nach dem Mischen nicht, endet die Partie sofort (Wertung nach Handpunkten).
+  // Die Schluss-Strafe des Siegers beendet nichts – er hat ja schon gewonnen.
+  if (ids.length < total && why !== "final" && !s.finished) finish(s, ev, -1, "deck");
   return ids;
 }
 function checkKnockout(s, ev, p) {
@@ -107,13 +111,16 @@ function checkKnockout(s, ev, p) {
 }
 
 // ---------- Legalität ----------
+// Rangfolge der Zieh-Karten beim Stapeln (wie im Original): +2 < +4 < Wende +4 < +6 < Wende +6
+export const STACK_RANK = { d2: 1, w4: 2, wr4: 3, w6: 4, wr6: 5 };
 function stackAllowed(s, p, c) {
   const st = s.stack; if (!st) return false;
   if (c.k === "punch") return true;
-  if (!R(s).stack) return false;
-  const v = drawValue(c); if (!v) return false;
-  if (v < st.last) return false;                               // nur gleich oder höher
-  if (st.last === 2 && v > 2 && s.hands[p].some(id => s.cards[id].k === "d2")) return false;  // wer +2 hat, muss +2 legen
+  if (st.rebound || !R(s).stack) return false;                 // zurückgeprallter Stapel: nur Konter oder ziehen
+  const r = STACK_RANK[c.k]; if (!r) return false;
+  if (r < st.rank) return false;                               // nur gleich oder höher
+  // Wer eine niedrigere passende Zieh-Karte hat, muss zuerst die legen (z. B. +2 auf +2 statt +4)
+  if (s.hands[p].some(id => { const q = STACK_RANK[s.cards[id].k]; return q && q >= st.rank && q < r; })) return false;
   return true;
 }
 export function canPlay(s, p, c) {
@@ -161,7 +168,8 @@ export function legal(s, p) {
 function canCall(s, p) {
   if (s.out[p] || s.finished) return false;
   if (s.lastOpen && s.lastOpen.p === p) return true;
-  return s.cur === p && !s.armed[p] && s.hands[p].length === 2 && (!s.pend || s.pend.p === p);
+  // Wie im Original: rufen nur mit 2 Karten, von denen eine passt
+  return s.cur === p && !s.armed[p] && s.hands[p].length === 2 && (!s.pend || s.pend.p === p) && playable(s, p).length > 0;
 }
 
 // ---------- Ablauf ----------
@@ -369,16 +377,16 @@ export function apply(s, a) {
     }
     case "challenge": {
       const pd = s.pend; if (!pd || pd.type !== "stack" || !pd.canChallenge || pd.p !== p) break;
-      const off = s.stack.from, legalPlay = s.stack.legal, color = s.stack.prev ?? null, hand = [...s.hands[off]];
+      const off = s.stack.from, legalPlay = s.stack.legal, color = s.stack.prev ?? null;   // wie im Original: nur Ergebnis und Farbe, keine Hand
       s.stack = null; s.pend = null;
       if (!legalPlay) {
         s.stats[p].challengesWon++;
-        ev.push({ e: "challenge", p, off, ok: true, color, hand });
+        ev.push({ e: "challenge", p, off, ok: true, color });
         drawCards(s, ev, off, 4, "challenge");
         if (!s.finished) beginTurn(s, ev, true);               // Prüfer ist normal am Zug
       } else {
         s.stats[p].challengesLost++;
-        ev.push({ e: "challenge", p, off, ok: false, color, hand });
+        ev.push({ e: "challenge", p, off, ok: false, color });
         drawCards(s, ev, p, 6, "challenge");
         if (!s.finished) endTurn(s, ev, 1);
       }
@@ -393,7 +401,8 @@ function openLast(s, ev, p) {
   else { s.lastOpen = { p }; ev.push({ e: "lastopen", p }); }
 }
 function postSwapChecks(s, ev, ps) {
-  for (const q of ps) { if (s.hands[q].length === 1) openLast(s, ev, q); else if (s.lastOpen?.p === q) s.lastOpen = null; }
+  // Nach Tausch/Weitergeben mit 1 Karte gilt der Ruf automatisch (wie im Original)
+  for (const q of ps) { if (s.hands[q].length === 1) { s.armed[q] = true; openLast(s, ev, q); } else if (s.lastOpen?.p === q) s.lastOpen = null; }
   for (const q of ps) { s.stats[q].maxHand = Math.max(s.stats[q].maxHand, s.hands[q].length); checkKnockout(s, ev, q); }
 }
 function giveCards(s, ev, p, want, n) {
@@ -450,7 +459,7 @@ function playCard(s, ev, p, a) {
     s.stack = null;
     return finish(s, ev, p, "empty");
   }
-  if (s.hands[p].length === 1) openLast(s, ev, p);
+  if (s.hands[p].length === 1) { if (pd?.type === "drawn") s.armed[p] = true; openLast(s, ev, p); }   // gezogene Karte gelegt: Ruf automatisch (Original)
 
   if (isWild(c)) {
     if (a.color >= 0 && a.color < 4) { s.color = a.color; ev.push({ e: "color", p, color: a.color }); return afterWild(s, ev, p, c, a, w4legal, colorBefore); }
@@ -472,7 +481,7 @@ function discardColors(s, ev, p, cols) {
 function addStack(s, ev, p, c, legalFlag, prevColor = null) {
   const v = drawValue(c);
   const prev = s.stack?.amount || 0;
-  s.stack = { amount: prev + v, from: p, last: v, fresh: prev === 0, legal: legalFlag, prev: prevColor };
+  s.stack = { amount: prev + v, from: p, last: v, rank: STACK_RANK[c.k], fresh: prev === 0, legal: legalFlag, prev: prevColor };
   s.stats[p].stackMax = Math.max(s.stats[p].stackMax, s.stack.amount);
   ev.push({ e: "stack", p, amount: s.stack.amount });
 }
@@ -525,11 +534,20 @@ function afterWild(s, ev, p, c, a, w4legalArg, prevColor = null) {
     }
     case "trick": s.trick++; ev.push({ e: "trickset", p, n: s.trick }); return endTurn(s, ev, 1);
     case "punch": {
+      // Wie im Original: Die Richtung dreht sich, der Stapel prallt zum Leger zurück. Hat der selbst einen Konter,
+      // darf er zurückkontern (sonst zieht er sofort alles); danach geht es hinter ihm in der neuen Richtung weiter.
       if (s.stack && s.stack.from !== p) {
-        const back = s.stack.from, amt = s.stack.amount; s.stack = null;
+        const back = s.stack.from, amt = s.stack.amount;
+        s.dir *= -1; ev.push({ e: "reverse", dir: s.dir });
         ev.push({ e: "punch", p, back, amount: amt });
+        if (!s.out[back] && s.hands[back].some(id => s.cards[id].k === "punch")) {
+          s.stack = { ...s.stack, from: p, fresh: false, rebound: true };
+          return endTurnTo(s, ev, back);
+        }
+        s.stack = null;
         drawCards(s, ev, back, amt, "punch");
         if (s.finished) return;
+        return endTurnTo(s, ev, nextSeat(s, back));
       }
       return endTurn(s, ev, 1);
     }
