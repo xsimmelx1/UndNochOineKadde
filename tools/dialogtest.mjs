@@ -51,7 +51,7 @@ async function resignNow(b) {
       // 7 auf der Hand und spielbar? Dann antippen und noch im Flug der Karte das Menü öffnen
       const seven = await b.q(`!!document.querySelector("#hint.me") && !document.querySelector("#modal:not([hidden])") && [...document.querySelectorAll("#hand .c.ok")].some(c => /(^| )7(,|$)/.test(c.getAttribute("aria-label")))`);
       let st = "zug";
-      if (seven) { await b.tapPick(`[...document.querySelectorAll("#hand .c.ok")].find(c => /(^| )7(,|$)/.test(c.getAttribute("aria-label")))`, { wait: 0 }); await b.tap("#tMenu", { wait: 0 }); st = "sieben"; }
+      if (seven) { await b.playPick(`[...document.querySelectorAll("#hand .c.ok")].find(c => /(^| )7(,|$)/.test(c.getAttribute("aria-label")))`, { wait: 0 }); await b.tap("#tMenu", { wait: 0 }); st = "sieben"; }
       else { const r = await humanStep(b); if (r === "done") break; }
       if (st === "sieben") {
         seen = true; await sleep(400);

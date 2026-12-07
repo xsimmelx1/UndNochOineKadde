@@ -65,6 +65,12 @@ export async function open({w = 844, h = 390, port = 9333} = {}){
     const ok = await q(`(() => { document.querySelectorAll("[data-tapme]").forEach(x => x.removeAttribute("data-tapme")); const el = (${jsPick}); if (!el) return false; el.setAttribute("data-tapme", ""); return true; })()`);
     return ok ? tap("[data-tapme]", opts) : false;
   };
+  // Handkarte spielen: erstes Antippen hebt sie an, zweites spielt sie
+  const playPick = async (jsPick, opts) => {
+    if (!await tapPick(jsPick, { wait: 280 })) return false;
+    if (!await q(`!!document.querySelector("[data-tapme].sel")`)) return true;   // nicht spielbar (wackelt nur) oder schon weg
+    return tap("[data-tapme]", opts);
+  };
   const key = async (k, code = k, vk = 0, shift = false) => { const m = shift ? 8 : 0; await cmd("Input.dispatchKeyEvent", { type: "keyDown", key: k, code, windowsVirtualKeyCode: vk, modifiers: m }); await cmd("Input.dispatchKeyEvent", { type: "keyUp", key: k, code, windowsVirtualKeyCode: vk, modifiers: m }); };
   const type = async text => { await cmd("Input.insertText", { text }); };
   const click = tap;                                    // alle Tests tippen echt
@@ -133,6 +139,6 @@ export async function open({w = 844, h = 390, port = 9333} = {}){
   const shot = async file => { await sleep(250); const r = await cmd("Page.captureScreenshot", {format: "png"}); writeFileSync(file, Buffer.from(r.result.data, "base64")); };
   const realErrors = () => [...new Set(errors)].filter(e => !/github|401|Failed to fetch|ERR_|sessionStorage/.test(e));
   const close = () => { ws.close(); proc.kill(); };
-  return {cmd, q, click, tap, tapAt, tapPick, tapFails, key, type, jsClick, audit, shot, errors, realErrors, close};
+  return {cmd, q, click, tap, tapAt, tapPick, playPick, tapFails, key, type, jsClick, audit, shot, errors, realErrors, close};
 }
 export async function goto(b, url, wait = 1500) { await b.cmd("Page.navigate", { url }); await sleep(wait); }

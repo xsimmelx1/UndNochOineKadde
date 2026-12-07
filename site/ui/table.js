@@ -151,6 +151,13 @@ function buildDom() {
   $("#drawpile").onclick = () => tapDraw();
   const hb = $("#hand");
   hb.addEventListener("scroll", handEdges, { passive: true });
+  hb.addEventListener("pointerdown", e => { const c = e.target.closest(".c"); T.drag = c ? { el: c, id: +c.dataset.id, x: e.clientX, y: e.clientY } : null; });
+  hb.addEventListener("pointermove", e => { const d = T?.drag; if (!d) return; const dy = Math.min(0, e.clientY - d.y); if (Math.abs(dy) > Math.abs(e.clientX - d.x)) d.el.style.translate = `0 ${Math.max(dy, -cardW() * 1.2)}px`; });
+  const dragEnd = e => { const d = T?.drag; if (!d) return; T.drag = null; d.el.style.translate = "";
+    const dx = e.clientX - d.x, dy = e.clientY - d.y;
+    if (e.type === "pointerup" && dy < -36 && -dy > Math.abs(dx) * 1.3) { T.swipeAt = performance.now(); tapCard(d.id, true); } };
+  hb.addEventListener("pointerup", dragEnd); hb.addEventListener("pointercancel", dragEnd);
+  $(".table").addEventListener("pointerdown", e => { if (T?.sel != null && !e.target.closest("#hand .c")) { T.sel = null; renderHand(T.s.hands[ME]); } });
   // Mausrad scrollt die Hand seitlich (am Rechner)
   hb.addEventListener("wheel", e => { if (!hb.classList.contains("scroll") || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return; hb.scrollLeft += e.deltaY; e.preventDefault(); }, { passive: false });
   keyActivate($("#drawpile"));
@@ -260,18 +267,22 @@ function renderHand(ids) {
   if (!scroll) box.scrollLeft = 0;
   handEdges();
   const st = uiState();
+  if (T.sel != null && !st.play.has(T.sel)) T.sel = null;
+  const ch = cw * 1.5;
   sorted.forEach((id, i) => {
     let el = T.handEls.get(id);
     if (!el) { el = document.createElement("div"); el.className = "c"; el.innerHTML = faceHtml(id); el.dataset.id = id; el.onclick = () => tapCard(id); el.setAttribute("role", "button"); el.setAttribute("aria-label", cardLabel(T.s.cards[id])); keyActivate(el); box.appendChild(el); T.handEls.set(id, el); }
     const a = n > 1 && !scroll ? (i - (n - 1) / 2) * Math.min(3.5, 28 / n) : 0;
     el.dataset.x = Math.round(x0 + i * gap);
-    const lift = st.play.has(id) ? -16 : 0;
-    el.style.zIndex = i + 1;
-    el.style.transform = `translate(${x0 + i * gap}px, ${Math.abs(a) * 1.6 + lift}px) rotate(${a}deg)`;
+    const sel = T.sel === id, lift = sel ? -ch * 0.3 : st.play.has(id) ? -14 : 0;
+    el.style.zIndex = sel ? n + 5 : i + 1;
+    // perspective + rotateX: Karten liegen leicht nach hinten geneigt in der Hand, die angehobene richtet sich auf
+    el.style.transform = `perspective(900px) translate(${x0 + i * gap}px, ${(sel ? 0 : Math.abs(a) * 1.6) + lift}px) rotate(${sel ? 0 : a}deg) rotateX(${sel ? -4 : 13}deg) scale(${sel ? 1.08 : 1})`;
+    el.classList.toggle("sel", sel);
     el.classList.toggle("dim", st.myTurn && !st.play.has(id) && !st.jump.has(id));
     el.classList.toggle("jump", st.jump.has(id));
     el.classList.toggle("ok", st.play.has(id));
-    el.setAttribute("aria-label", cardLabel(T.s.cards[id]) + (st.play.has(id) ? ", spielbar" : st.jump.has(id) ? ", reinwerfen möglich" : ""));
+    el.setAttribute("aria-label", cardLabel(T.s.cards[id]) + (sel ? ", angehoben – nochmal tippen zum Spielen" : st.play.has(id) ? ", spielbar" : st.jump.has(id) ? ", reinwerfen möglich" : ""));
   });
 }
 
@@ -505,12 +516,15 @@ function timeUp() {
 }
 
 // ---------- Eingaben ----------
-function tapCard(id) {
+function tapCard(id, swipe = false) {
   if (!T || T.busy || T.paused) return;
+  if (!swipe && T.swipeAt && performance.now() - T.swipeAt < 450) return;      // Klick nach dem Wischen nicht doppelt zählen
   const st = uiState(), c = T.s.cards[id];
-  if (st.jump.has(id) && !st.myTurn) return act({ t: "jump", p: ME, id });
+  if (st.jump.has(id) && !st.myTurn) return act({ t: "jump", p: ME, id });     // Reinwerfen bleibt sofort (Wettlauf mit den Bots)
   if (!st.play.has(id)) { fx.shake(T.handEls.get(id)); return; }
-  if (isWild(c)) return colorPicker(id);
+  if (!swipe && T.sel !== id) { T.sel = id; snd("deal"); renderHand(T.s.hands[ME]); return; }
+  T.sel = null;
+  if (isWild(c)) { renderHand(T.s.hands[ME]); return colorPicker(id); }
   act({ t: "play", p: ME, id });
 }
 function tapDraw() {
@@ -809,7 +823,25 @@ async function reveal(e, sn) {
     if (p === ME) seat.appendChild(b);
     fx.popIn(b);
   }
-  await Promise.race([new Promise(r => setTimeout(r, fx.pace(e.reason === "time" || e.reason === "deck" ? 2600 : 1700))), new Promise(r => { tbl.addEventListener("click", r, { once: true }); })]);
+  chipRain(e, sn);
+  await Promise.race([new Promise(r => setTimeout(r, fx.pace(e.reason === "time" || e.reason === "deck" ? 2900 : 2200))), new Promise(r => { tbl.addEventListener("click", r, { once: true }); })]);
+}
+// Chips fliegen von jedem anderen Platz zum Sieger (Menge nach Handpunkten) und stapeln sich dort
+async function chipRain(e, sn) {
+  const w = e.ranking[0], to = seatRect(w); if (!to) return;
+  await fx.wait(450); if (!T) return;
+  const jobs = []; let k = 0, last = 0;
+  for (let p = 0; p < T.n; p++) {
+    if (p === w || (T.s.cfg.teams && isPartnerOf(p, w))) continue;
+    const from = seatRect(p); if (!from) continue;
+    const m = Math.max(2, Math.min(7, 2 + Math.round((e.points[p] || 0) / 30)));
+    for (let i = 0; i < m; i++, k++) jobs.push(fx.chip(from, to, { delay: k * 55 + p * 40 }).then(() => { const t = performance.now(); if (t - last > 70) { last = t; snd("chip"); } }));
+  }
+  await Promise.all(jobs); if (!T) return;
+  fx.pulse(seatEl(w), 1.12); fx.burst(to, "#ffc23d", 16, 1.2);
+  if (w === ME) snd("win");
+}
+function isPartnerOf(p, q) { return !!T.s.cfg.teams && p !== q && team(T.s, p) === team(T.s, q);
 }
 
 // Regeln dieser Partie als Text (für Info-Dialog)

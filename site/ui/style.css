@@ -834,3 +834,26 @@ body[data-theme="nacht"] .wheel-x { background: #241a5c; }
 body::after { content: ""; position: fixed; inset: 0; pointer-events: none; z-index: -1;
   background: radial-gradient(60% 45% at 50% 30%, rgba(255,255,255,.22), rgba(255,255,255,0) 70%), radial-gradient(130% 100% at 50% 40%, rgba(0,0,0,0) 60%, rgba(0,10,50,.35) 100%); }
 body.tablemode::after { display: none; }
+
+/* ---------- v0.10 Tiefe: Karten mit Dicke, angehobene Karte, 3D-Flug, Chips ---------- */
+.hand .c { transform-origin: 50% 100%; transition: transform .24s cubic-bezier(.2,.8,.3,1.15), filter .2s;
+  filter: drop-shadow(0 1.5px 0 #b9c0d0) drop-shadow(0 2.5px 0 #8e97ab) drop-shadow(0 6px 6px rgba(0,0,0,.35)); }
+.hand .c.dim { filter: brightness(.86) saturate(.9) drop-shadow(0 1.5px 0 #b9c0d0) drop-shadow(0 2.5px 0 #8e97ab) drop-shadow(0 6px 6px rgba(0,0,0,.35)); }
+.hand .c.ok { filter: drop-shadow(0 1.5px 0 #b9c0d0) drop-shadow(0 2.5px 0 #8e97ab) drop-shadow(0 0 5px #fff3a0) drop-shadow(0 0 8px rgba(255,214,60,.9)) drop-shadow(0 6px 6px rgba(0,0,0,.3)); }
+.hand .c.sel { filter: drop-shadow(0 1.5px 0 #b9c0d0) drop-shadow(0 3px 0 #8e97ab) drop-shadow(0 0 6px #fff8c8) drop-shadow(0 0 14px rgba(255,214,60,1)) drop-shadow(0 22px 14px rgba(0,0,0,.4)); }
+.hand .c.sel::after { content: "▲ spielen"; position: absolute; left: 50%; bottom: calc(100% + 6px); transform: translateX(-50%); white-space: nowrap; pointer-events: none;
+  padding: 2px 9px; border-radius: 99px; font: 800 12px/1.5 system-ui, sans-serif; color: #3a2600; background: linear-gradient(#ffe68a, #ffb83d); border: 2px solid #fff; box-shadow: 0 2px 0 rgba(0,0,0,.3); animation: selbob 1s ease-in-out infinite; }
+@keyframes selbob { 50% { transform: translate(-50%, -3px); } }
+@media (prefers-reduced-motion: reduce) { .hand .c.sel::after { animation: none; } }
+.hand { touch-action: pan-x; }
+.hand.scroll { height: calc(var(--ch) * 2.05 + 30px); pointer-events: none; }
+.hand.scroll .c { pointer-events: auto; }
+.discard .c { filter: drop-shadow(0 1.5px 0 #b9c0d0) drop-shadow(0 2.5px 0 #8e97ab) drop-shadow(0 5px 6px rgba(0,0,0,.35)); }
+.drawpile .c { filter: drop-shadow(0 1.5px 0 #c9cfdc) drop-shadow(0 3px 0 #6d7690) drop-shadow(0 5px 5px rgba(0,0,0,.35)); }
+.seat .fan i { filter: drop-shadow(0 1px 0 #8e97ab) drop-shadow(0 3px 3px rgba(0,0,0,.35)); }
+.fly { filter: drop-shadow(0 1.5px 0 #8e97ab) drop-shadow(0 14px 10px rgba(0,0,0,.35)); backface-visibility: visible; }
+.chip3d { position: fixed; left: 0; top: 0; z-index: 46; pointer-events: none; will-change: transform; transform-style: preserve-3d; }
+.chip3d i { position: absolute; inset: 0; border-radius: 50%;
+  background: radial-gradient(circle, #ffe28a 0 30%, #f5a500 31% 36%, #ffcf4d 37% 58%, transparent 59%),
+    repeating-conic-gradient(#fff 0 12deg, #f29a00 12deg 45deg);
+  box-shadow: 0 0 0 1.5px #b86a00, 0 3px 0 #a85d00, 0 5px 6px rgba(0,0,0,.35), inset 0 0 0 3px rgba(255,255,255,.25); }

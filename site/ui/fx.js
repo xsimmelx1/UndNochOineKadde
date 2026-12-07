@@ -19,16 +19,39 @@ export function fly(html, a, b, { ms = 380, rot = 0, rot0 = 0, arc = -40, delay 
   layer().appendChild(el);
   const sx = b.width / a.width * scale1, sy = b.height / a.height * scale1;
   const dx = b.left - a.left + (b.width - a.width) / 2, dy = b.top - a.top + (b.height - a.height) / 2;
-  const t = (x, y, r, s1, s2) => `translate(${a.left + x}px, ${a.top + y}px) rotate(${r}deg) scale(${s1}, ${s2})`;
+  const t = (x, y, r, s1, s2, rx, ry) => `translate(${a.left + x}px, ${a.top + y}px) perspective(700px) rotate(${r}deg) rotateX(${rx}deg) rotateY(${ry}deg) scale(${s1}, ${s2})`;
+  const ry = flipTo ? 90 : (dx > 0 ? -14 : 14);
   const anim = el.animate([
-    { transform: t(0, 0, rot0, 1, 1) },
-    { transform: t(dx * 0.5, dy * 0.5 + arc, (rot0 + rot) / 2, (1 + sx) / 2 * 1.08, (1 + sy) / 2 * 1.08), offset: 0.5 },
-    { transform: t(dx, dy, rot, sx, sy) },
+    { transform: t(0, 0, rot0, 1, 1, 0, 0) },
+    { transform: t(dx * 0.5, dy * 0.5 + arc, (rot0 + rot) / 2, (1 + sx) / 2 * 1.1, (1 + sy) / 2 * 1.1, -18, ry), offset: 0.5 },
+    { transform: t(dx, dy, rot, sx, sy, 0, 0) },
   ], { duration: dur(ms), delay: dur(delay), easing: "cubic-bezier(.3,.7,.4,1)", fill: "both" });
   if (flipTo) setTimeout(() => { el.innerHTML = flipTo; }, dur(delay + ms * 0.5));
   return done(anim).then(() => el.remove(), () => el.remove());
 }
 export const rectOf = el => el ? el.getBoundingClientRect() : null;
+
+// Ein Chip fliegt im hohen Bogen von a nach b und dreht sich dabei um sich selbst (Münzwurf)
+export function chip(a, b, { ms = 620, delay = 0 } = {}) {
+  if (!a || !b || reduced()) return Promise.resolve();
+  const el = document.createElement("div"); el.className = "chip3d"; el.innerHTML = "<i></i>";
+  const s = Math.max(24, Math.min(38, b.width * 0.38));
+  el.style.width = el.style.height = s + "px";
+  layer().appendChild(el);
+  const j = () => (Math.random() - 0.5) * b.width * 0.35;
+  const x0 = a.left + a.width / 2 - s / 2 + j(), y0 = a.top + a.height / 2 - s / 2 + j();
+  const x1 = b.left + b.width / 2 - s / 2 + j(), y1 = b.top + b.height / 2 - s / 2 + j() * 0.6;
+  const up = Math.max(-Math.max(70, Math.abs(x1 - x0) * 0.22), 6 - Math.min(y0, y1)), spin = 540 + Math.round(Math.random() * 360);
+  const at = (x, y, k, r, sc) => `translate(${x}px, ${y}px) perspective(400px) rotateX(${k}deg) rotateY(${r}deg) scale(${sc})`;
+  const anim = el.animate([
+    { transform: at(x0, y0, 50, 0, 0.6), opacity: 0 },
+    { transform: at(x0 + (x1 - x0) * 0.12, y0 + (y1 - y0) * 0.12 + up * 0.5, 30, spin * 0.2, 1), opacity: 1, offset: 0.12 },
+    { transform: at((x0 + x1) / 2, (y0 + y1) / 2 + up, 10, spin * 0.6, 1.25), offset: 0.5 },
+    { transform: at(x1, y1, 55, spin, 0.9), opacity: 1, offset: 0.92 },
+    { transform: at(x1, y1 + 4, 60, spin, 0.85), opacity: 0 },
+  ], { duration: dur(ms), delay: dur(delay), easing: "cubic-bezier(.35,.1,.45,1)", fill: "both" });
+  return done(anim).then(() => el.remove(), () => el.remove());
+}
 export const centerRect = (r, w, h) => r ? new DOMRect(r.left + r.width / 2 - w / 2, r.top + r.height / 2 - h / 2, w, h) : null;
 
 export function bubble(text, r, cls = "", ms = 1100) {

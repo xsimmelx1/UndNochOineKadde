@@ -78,11 +78,11 @@ for (const [w, h, size] of SIZES) {
     });
     if (!hoch) {
       await step("Farbwahl", async () => {
-        await b.tapPick(`[...document.querySelectorAll("#hand .c")].find(c => /^Joker(,|$)/.test(c.getAttribute("aria-label")))`, { wait: 600 }); await snap("farbwahl");
+        await b.playPick(`[...document.querySelectorAll("#hand .c")].find(c => /^Joker(,|$)/.test(c.getAttribute("aria-label")))`, { wait: 600 }); await snap("farbwahl");
         await b.tap("#modal [data-x]", { wait: 300 });
       });
       await step("Tausch", async () => {
-        await b.tapPick(`[...document.querySelectorAll("#hand .c.ok")].find(c => /(^| )7(,|$)/.test(c.getAttribute("aria-label")))`, { wait: 1400 }); await snap("tausch-7");
+        await b.playPick(`[...document.querySelectorAll("#hand .c.ok")].find(c => /(^| )7(,|$)/.test(c.getAttribute("aria-label")))`, { wait: 1400 }); await snap("tausch-7");
         await b.tap("#modal [data-q]", { wait: 1500 });
       });
       await step("Pause", async () => {
@@ -96,7 +96,7 @@ for (const [w, h, size] of SIZES) {
       await step("Abgeben", async () => {
         await setProfile(prof({ running: R2, gameNo: 2 }));
         await b.tap("[data-resume]", { wait: 3800 }); await snap("tisch-ueberleben");
-        await b.tapPick(`[...document.querySelectorAll("#hand .c")].find(c => /^Halbteiler/.test(c.getAttribute("aria-label")))`, { wait: 600 });
+        await b.playPick(`[...document.querySelectorAll("#hand .c")].find(c => /^Halbteiler/.test(c.getAttribute("aria-label")))`, { wait: 600 });
         await b.tap('#modal [data-c="2"]', { wait: 1500 }); await snap("abgeben");
         await b.tap("#gv .c", { wait: 300 }); await snap("abgeben-1-gewaehlt");
         await b.tap("#modal [data-auto]", { wait: 1500 });

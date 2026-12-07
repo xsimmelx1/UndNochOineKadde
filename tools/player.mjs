@@ -23,7 +23,11 @@ export async function humanStep(b, { nocall = false, jumpRate = 0.5 } = {}) {
     return "idle";
   })()`);
   if (["done", "wait", "idle", "modal?"].includes(d)) return d;
-  const ok = await b.tap("[data-tapme]", { wait: 0, tries: 8 });
+  let ok = await b.tap("[data-tapme]", { wait: 0, tries: 8 });
+  if (ok && d === "play") {                                   // Karte ist jetzt angehoben – nochmal tippen spielt sie
+    await new Promise(r => setTimeout(r, 260));
+    if (await b.q(`!!document.querySelector("[data-tapme].sel")`)) ok = await b.tap("[data-tapme]", { wait: 0, tries: 8 });
+  }
   return ok ? d : "fehl:" + d;
 }
 

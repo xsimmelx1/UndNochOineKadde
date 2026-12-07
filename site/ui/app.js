@@ -392,7 +392,7 @@ function regeln() {
     return `<tr><td>${n}</td><td class="r">${d.length}</td><td>${Object.entries(cnt).map(([kk, v]) => `${KIND_NAMES[kk]} ${v}`).join(", ")}</td></tr>`; }).join("");
   screen(`${backLink}<h2>Regeln & Zahlen</h2>
     <p>Hier steht jede Zahl, nach der das Spiel rechnet. Es gibt keine versteckten Werte.</p>
-    <h3>Ablauf</h3><p>Jeder bekommt 7 Karten. Gelegt wird auf gleiche Farbe, gleiche Zahl oder gleiches Symbol. Joker gehen immer. Statt zu legen darfst du 1 Karte ziehen und sie sofort legen, wenn sie passt. Passt nichts, zieht das Spiel für dich. Wer zuerst keine Karten mehr hat, gewinnt. Ist der Stapel auch nach dem Mischen leer, endet die Partie und die Handpunkte entscheiden.</p>
+    <h3>Ablauf</h3><p>Jeder bekommt 7 Karten. Gelegt wird auf gleiche Farbe, gleiche Zahl oder gleiches Symbol. Joker gehen immer. Antippen hebt eine Karte an, nochmal tippen oder nach oben wischen legt sie. Statt zu legen darfst du 1 Karte ziehen und sie sofort legen, wenn sie passt. Passt nichts, zieht das Spiel für dich. Wer zuerst keine Karten mehr hat, gewinnt. Ist der Stapel auch nach dem Mischen leer, endet die Partie und die Handpunkte entscheiden.</p>
     <p><b>Teams</b> (Paartisch, Nachbarteam): Die Karten deines Partners liegen offen. Das gilt für beide Teams gleich – auch die Bots sehen die Karten ihres Partners.</p>
     <p>Bei nur noch einer Karte rufst du <b>„Letzte!“</b> – schon vorher mit 2 Karten, wenn eine davon passt. Vergessen? Dann können dich die anderen 3 Sekunden lang erwischen: +2 Karten. Automatisch gerufen wird, wenn du eine gerade gezogene Karte legst oder nach einem Handtausch 1 Karte hast. Das Auto-Play ruft nicht für dich.</p>
     <p><b>+4-Prüfung:</b> Ein Joker +4 darf man nur legen, wenn man keine Karte der Farbe hat, die vorher lag. Wer ihn abbekommt, wird gefragt: „Hatte der Leger noch eine Karte dieser Farbe?“ <b>Nein</b> – du ziehst 4. <b>Ja, prüfen</b> – das Spiel schaut nach, seine Karten bleiben verdeckt: Hatte er eine (Treffer), zieht er 4 und du bist normal dran. Hatte er keine (daneben), ziehst du 6 und setzt aus. Läuft deine Zugzeit ab, wird nicht geprüft.</p>
@@ -438,7 +438,7 @@ function settings() {
     <input type="file" id="file" accept="application/json,.json" hidden>
     <h3>Datenschutz</h3><p>UNOK sammelt keine Daten, hat keine Werbung und kein Tracking. Es gibt kein Konto. Der Spielstand bleibt im Speicher dieses Browsers bzw. dieser App.</p>
     <h3>Lizenzen</h3><p>Eigener Code und eigene Grafik. Schrift „Fredoka“ unter SIL Open Font License 1.1. Klänge werden im Gerät erzeugt.</p><p><button class="btn ghost small" data-lic>Lizenztexte anzeigen</button></p>
-    <p class="note">UNOK – UndNochOineKadde · Version 0.9.0</p>`);
+    <p class="note">UNOK – UndNochOineKadde · Version 0.10.0</p>`);
   s.querySelector("[data-lic]").onclick = async () => {
     let txt = "";
     for (const f of ["assets/LIZENZEN.txt", "assets/fonts/OFL.txt"]) { try { txt += (await (await fetch(f)).text()) + "\n\n"; } catch { /* offline ohne Cache */ } }
