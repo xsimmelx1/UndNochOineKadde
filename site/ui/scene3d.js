@@ -95,15 +95,6 @@ const RIM = { wiese: 0x7a4a26, arena: 0x1a1a22, nacht: 0x4a2a16 };
 // Kartenkante (Papierschichten) für den Stapel
 const edgeTex = r => canvasTex(paint(64, 64, (g, w, h) => { for (let y = 0; y < h; y += 4) { g.fillStyle = "#f4f6fb"; g.fillRect(0, y, w, 2.6); g.fillStyle = "#b4bccd"; g.fillRect(0, y + 2.6, w, 1.4); } }), r);
 
-// Richtungsring: zwei Bögen mit Pfeilspitzen, flach auf dem Tisch
-function ringCanvas(color) {
-  // weicher Schein genau unter den beiden Bögen (Bildwinkel = -Szenenwinkel, Radius wie RR auf der 4,3 breiten Fläche)
-  return paint(512, 512, (g, w) => {
-    const c = w / 2, r = w * 1.75 / 4.3;
-    g.lineCap = "round"; g.strokeStyle = color; g.lineWidth = w * .05; g.shadowColor = color; g.shadowBlur = 30; g.globalAlpha = .55;
-    for (const s of [0, Math.PI]) { g.beginPath(); g.arc(c, c, r, -(s + Math.PI * .7), -s); g.stroke(); }
-  });
-}
 
 // ---------- Karte als Körper: abgerundete Platte mit Dicke, Bild oben und unten, Papierkante rundum ----------
 // Die Ecken sind echte Geometrie (Radius wie in der Kartenzeichnung, 8 von 100), dadurch glatt statt gezackt.
@@ -230,8 +221,7 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.VSMShadowMap;
   // Schatten kosten in jedem Bild zwei weitere Durchgänge über die ganze Szene: nur neu rechnen, wenn sich am Tisch etwas ändert
   renderer.shadowMap.autoUpdate = false;
-  let calm = 0;                                     // bis wann wieder jedes Bild gezeichnet wird (nach Änderungen)
-  const reshadow = () => { renderer.shadowMap.needsUpdate = true; calm = performance.now() + 800; };
+  const reshadow = () => { renderer.shadowMap.needsUpdate = true; };
   host.appendChild(renderer.domElement);
   renderer.domElement.style.cssText = "position:absolute;inset:0;width:100%;height:100%;display:block";
 
@@ -398,18 +388,23 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
   const col = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.6, -FLOOR - 1.2, 48, 1, true), rimMat); col.position.y = (FLOOR - 1.2) / 2; scene.add(col);
   contact(scene, 0, FLOOR + .1, -.2, 2 * R + 5, 2 * R + 4, .55);   // Tisch verschattet den Boden darunter
 
-  // Richtungsring: zwei plastische Bögen mit Pfeilspitzen, darunter ein weicher Schein
-  const ringMat = new THREE.MeshStandardMaterial({ color: 0x39d0c0, emissive: 0x39d0c0, emissiveIntensity: .5, roughness: .25, metalness: .1 });
-  const ring = new THREE.Group(), RR = 1.75, ARC = Math.PI * .7;
-  for (const s of [0, Math.PI]) {
-    const arc = new THREE.Mesh(new THREE.TorusGeometry(RR, .06, 16, 96, ARC), ringMat); arc.rotation.z = s; ring.add(arc);
-    const e = s + ARC, cone = new THREE.Mesh(new THREE.ConeGeometry(.17, .42, 24), ringMat);
-    cone.scale.z = .45;                                            // flache Pfeilspitze statt Kegel
-    cone.position.set(Math.cos(e) * RR, Math.sin(e) * RR, 0); cone.rotation.z = e; ring.add(cone);
-  }
-  const glowMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: .45, depthWrite: false, blending: THREE.AdditiveBlending });
-  const glow = new THREE.Mesh(new THREE.PlaneGeometry(4.3, 4.3), glowMat); ring.add(glow); glow.position.z = -.05;
-  const ringHolder = new THREE.Group(); ringHolder.add(ring); ringHolder.rotation.x = -Math.PI / 2; ringHolder.position.set(0, .09, MID_Z); scene.add(ringHolder);
+  // Richtungsring wie am flachen Tisch: ein einziges Bild flach auf der Platte – zwei dünne Bögen mit Pfeilspitzen
+  // (gleiche Form wie das SVG im HTML-Tisch), leichter Schein und dunkle Kante im selben Bild, Farbe über das Material.
+  // Darunter ein weicher Farbschein (dreht sich nicht).
+  const RR = 1.75, RP = RR * 116 / 44;                          // Bogenradius 44 von 116 Bildeinheiten
+  const ringTex = canvasTex(paint(1024, 1024, (g, w) => {
+    const s = w / 116, arcs = new Path2D("M58 6.6A44 44 0 0 1 92 38M42 93.4A44 44 0 0 1 8 62"), heads = new Path2D("M83 38h19L94 54zM-2 62h19L6 46z");
+    g.setTransform(s, 0, 0, s, 8 * s, 8 * s);
+    const draw = () => { g.strokeStyle = g.fillStyle = "#fff"; g.lineWidth = 6; g.lineCap = "round"; g.stroke(arcs); g.fill(heads); };
+    g.shadowColor = "#fff"; g.shadowBlur = 36; g.globalAlpha = .6; draw();
+    g.globalAlpha = 1; g.shadowColor = "rgba(0,0,0,.35)"; g.shadowBlur = 0; g.shadowOffsetY = 8; draw();
+  }), renderer);
+  const ringMat = new THREE.MeshBasicMaterial({ map: ringTex, color: 0xffffff, transparent: true, opacity: .95, depthWrite: false, toneMapped: false });
+  const ring = new THREE.Mesh(new THREE.PlaneGeometry(RP, RP), ringMat);
+  const tintMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .35, depthWrite: false, toneMapped: false,
+    map: canvasTex(paint(256, 256, (g, w) => { const r = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2); r.addColorStop(0, "#fff"); r.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = r; g.fillRect(0, 0, w, w); }), renderer) });
+  const tint = new THREE.Mesh(new THREE.PlaneGeometry(RP * .62, RP * .62), tintMat); tint.rotation.x = -Math.PI / 2; tint.position.set(0, .006, MID_Z); scene.add(tint);
+  const ringHolder = new THREE.Group(); ringHolder.add(ring); ringHolder.rotation.x = -Math.PI / 2; ringHolder.position.set(0, .012, MID_Z); scene.add(ringHolder);
 
   const groups = { discard: new THREE.Group(), draw: new THREE.Group(), seats: new Map(), chairs: new Map() };
   scene.add(groups.discard, groups.draw);
@@ -595,12 +590,11 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
   }
 
   let dirKey = "";
-  const setRing = on => { ringHolder.visible = !!on; };
+  const setRing = on => { ringHolder.visible = tint.visible = !!on; };
   function setDir(dir, color) {
     if (dirKey === dir + color) return; dirKey = dir + color;
-    ringMat.color.set(color); ringMat.emissive.set(color);
-    glowMat.map?.dispose(); glowMat.map = canvasTex(ringCanvas(color), renderer); glowMat.needsUpdate = true;
-    ring.scale.x = dir < 0 ? -1 : 1; ring.userData.dir = dir;
+    ringMat.color.set(color); tintMat.color.set(color);
+    ring.scale.x = dir < 0 ? -1 : 1; ring.userData.dir = dir;      // gegen den Uhrzeigersinn: gespiegelt, Drehung läuft mit
   }
 
   function resize() {
@@ -616,7 +610,7 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
   const ro = new ResizeObserver(resize); ro.observe(host); resize();
 
   // Leistung beobachten: ruckelt es (langsames Gerät), erst die Auflösung senken, dann aufgeben (onSlow → flacher Tisch)
-  let last = performance.now(), frames = 0, acc = 0, stage = 0, skip = false;
+  let last = performance.now(), frames = 0, acc = 0, stage = 0;
   function watch(ms) {
     if (!onSlow || stage > 1 || ++frames <= 30) return;
     acc += ms;
@@ -628,9 +622,7 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
   renderer.setAnimationLoop(t => {
     watch(t - last);
     if (stage > 1) return;
-    const dt = Math.min(.1, (t - last) / 1000); last = t; ringHolder.rotation.z -= (ring.userData.dir || 1) * dt * 0.35;
-    const moving = drawGlow || renderer.shadowMap.needsUpdate || performance.now() < calm || (ptrTo && Math.abs(ptrTo.x - ptr.position.x) + Math.abs(ptrTo.z - ptr.position.z) > .01);
-    skip = !moving && !skip; if (skip) return;
+    const dt = Math.min(.1, (t - last) / 1000); last = t; ringHolder.rotation.z -= (ring.userData.dir || 1) * dt * Math.PI / 3;
     if (ptrTo) { const k = Math.min(1, dt * 8); ptr.position.x += (ptrTo.x - ptr.position.x) * k; ptr.position.z += (ptrTo.z - ptr.position.z) * k; ptr.position.y = .1 + Math.abs(Math.sin(t / 260)) * .08;
       ptr.rotation.z += (ptrTo.rot - ptr.rotation.z) * k; }
     drawTopMat.emissiveIntensity = drawGlow ? .18 + .17 * Math.sin(t / 220) : 0;
