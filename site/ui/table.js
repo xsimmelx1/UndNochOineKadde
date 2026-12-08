@@ -198,11 +198,13 @@ function renderSnap(sn) {
     const row = !side && !partner && LAND?.matches;                // quer gegenüber: gerade Reihe
     [...fan.children].forEach((c, i) => {
       const t = show > 1 ? i / (show - 1) * len : 0;
-      // seitlich: Karten stehen aufrecht an der Tischkante, leicht zur Mitte geneigt, schräg von der Seite gesehen;
-      // das Band läuft von hinten innen nach vorn außen, vordere Karten sind näher und damit größer
+      // seitlich wie im Original: jede Karte ein schräges Parallelogramm (Längskanten 15° zur Mitte geneigt,
+      // Oberkante steigt zur Mitte an, Breite ×0,6); die Reihe läuft lang von hinten innen nach vorn außen,
+      // vordere Karten etwas größer; links liegen die hinteren Karten oben
       c.style.transformOrigin = row ? "50% 100%" : "";
-      c.style.transform = side ? `translate(${(side * (t * 150 - 40)).toFixed(1)}%, ${(t * 118).toFixed(1)}%) rotate(${(-side * 13).toFixed(1)}deg) perspective(520px) rotateY(${side * 54}deg) scale(${(1 + t * 0.45).toFixed(3)})`
-        : row ? `translateX(${((i - (show - 1) / 2) * 30).toFixed(1)}%) perspective(520px) rotateX(26deg)`
+      c.style.zIndex = side < 0 ? show - i : "";
+      c.style.transform = side ? `translate(${(side * (t * 200 - 110)).toFixed(1)}%, ${(t * 160).toFixed(1)}%) matrix(0.548, ${(side * 0.244).toFixed(3)}, ${(side * 0.259).toFixed(3)}, 0.966, 0, 0) scale(${(1.25 + t * 0.4).toFixed(3)})`
+        : row ? `translateX(${((i - (show - 1) / 2) * 30).toFixed(1)}%) rotate(${((i - (show - 1) / 2) * 1.2).toFixed(1)}deg)`
         : `rotate(${((i - (show - 1) / 2) * spread).toFixed(1)}deg)`;
       if (partner && c.dataset.id !== String(ids[i])) { c.dataset.id = ids[i]; c.innerHTML = faceHtml(ids[i]); }
     });

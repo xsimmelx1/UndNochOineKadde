@@ -909,3 +909,24 @@ body.tablemode::after { display: none; }
   .th-nacht .tabletop i { background: radial-gradient(40% 40% at 50% 42%, rgba(255,226,160,.4), rgba(255,226,160,0) 100%),
       radial-gradient(rgba(255,255,255,.05) 1px, transparent 1.5px) 0 0 / 5px 5px, radial-gradient(#2f8256, #1d5d3c 60%, #123d27); }
 }
+
+/* ---------- v0.14 schlanker: dünner Rand, kleine Ecken, nur ein feiner Schatten statt gestapelter Dicke ---------- */
+.c, .hand .c { border-radius: calc(var(--cw) * .08); }
+.hand .c { filter: drop-shadow(0 2px 3px rgba(0,0,0,.3)); }
+.hand .c.dim { filter: brightness(.95) drop-shadow(0 2px 3px rgba(0,0,0,.3)); }
+.hand .c.ok { filter: drop-shadow(0 0 4px #fff3a0) drop-shadow(0 0 6px rgba(255,214,60,.85)) drop-shadow(0 2px 3px rgba(0,0,0,.25)); }
+.hand .c.sel { filter: drop-shadow(0 0 5px #fff8c8) drop-shadow(0 0 10px rgba(255,214,60,1)) drop-shadow(0 14px 10px rgba(0,0,0,.35)); }
+.discard .c { filter: drop-shadow(0 1px 1px rgba(0,0,0,.35)); }
+.seat .fan i { border-radius: 4px; box-shadow: none; filter: drop-shadow(0 1px 2px rgba(0,0,0,.35)); }
+.fly { filter: drop-shadow(0 10px 8px rgba(0,0,0,.3)); }
+@media (orientation: landscape) {
+  .discard .c { filter: drop-shadow(0 1px 1px rgba(0,0,0,.35)); }
+}
+/* Seitenreihen nach Seitenverhältnis: schmalere Bildschirme haben weniger Platz zwischen Rand und Mitte */
+@media (orientation: landscape) and (max-aspect-ratio: 2/1) {
+  .seat.pos-left:not(.partner) .fan, .seat.pos-right:not(.partner) .fan { scale: .8; transform-origin: 50% 0; }
+}
+/* Tablet-Format: Bildschirm ist höher, die Seitenreihen würden sonst bis in die Mitte reichen */
+@media (orientation: landscape) and (max-aspect-ratio: 16/10), (orientation: landscape) and (min-height: 600px) {
+  .seat.pos-left:not(.partner) .fan, .seat.pos-right:not(.partner) .fan { scale: .68; transform-origin: 50% 0; }
+}

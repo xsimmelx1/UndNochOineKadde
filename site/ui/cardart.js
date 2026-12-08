@@ -79,22 +79,22 @@ export function cardSvg(c) {
   if (cache.has(key)) return cache.get(key);
   const wild = c.c < 0, P = wild ? WILD : PAL[c.c];
   const g = "g" + key.replace(/[^a-z0-9]/gi, "");
-  let bg = `<linearGradient id="${g}" x1="0" y1="0" x2=".6" y2="1"><stop offset="0" stop-color="${P.a}"/><stop offset=".55" stop-color="${P.b}"/><stop offset="1" stop-color="${P.b}"/></linearGradient>`;
+  let bg = `<linearGradient id="${g}" x1="0" y1="0" x2=".6" y2="1"><stop offset="0" stop-color="${P.a}"/><stop offset=".3" stop-color="${P.b}"/><stop offset="1" stop-color="${P.b}"/></linearGradient>`;
   // Wasserzeichen: große Farbform (Farbsehschwäche) bzw. beim Joker vier Farbkeile
   const mark = wild
     ? `<g opacity=".3">${[[0, "M50 76L6 6H94Z"], [1, "M50 76L94 6V144Z"], [2, "M50 76L94 144H6Z"], [3, "M50 76L6 144V6Z"]].map(([i, d]) => `<path d="${d}" fill="${PAL[i].b}"/>`).join("")}</g>`
     : `<g transform="translate(50 76)" fill="#fff" opacity=".14">${SHAPES[c.c](33)}</g>`;
-  let body = `<rect x="6" y="6" width="88" height="138" rx="8" fill="url(#${g})"/>${mark}<rect x="6" y="6" width="88" height="138" rx="8" fill="url(#cst)"/>`;
+  let body = `<rect x="5" y="5" width="90" height="140" rx="5" fill="url(#${g})"/>${mark}`;
   if (c.k === "dclear") {
     const Q = PAL[c.c2];
     bg += `<linearGradient id="${g}b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${Q.a}"/><stop offset="1" stop-color="${Q.b}"/></linearGradient>`;
     body += `<path d="M94 60V136A8 8 0 0 1 86 144H30Z" fill="url(#${g}b)"/><g transform="translate(56 133)" fill="#fff" opacity=".95">${SHAPES[c.c2](6)}</g>`;   // Zweitfarbe auch als Form (Farbsehschwäche)
   }
   // Glanz oben links, große Mitte mit dunkler Kontur; die Farbform steht klein in den Ecken (Farbsehschwäche)
-  const sheen = `<path d="M6 14a8 8 0 0 1 8-8h72a8 8 0 0 1 8 8v38c-30 13-58 13-88 0z" fill="#fff" opacity=".17"/><rect x="6.8" y="6.8" width="86.4" height="136.4" rx="7.4" fill="none" stroke="rgba(0,0,0,.22)" stroke-width="1.6"/><rect x="7.8" y="7.8" width="84.4" height="134.4" rx="6.6" fill="none" stroke="rgba(255,255,255,.28)" stroke-width="1"/>`;
+  const sheen = `<path d="M5 10a5 5 0 0 1 5-5h80a5 5 0 0 1 5 5v40c-30 12-60 12-90 0z" fill="#fff" opacity=".12"/>`;
   const cornerShape = (x, y) => wild ? "" : `<g transform="translate(${x} ${y})" fill="#fff" stroke="#141414" stroke-width="1.6" paint-order="stroke">${SHAPES[c.c](5.2)}</g>`;
   const svg = `<svg viewBox="0 0 100 150" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${cardLabel(c)}"><defs>${bg}</defs>
-  <rect x="0" y="0" width="100" height="150" rx="12" fill="url(#crim)"/><rect x=".6" y=".6" width="98.8" height="148.8" rx="11.4" fill="none" stroke="rgba(0,0,0,.22)" stroke-width="1.2"/>${body}${sheen}
+  <rect x="0" y="0" width="100" height="150" rx="8" fill="#fff"/><rect x=".5" y=".5" width="99" height="149" rx="7.5" fill="none" stroke="rgba(0,0,0,.18)" stroke-width="1"/>${body}${sheen}
   <g transform="translate(50 76)" filter="url(#kol)">${centerFor(c, 40)}</g>
   <g transform="translate(19 24)">${cornerFor(c)}</g>${cornerShape(19, 42)}
   <g transform="rotate(180 50 75)"><g transform="translate(19 24)">${cornerFor(c)}</g>${cornerShape(19, 42)}</g></svg>`;
@@ -114,9 +114,9 @@ export const BACK_DEFS = `<svg id="kartendefs" width="0" height="0" style="posit
 <filter id="kol" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB"><feMorphology in="SourceAlpha" operator="dilate" radius="2.6" result="d"/><feFlood flood-color="#141414"/><feComposite in2="d" operator="in" result="o"/><feOffset in="o" dy="2.6" result="s"/><feMerge><feMergeNode in="s"/><feMergeNode in="o"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs></svg>`;
 export function installDefs(doc = document) { if (!doc.getElementById("kartendefs")) doc.body.insertAdjacentHTML("afterbegin", BACK_DEFS); }
 export const BACK_SVG = `<svg viewBox="0 0 100 150" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-<rect width="100" height="150" rx="12" fill="url(#crim)"/><rect x=".6" y=".6" width="98.8" height="148.8" rx="11.4" fill="none" stroke="rgba(0,0,0,.22)" stroke-width="1.2"/>
-<rect x="6" y="6" width="88" height="138" rx="8" fill="url(#bki)"/>
-<svg x="6" y="6" width="88" height="138" viewBox="6 6 88 138"><g fill="#fff" opacity=".07"><path d="M50 72L169.6 62.4L169.6 81.6Z"/><path d="M50 72L166.7 99.8L160.8 118.1Z"/><path d="M50 72L152.4 134.6L141.1 150.1Z"/><path d="M50 72L128.1 163.1L112.6 174.4Z"/><path d="M50 72L96.1 182.8L77.8 188.7Z"/><path d="M50 72L59.6 191.6L40.4 191.6Z"/><path d="M50 72L22.2 188.7L3.9 182.8Z"/><path d="M50 72L-12.6 174.4L-28.1 163.1Z"/><path d="M50 72L-41.1 150.1L-52.4 134.6Z"/><path d="M50 72L-60.8 118.1L-66.7 99.8Z"/><path d="M50 72L-69.6 81.6L-69.6 62.4Z"/><path d="M50 72L-66.7 44.2L-60.8 25.9Z"/><path d="M50 72L-52.4 9.4L-41.1 -6.1Z"/><path d="M50 72L-28.1 -19.1L-12.6 -30.4Z"/><path d="M50 72L3.9 -38.8L22.2 -44.7Z"/><path d="M50 72L40.4 -47.6L59.6 -47.6Z"/><path d="M50 72L77.8 -44.7L96.1 -38.8Z"/><path d="M50 72L112.5 -30.4L128.1 -19.1Z"/><path d="M50 72L141.1 -6.1L152.4 9.4Z"/><path d="M50 72L160.8 25.9L166.7 44.2Z"/></g></svg>
+<rect width="100" height="150" rx="8" fill="#fff"/><rect x=".5" y=".5" width="99" height="149" rx="7.5" fill="none" stroke="rgba(0,0,0,.18)" stroke-width="1"/>
+<rect x="5" y="5" width="90" height="140" rx="5" fill="url(#bki)"/>
+<svg x="5" y="5" width="90" height="140" viewBox="5 5 90 140"><g fill="#fff" opacity=".07"><path d="M50 72L169.6 62.4L169.6 81.6Z"/><path d="M50 72L166.7 99.8L160.8 118.1Z"/><path d="M50 72L152.4 134.6L141.1 150.1Z"/><path d="M50 72L128.1 163.1L112.6 174.4Z"/><path d="M50 72L96.1 182.8L77.8 188.7Z"/><path d="M50 72L59.6 191.6L40.4 191.6Z"/><path d="M50 72L22.2 188.7L3.9 182.8Z"/><path d="M50 72L-12.6 174.4L-28.1 163.1Z"/><path d="M50 72L-41.1 150.1L-52.4 134.6Z"/><path d="M50 72L-60.8 118.1L-66.7 99.8Z"/><path d="M50 72L-69.6 81.6L-69.6 62.4Z"/><path d="M50 72L-66.7 44.2L-60.8 25.9Z"/><path d="M50 72L-52.4 9.4L-41.1 -6.1Z"/><path d="M50 72L-28.1 -19.1L-12.6 -30.4Z"/><path d="M50 72L3.9 -38.8L22.2 -44.7Z"/><path d="M50 72L40.4 -47.6L59.6 -47.6Z"/><path d="M50 72L77.8 -44.7L96.1 -38.8Z"/><path d="M50 72L112.5 -30.4L128.1 -19.1Z"/><path d="M50 72L141.1 -6.1L152.4 9.4Z"/><path d="M50 72L160.8 25.9L166.7 44.2Z"/></g></svg>
 <rect x="11" y="11" width="78" height="128" rx="5" fill="none" stroke="rgba(255,255,255,.28)" stroke-width="1.2" stroke-dasharray="3 3"/>
 <path d="M6 14a8 8 0 0 1 8-8h72a8 8 0 0 1 8 8v38c-30 13-58 13-88 0z" fill="#fff" opacity=".1"/>
 <g transform="translate(50 74)"><rect x="-27" y="-27" width="54" height="54" rx="13" transform="translate(0 3) rotate(45)" fill="#15124f" opacity=".45"/>
