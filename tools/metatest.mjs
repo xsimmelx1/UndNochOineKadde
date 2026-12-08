@@ -29,7 +29,7 @@ try {
   const run = (await prof()).running;
   const want = await b.q(`import("./engine/modes.js").then(m => m.DAY_RULES[m.dayIndex()])`);
   check(run?.mode === "tag" && JSON.stringify(run.cfg.rules) === JSON.stringify(want.rules) && JSON.stringify(run.cfg.extras) === JSON.stringify(want.extras), "Partie nutzt die heutigen Regeln: " + want.name);
-  check(await b.q(`!!document.querySelector(".table.th-wiese") && document.querySelectorAll(".seat .avatar svg.face").length >= 1 && !!document.querySelector("#meinfo .avatar svg.face")`), "Tisch in der Kulisse „Wiese“ mit gezeichneten Avataren");
+  check(await b.q(`!!document.querySelector(".table.th-stube") && document.querySelectorAll(".seat .avatar svg.face").length >= 1 && !!document.querySelector("#meinfo .avatar svg.face")`), "Tisch in der Kulisse „Wohnzimmer“ (altes Profil mit „Wiese“ umgestellt) mit gezeichneten Avataren");
   // Sprüche
   await b.tap("#tSay", { wait: 300 });
   check(await b.q(`!document.querySelector("#emotes").hidden`), "Spruch-Auswahl öffnet sich");

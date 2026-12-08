@@ -11,7 +11,7 @@ for (const f of walk(root)) {
   if (f.endsWith(".html")) { let i = 0; for (const m of readFileSync(f, "utf8").matchAll(/<script(?![^>]*\bsrc=)([^>]*)>([\s\S]*?)<\/script>/g)) { i++; if (/json/.test(m[1])) continue;
     const t = join(tmpdir(), `fkcheck${i}.mjs`); writeFileSync(t, m[2]); check(t, f + " Skript " + i); unlinkSync(t); } }
 }
-// doppelte Funktionsnamen je Datei
-for (const f of walk(root).filter(f => f.endsWith(".js"))) { const names = [...readFileSync(f, "utf8").matchAll(/^(?:export )?(?:async )?function (\w+)/gm)].map(m => m[1]);
+// doppelte Funktionsnamen je Datei (fremde Bibliotheken wie three.js ausgenommen)
+for (const f of walk(root).filter(f => f.endsWith(".js") && !f.includes("vendor"))) { const names = [...readFileSync(f, "utf8").matchAll(/^(?:export )?(?:async )?function (\w+)/gm)].map(m => m[1]);
   const dup = names.filter((x, i) => names.indexOf(x) !== i); if (dup.length) { bad++; console.log("Doppelte Funktion in " + f + ": " + dup.join(", ")); } }
 console.log(n + " Dateien/Skripte geprüft, " + bad + " Fehler"); process.exit(bad ? 1 : 0);

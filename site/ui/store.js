@@ -6,10 +6,10 @@ import { newGame, apply } from "../engine/game.js";
 
 const KEY = "fk:profil";
 export const STORE_KEY = KEY;
-export const VERSION = 2;
+export const VERSION = 3;
 export function freshProfile() {
   return { v: VERSION, name: "Du", wallet: newWallet(), exp: 0, stats: newStats(), achievements: {}, trophies: newTrophies(),
-    settings: { sound: true, speed: "normal", turnTime: 10, matchTime: 180, chat: true, botLevel: "gemischt", playerSeed: "", theme: "wiese" },
+    settings: { sound: true, speed: "normal", turnTime: 10, matchTime: 180, chat: true, botLevel: "gemischt", playerSeed: "", theme: "stube" },
     fair: [], tourney: null, running: null, gameNo: 0, last: { mode: "grund", table: {}, house: {}, specials: [] }, created: Date.now() };
 }
 // Es gibt genau ein Profil-Objekt; Import/Zurücksetzen ersetzen seinen Inhalt, nicht das Objekt (die App hält eine Referenz darauf)
@@ -56,7 +56,7 @@ function migrate(p) {
   // Ab Version 2 wie im Original: Zugzeit 10 s und Partie-Uhr 3 Minuten (beides in den Einstellungen abschaltbar)
   const old = int(p.v, 1) < 2;
   const settings = { sound: typeof s1.sound === "boolean" ? s1.sound : f.settings.sound, speed: oneOf(s1.speed, ["normal", "schnell"]),
-    turnTime: old && !s1.turnTime ? 10 : oneOf(s1.turnTime, [10, 0, 15, 25]), matchTime: oneOf(s1.matchTime, [180, 300, 0]), chat: typeof s1.chat === "boolean" ? s1.chat : true, botLevel: oneOf(s1.botLevel, ["gemischt", "leicht", "stark"]), playerSeed: str(s1.playerSeed), theme: oneOf(s1.theme, ["wiese", "arena", "nacht"]) };
+    turnTime: old && !s1.turnTime ? 10 : oneOf(s1.turnTime, [10, 0, 15, 25]), matchTime: oneOf(s1.matchTime, [180, 300, 0]), chat: typeof s1.chat === "boolean" ? s1.chat : true, botLevel: oneOf(s1.botLevel, ["gemischt", "leicht", "stark"]), playerSeed: str(s1.playerSeed), theme: int(p.v, 1) < 3 && (s1.theme ?? "wiese") === "wiese" ? "stube" : oneOf(s1.theme, ["stube", "wiese", "arena", "nacht"]) };   // ab Version 3: Wohnzimmer statt Wiese als Standard
   const achievements = {};
   for (const [k, v] of Object.entries(obj(p.achievements, {}))) if (typeof v === "number") achievements[k] = v;
   return { ...f, v: VERSION, created: num(p.created, now), name: typeof p.name === "string" && p.name.trim() ? p.name.trim().slice(0, 16) : f.name, wallet, exp: int(p.exp), stats,

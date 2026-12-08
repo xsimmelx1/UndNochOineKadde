@@ -425,8 +425,8 @@ function settings() {
       <button class="tg ${st.sound ? "on" : ""}" data-k="sound"><div><b>Ton</b><small>Klänge beim Legen, Ziehen, Gewinnen</small></div><span class="sw"></span></button>
       <button class="tg ${st.chat ? "on" : ""}" data-k="chat"><div><b>Sprüche der Bots</b><small>Bots kommentieren das Spiel und antworten auf deine Sprüche</small></div><span class="sw"></span></button>
     </div>
-    <h3>Tisch</h3><div class="seg" data-seg="theme">${[["wiese", "Wiese"], ["arena", "Arena"], ["nacht", "Nacht"]].map(([v, l]) => `<button class="${st.theme === v ? "sel" : ""}" data-v="${v}">${l}</button>`).join("")}</div>
-    <p class="hint-s">Wiese und Arena sind hell und bunt wie im Original, Nacht ist die ruhige dunkle Kulisse.</p>
+    <h3>Tisch</h3><div class="seg" data-seg="theme">${[["stube", "Wohnzimmer"], ["wiese", "Wiese"], ["arena", "Arena"], ["nacht", "Nacht"]].map(([v, l]) => `<button class="${st.theme === v ? "sel" : ""}" data-v="${v}">${l}</button>`).join("")}</div>
+    <p class="hint-s">Der Tisch steht im Wohnzimmer, im Garten, in der Arena oder bei Nacht unter einer Lampe.</p>
     <h3>Tempo</h3><div class="seg" data-seg="speed">${["normal", "schnell"].map(v => `<button class="${st.speed === v ? "sel" : ""}" data-v="${v}">${v[0].toUpperCase() + v.slice(1)}</button>`).join("")}</div>
     <h3>Partie-Uhr</h3><div class="seg" data-seg="matchTime">${[[180, "3 min"], [300, "5 min"], [0, "Aus"]].map(([v, l]) => `<button class="${st.matchTime === v ? "sel" : ""}" data-v="${v}">${l}</button>`).join("")}</div>
     <p class="hint-s">Wie im Original: Ist die Zeit um, gewinnt die Hand mit den wenigsten Punkten. In der letzten Minute ist die Zugzeit kürzer (höchstens 6 s). Turnierpartien dauern immer 90 s.</p>
@@ -438,7 +438,7 @@ function settings() {
     <input type="file" id="file" accept="application/json,.json" hidden>
     <h3>Datenschutz</h3><p>UNOK sammelt keine Daten, hat keine Werbung und kein Tracking. Es gibt kein Konto. Der Spielstand bleibt im Speicher dieses Browsers bzw. dieser App.</p>
     <h3>Lizenzen</h3><p>Eigener Code und eigene Grafik. Schrift „Fredoka“ unter SIL Open Font License 1.1. Klänge werden im Gerät erzeugt.</p><p><button class="btn ghost small" data-lic>Lizenztexte anzeigen</button></p>
-    <p class="note">UNOK – UndNochOineKadde · Version 0.14.0</p>`);
+    <p class="note">UNOK – UndNochOineKadde · Version 0.15.0</p>`);
   s.querySelector("[data-lic]").onclick = async () => {
     let txt = "";
     for (const f of ["assets/LIZENZEN.txt", "assets/fonts/OFL.txt"]) { try { txt += (await (await fetch(f)).text()) + "\n\n"; } catch { /* offline ohne Cache */ } }

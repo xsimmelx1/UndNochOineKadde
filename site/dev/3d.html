@@ -1,0 +1,48 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>3D-Tisch Testseite</title>
+<style>
+@font-face{font-family:Fredoka;src:url(../assets/fonts/fredoka-latin.woff2) format("woff2");font-weight:300 700}
+html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:Fredoka,system-ui,sans-serif}
+#stage{position:fixed;inset:0}
+.cd-t{font-family:Fredoka,system-ui,sans-serif;font-weight:700;fill:#fff;text-anchor:middle;stroke:#141414;stroke-width:3.6px;stroke-linejoin:round;paint-order:stroke}
+.av{position:fixed;width:21vh;transform:translate(-50%,-50%);text-align:center}
+.av .f{width:21vh;height:21vh;border-radius:14%;overflow:hidden;background:#fff;box-shadow:0 0 0 2px rgba(20,30,70,.35),0 4px 10px rgba(0,0,0,.35)}
+.av .f svg{width:100%;height:100%;display:block}
+.av .n{margin-top:4px;font-size:2.8vh;color:#fff;background:rgba(0,0,0,.4);border-radius:99px;padding:1px 8px;white-space:nowrap}
+#hand{position:fixed;left:50%;bottom:-10vh;height:34.5vh;transform:translateX(-50%);display:flex}
+#hand div{width:23vh;height:34.5vh;margin-left:-14.6vh;filter:drop-shadow(0 2px 3px rgba(0,0,0,.35))}
+#hand div:first-child{margin-left:0}
+#hand svg{width:100%;height:100%;display:block}
+#me{left:35vh;top:auto;bottom:2vh;transform:none;width:17vh}#me .f{width:17vh;height:17vh}
+</style>
+<div id="stage"></div><div id="vig" style="position:fixed;inset:0;pointer-events:none;background:radial-gradient(120% 100% at 50% 55%,rgba(0,0,0,0) 55%,rgba(0,0,0,.38) 100%)"></div>
+<div id="hand"></div>
+<script type="module">
+import { createScene, SEAT_ANGLE } from "../ui/scene3d.js";
+import { cardSvg, installDefs } from "../ui/cardart.js";
+import { faceSvg } from "../ui/avatar.js";
+import * as THREE from "../vendor/three/three.module.js";
+installDefs();
+const q = new URLSearchParams(location.search), num = k => q.has(k) ? +q.get(k) : undefined;
+const theme = q.get("th") || "stube";
+const S = await createScene(document.getElementById("stage"), { theme, cam: { fov: num("fov"), x: num("cx"), y: num("cy"), z: num("cz"), at: num("at"), ax: num("ax"), ay: num("ay") } });
+const rotOf = c => ((c.v * 37 + c.c * 11) % 49) - 24, offOf = (c, last) => last ? [0, 0] : [((c.v * 53) % 23 - 11) / 60, ((c.v * 29) % 17 - 8) / 50];
+const demo = [{ k: "n", c: 1, v: 3 }, { k: "n", c: 3, v: 7 }, { k: "n", c: 0, v: 5 }, { k: "n", c: 3, v: 6 }];
+await S.setDiscard(demo.map((c, i) => { const [ox, oy] = offOf(c, i === demo.length - 1); return { card: c, rot: rotOf(c), ox, oy }; }));
+S.setDraw(78);
+S.setDir(1, "#39d0c0"); S.setTurn(q.get("turn") || "left");
+const seats = [["left", 7, "Fia"], ["top", 6, "Juna"], ["right", 7, "Bo"]];
+seats.forEach(([p, n]) => S.setSeat(p, SEAT_ANGLE[p], n));
+// Avatare an den projizierten Plätzen (hinter der Tischkante)
+const place = () => seats.forEach(([p, , name], i) => {
+  let el = document.getElementById("av" + i);
+  if (!el) { el = document.createElement("div"); el.id = "av" + i; el.className = "av"; el.innerHTML = `<div class="f">${faceSvg(name)}</div><div class="n">${name}</div>`; document.body.appendChild(el); }
+  const s = S.project(S.seatPoint(p));
+  el.style.left = s.x + "px"; el.style.top = s.y + "px";
+});
+place(); addEventListener("resize", () => setTimeout(place, 50));
+document.getElementById("hand").innerHTML = [{ k: "n", c: 3, v: 2 }, { k: "n", c: 0, v: 9 }, { k: "d2", c: 1 }, { k: "n", c: 1, v: 4 }, { k: "n", c: 2, v: 8 }, { k: "skip", c: 3 }, { k: "w4", c: -1 }]
+  .map(c => `<div>${cardSvg({ v: 0, ...c })}</div>`).join("");
+const me = document.createElement("div"); me.className = "av"; me.id = "me"; me.innerHTML = `<div class="f">${faceSvg("Maximilian")}</div><div class="n">Maximilian</div>`; document.body.appendChild(me);
+window.__ready = true;
+</script>

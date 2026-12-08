@@ -1,5 +1,5 @@
 // Spieltest im Headless-Chrome mit echten Fingertipps: Lobby → Tischwahl → komplette Partie → Ergebnis → Nachrechnen → alle Seiten.
-// Aufruf: node tools/uitest.mjs [modus] [outdir]   Optionen: ALLES=1 (alle Sonderkarten/Hausregeln), NOCALL=1, TURN=10, REDUCED=1
+// Aufruf: node tools/uitest.mjs [modus] [outdir]   Optionen: ALLES=1 (alle Sonderkarten/Hausregeln), NOCALL=1, TURN=10, REDUCED=1, GL=1 (3D-Tisch erzwingen, auch ohne Grafikchip)
 import { open, goto, sleep } from "./cdp.mjs";
 import { humanStep } from "./player.mjs";
 const mode = process.argv[2] || "grund", out = process.argv[3] || process.env.TEMP + "/claude";
@@ -10,7 +10,7 @@ if (process.env.REDUCED) await b.cmd("Emulation.setEmulatedMedia", { features: [
 try {
   await goto(b, "http://127.0.0.1:8765/index.html", 800);
   // schnelles Tempo, hohes Level für alle Modi, genug Chips
-  await b.q(`localStorage.clear(); const p = { v: 2, name: "Test", wallet: { chips: 5000, supplies: [], dailyLast: null, dailyCount: 0 }, exp: 2000, settings: { sound: false, speed: "schnell", turnTime: ${+(process.env.TURN || 0)}, botLevel: "gemischt", playerSeed: "" } }; localStorage.setItem("fk:profil", JSON.stringify(p)); true`);
+  await b.q(`localStorage.clear(); const p = { v: 2, name: "Test", wallet: { chips: 5000, supplies: [], dailyLast: null, dailyCount: 0 }, exp: 2000, settings: { sound: false, speed: "schnell", turnTime: ${+(process.env.TURN || 0)}, botLevel: "gemischt", playerSeed: "" } }; localStorage.setItem("fk:profil", JSON.stringify(p)); ${process.env.GL ? `localStorage.setItem("fk:gl", "${process.env.GL}");` : ""} true`);
   await b.cmd("Page.reload", { ignoreCache: true }); await sleep(1500);
   await b.shot(out + "/ui-lobby.png");
   await b.tap(`[data-mode="${mode}"]`, { wait: 700 });

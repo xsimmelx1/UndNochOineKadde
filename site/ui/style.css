@@ -930,3 +930,24 @@ body.tablemode::after { display: none; }
 @media (orientation: landscape) and (max-aspect-ratio: 16/10), (orientation: landscape) and (min-height: 600px) {
   .seat.pos-left:not(.partner) .fan, .seat.pos-right:not(.partner) .fan { scale: .68; transform-origin: 50% 0; }
 }
+
+/* ---------- v0.15 3D-Tisch (three.js): die Szene liegt ganz unten, die HTML-Elemente bleiben als Anker darüber ---------- */
+.stage3d { display: none; }
+.table.gl > .stage3d { display: block; position: absolute; inset: 0; opacity: 0; transition: opacity .4s; pointer-events: none; }
+.table.gl.glready > .stage3d { opacity: 1; }
+.table.gl { background: #1c140f !important; }
+.table.gl:not(.glready) .arena { visibility: hidden; }
+.table.gl .scene, .table.gl .felt, .table.gl .tabletop, .table.gl .tintglow, .table.gl .dirring, .table.gl .colorring, .table.gl .turnptr, .table.gl .floor { display: none !important; }
+.table.gl .vig { display: block; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(120% 100% at 50% 55%, rgba(0,0,0,0) 55%, rgba(0,0,0,.38) 100%); }
+.table.gl .seat:not(.partner):not(.revealed) .fan { display: none; }
+.table.gl .mid { transform: translate(-50%, -50%) !important; }
+.table.gl #discard .c { opacity: 0; }
+.table.gl .arena > .drawpile { transform: none !important; rotate: none !important; margin: 0 !important; right: auto !important; animation: none !important; filter: none !important; }
+.table.gl .arena > .drawpile .c, .table.gl .arena > .drawpile::before, .table.gl .arena > .drawpile::after { opacity: 0; }
+.table.gl .arena > .drawpile .n { transform: translateX(-50%) !important; bottom: -6px; }
+.table.gl .hint { color: #fff; text-shadow: var(--ts); }
+.table.gl .hint.me { color: var(--gold); }
+/* Wohnzimmer ohne 3D (flacher Ersatztisch): warmer Holzboden statt Himmel */
+.table.th-stube { background: radial-gradient(90% 80% at 50% 55%, #7a5638, #4a3220 70%, #2a1c12); }
+.th-stube .hint { color: #fff; text-shadow: var(--ts); } .th-stube .hint.me { color: var(--gold); }
+@media (orientation: landscape) { .table.th-stube { background: radial-gradient(90% 80% at 50% 55%, #7a5638, #4a3220 70%, #2a1c12); } }

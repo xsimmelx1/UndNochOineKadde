@@ -3,6 +3,11 @@ UNOK – UndNochOineKadde – Lizenzen
 
 Programmcode und Grafiken (Karten, Symbole, Logo, Avatare, Tisch-Kulissen): eigene Arbeit.
 Klänge: werden zur Laufzeit per Web Audio erzeugt, keine Tondateien.
+3D-Szene (Tisch, Raum, Möbel): eigene Modelle und Texturen, zur Laufzeit erzeugt.
+
+three.js 0.187.0 (vendor/three/three.module.js, three.core.js)
+  Quelle: npm-Paket „three“ (https://threejs.org), unverändert
+  Lizenz: MIT – vollständiger Text in vendor/three/LICENSE.txt
 
 Schrift „Fredoka“
   Quelle: Google Fonts (https://fonts.google.com/specimen/Fredoka), heruntergeladen am 02.12.2026

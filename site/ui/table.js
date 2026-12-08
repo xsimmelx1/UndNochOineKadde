@@ -12,7 +12,7 @@ import { faceSvg } from "./avatar.js";
 const ME = 0;
 const BOT_NAMES = ["Ada", "Bo", "Cem", "Dana", "Emil", "Fia", "Gus", "Hanna", "Ivo", "Juna", "Kai", "Lio"];
 const HAND_K = 1.4;                                        // eigene Karten im Verhältnis zur Ablage-Grundgröße (CSS: .hand .c)
-const THEMES = ["wiese", "arena", "nacht"];
+const THEMES = ["stube", "wiese", "arena", "nacht"];
 const LAND = window.matchMedia?.("(orientation: landscape)");
 const BOT_ICON = `<svg class="bot-i" viewBox="0 0 32 32" fill="currentColor" aria-hidden="true"><rect x="6" y="9" width="20" height="16" rx="5"/><rect x="15" y="3" width="2" height="6" rx="1"/><circle cx="16" cy="3" r="2.2"/><circle cx="12" cy="17" r="2.6" fill="#14204a"/><circle cx="20" cy="17" r="2.6" fill="#14204a"/></svg>`;             // Tisch-Kulissen (Einstellung „Tisch“)
 const POS = { 2: ["me", "top"], 3: ["me", "left", "right"], 4: ["me", "left", "top", "right"] };
@@ -64,7 +64,7 @@ export function startTable(opts) {
 }
 export function stopTable() {
   if (!T) return;
-  clearTimers(); T.gen++; clearInterval(T.turnTimer); clearInterval(T.clockTimer); T = null;
+  clearTimers(); T.gen++; clearInterval(T.turnTimer); clearInterval(T.clockTimer); T.gl?.dispose(); T = null;
   document.body.classList.remove("tablemode");
   document.getElementById("layer").innerHTML = "";
   document.querySelectorAll("body > .bubble, body > .wave").forEach(el => el.remove());
@@ -95,7 +95,7 @@ function autoPause() {
 document.addEventListener("visibilitychange", () => { autoPause(); if (document.hidden) T?.opts.onSuspend?.(); });
 addEventListener("pagehide", () => T?.opts.onSuspend?.());          // Restzeit der Uhr sichern
 PORTRAIT?.addEventListener?.("change", autoPause);
-addEventListener("resize", () => { if (T && !T.busy) renderHand(T.s.hands[ME]); });
+addEventListener("resize", () => { if (T && !T.busy) renderHand(T.s.hands[ME]); requestAnimationFrame(placeGl); });
 export const tableState = () => T?.s;
 export const tableClock = () => (T?.s.cfg.matchTime ? Math.round(T.clockLeft) : undefined);
 
@@ -113,7 +113,7 @@ function buildDom() {
       <div class="badge ${isPartner(p) ? "team" : ""}">${isPartner(p) ? "Partner · " : ""}Bot · ${opts.levels[p]}</div>
       <div class="fan"></div>
     </div>`).join("");
-  scr.innerHTML = `<div class="table th-${THEMES.includes(opts.settings?.theme) ? opts.settings.theme : THEMES[0]}">
+  scr.innerHTML = `<div class="table th-${themeOf()}${glWanted() ? " gl" : ""}"><div class="stage3d" aria-hidden="true"></div>
     <div class="rotate-hint" role="status"><div><svg viewBox="0 0 24 24" width="56" height="56" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="7" width="19" height="10" rx="2"/><path d="M18.5 11v2"/></svg><p>Bitte dreh dein Gerät quer.<br><small>Das Spiel ist so lange angehalten.</small></p></div></div>
     <div class="scene" aria-hidden="true"><i></i><i></i><i></i><i></i></div><div class="felt"></div><div class="tabletop" aria-hidden="true"><i></i></div><div class="tintglow"></div><div class="vig" aria-hidden="true"></div>
     <div class="tbar">
@@ -162,7 +162,89 @@ function buildDom() {
   hb.addEventListener("wheel", e => { if (!hb.classList.contains("scroll") || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return; hb.scrollLeft += e.deltaY; e.preventDefault(); }, { passive: false });
   keyActivate($("#drawpile"));
   $("#tMenu").onclick = () => menu();
+  initGl();
 }
+const themeOf = () => THEMES.includes(T.opts.settings?.theme) ? T.opts.settings.theme : THEMES[0];
+
+// ---------- 3D-Tisch (three.js) ----------
+// Tisch, Ablage, Ziehstapel, Mitspieler-Karten, Richtungsring und Zeiger zeichnet die Szene. Die HTML-Elemente bleiben
+// als unsichtbare Anker (Klickfläche, Ziel der Flüge, Sprechblasen) und werden auf die projizierten Punkte gelegt.
+// Ohne WebGL (oder mit localStorage „fk:gl“ = "0") bleibt der flache CSS-Tisch.
+function glWanted() {
+  try {
+    const want = localStorage.getItem("fk:gl");
+    if (want === "0") return false;
+    const c = document.createElement("canvas"), gl = c.getContext("webgl2") || c.getContext("webgl");
+    if (!gl) return false;
+    // reine Software-Grafik (kein Grafikchip) wäre zu langsam für die Szene
+    const ext = gl.getExtension("WEBGL_debug_renderer_info"), name = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : "";
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    return want === "1" || !/swiftshader|llvmpipe|software|basic render/i.test(name);
+  } catch { return false; }
+}
+async function initGl() {
+  const t = T, tbl = $(".table");
+  if (!tbl?.classList.contains("gl")) return;
+  try {
+    const m = await import("./scene3d.js");
+    if (T !== t) return;
+    const S = await m.createScene($(".stage3d"), { theme: themeOf(), onSlow: localStorage.getItem("fk:gl") === "1" ? null : () => dropGl(t), onResize: () => requestAnimationFrame(placeGl) });   // erzwungen (Test): nie zurückfallen
+    if (T !== t) { S.dispose(); return; }
+    t.gl = S; t.glAngle = m.SEAT_ANGLE; t.glSeat = {}; t.glTop = null; t.glDraw = null;
+    if (t.lastSnap) syncGl(t.lastSnap);
+    tbl.classList.add("glready");
+  } catch (err) {
+    console.error(err);
+    if (T === t) { tbl.classList.remove("gl"); renderSnap(t.lastSnap || snapshot(t.s)); }
+  }
+}
+// Zurück zum flachen Tisch (Gerät zu langsam): Szene weg, Anker wieder dem CSS überlassen
+function dropGl(t) {
+  if (T !== t || !t.gl) return;
+  t.gl.dispose(); t.gl = null;
+  const tbl = $(".table"); tbl?.classList.remove("gl", "glready");
+  document.querySelectorAll(".seat").forEach(el => Object.assign(el.style, { left: "", top: "", right: "", transform: "" }));
+  const mid = $(".mid"); if (mid) Object.assign(mid.style, { left: "", top: "" });
+  const dp = $("#drawpile"); if (dp) Object.assign(dp.style, { left: "", top: "", width: "", height: "" });
+  renderSnap(t.lastSnap || snapshot(t.s));
+}
+function syncGl(sn) {
+  const S = T?.gl; if (!S) return;
+  const { s } = T;
+  for (let p = 1; p < T.n; p++) {
+    const pos = seatPos(p), el = $(`.seat[data-seat="${p}"]`);
+    const show = isPartner(p) || sn.out[p] || el?.classList.contains("revealed") ? 0 : Math.min(sn.hands[p].length, 12);
+    if (T.glSeat[p] !== show) { T.glSeat[p] = show; S.setSeat(pos, T.glAngle[pos] ?? 0, show); }
+  }
+  const key = sn.top.join(",");
+  if (key !== T.glTop) {
+    T.glTop = key;
+    S.setDiscard(sn.top.map((id, i) => { const [ox, oy] = offOf(id, i === sn.top.length - 1 ? 0.3 : 1.7); return { card: s.cards[id], rot: rotOf(id), ox: ox / 100, oy: oy / 100 }; }));
+  }
+  if (T.glDraw !== sn.drawN) { T.glDraw = sn.drawN; S.setDraw(sn.drawN); }
+  S.setRing(sn.top.length > 0);
+  S.setDir(sn.dir, sn.top.length ? (PAL[sn.color] || PAL[0]).b : "#ffffff");
+  S.setTurn(sn.top.length && !s.finished && !sn.out[sn.cur] ? (sn.cur === ME ? "me" : seatPos(sn.cur)) : null);
+  placeGl();
+}
+// HTML-Anker auf die Szene legen: Avatare an die Plätze, Ablage und Ziehstapel auf die Tischplatte
+function placeGl() {
+  const S = T?.gl, ar = fx.rectOf($(".arena")); if (!S || !ar) return;
+  for (let p = 1; p < T.n; p++) {
+    const el = $(`.seat[data-seat="${p}"]`), av = el?.querySelector(".avatar"); if (!av) continue;
+    const pt = S.project(S.seatPoint(seatPos(p)));
+    Object.assign(el.style, { right: "auto", transform: "none" });
+    const r0 = el.getBoundingClientRect(), ra = av.getBoundingClientRect();
+    el.style.left = (pt.x - ar.left - (ra.left + ra.width / 2 - r0.left)).toFixed(1) + "px";
+    el.style.top = (pt.y - ar.top - (ra.top + ra.height / 2 - r0.top)).toFixed(1) + "px";
+  }
+  const d = S.discardRect(), mid = $(".mid");
+  if (mid) { mid.style.left = (d.left + d.width / 2 - ar.left).toFixed(1) + "px"; mid.style.top = (d.top + d.height / 2 - ar.top).toFixed(1) + "px"; }
+  const q = S.drawRect(), dp = $("#drawpile");
+  if (dp) Object.assign(dp.style, { left: (q.left - ar.left).toFixed(1) + "px", top: (q.top - ar.top).toFixed(1) + "px", width: q.width.toFixed(1) + "px", height: q.height.toFixed(1) + "px" });
+}
+// Ziel eines Flugs auf die Ablage: die oberste Karte in der Szene (sonst die CSS-Ablage)
+const discTarget = () => { const r = T?.gl?.discardRect(); return r ? fx.centerRect(r, r.w, r.w * 1.5) : cardRectAt(fx.rectOf($("#discard")), DK()); };
 // Tastatur: Enter/Leertaste lösen „Klick“ aus (für role=button)
 function keyActivate(el) { el.tabIndex = 0; el.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); el.click(); } }; }
 const esc = t => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -178,6 +260,7 @@ const faceHtml = id => cardSvg(T.s.cards[id]);
 function renderSnap(sn) {
   if (!T) return;
   const { s } = T;
+  T.lastSnap = sn;
   for (let p = 1; p < T.n; p++) {
     const el = $(`.seat[data-seat="${p}"]`); if (!el) continue;
     const k = sn.hands[p].length;
@@ -239,11 +322,13 @@ function renderSnap(sn) {
   if (sn.countdown != null) ex.push(`<span>Countdown ${sn.countdown}</span>`);
   $("#extras").innerHTML = ex.join("");
   renderHand(sn.hands[ME]);
+  syncGl(sn);
 }
 
 // Zeiger auf dem (flach liegenden) Ring zeigt auf den, der dran ist (kürzester Drehweg)
 function turnPointer(sn) {
   const ptr = $(".turnptr"), ar = fx.rectOf($(".arena")); if (!ptr || !ar) return;
+  if (T.gl) { ptr.hidden = true; return; }
   const rr = fx.rectOf($(".dirring")), tr = seatRect(sn.cur);
   if (!rr || !tr || !sn.top.length || T.s.finished || sn.out[sn.cur]) { ptr.hidden = true; return; }
   const cx = rr.left + rr.width / 2, cy = rr.top + rr.height / 2, rx = rr.width * 0.43, ry = rr.height * 0.43;
@@ -588,6 +673,7 @@ function controls() {
     act({ t: a, p: ME });
   });
   $("#drawpile").classList.toggle("can", st.myTurn && !pd && !st.play.size);
+  T.gl?.setDrawGlow(st.myTurn && !pd && !st.play.size);
 }
 
 // Farbname als Adjektiv („rote“, „grüne“ …), farbig hervorgehoben
@@ -733,22 +819,22 @@ async function animate(e) {
       await Promise.all(jobs);
       break;
     }
-    case "start": await fx.fly(BACK_SVG, pr(), cardRectAt(dr(), DK()), { ms: 420, rot: rotOf(e.card), flipTo: faceHtml(e.card), lay: fx.TILT }); snd("card"); if (T) T.clockOn = !!T.s.cfg.matchTime; break;
+    case "start": await fx.fly(BACK_SVG, pr(), discTarget(), { ms: 420, rot: rotOf(e.card), flipTo: faceHtml(e.card), lay: fx.TILT }); snd("card"); if (T) T.clockOn = !!T.s.cfg.matchTime; break;
     case "play": case "jump": {
       if (e.e === "jump") { fx.bubble("Reingeworfen!", seatRect(e.p), "gold"); break; }
       const el = e.p === ME ? T.handEls.get(e.id) : null;
       const from = el ? fx.rectOf(el) : cardRectAt(seatRect(e.p), 0.5);
       if (el) el.style.visibility = "hidden";
       // eigene Karte: kommt groß zur Kamera und klappt dann flach auf den Stapel
-      if (el) await fx.fly(faceHtml(e.id), from, cardRectAt(dr(), DK()), { ms: 420, rot: rotOf(e.id), arc: -46, pop: 1.35, lay: fx.TILT });
-      else await fx.fly(BACK_SVG, from, cardRectAt(dr(), DK()), { ms: 460, rot: rotOf(e.id), rot0: -30, arc: -60, flipTo: faceHtml(e.id), pop: 1.25, lay: fx.TILT });
+      if (el) await fx.fly(faceHtml(e.id), from, discTarget(), { ms: 420, rot: rotOf(e.id), arc: -46, pop: 1.35, lay: fx.TILT });
+      else await fx.fly(BACK_SVG, from, discTarget(), { ms: 460, rot: rotOf(e.id), rot0: -30, arc: -60, flipTo: faceHtml(e.id), pop: 1.25, lay: fx.TILT });
       snd("card"); landFx(e.id);
       break;
     }
     case "clear": {
       renderSnap(sn);
       const src = cardRectAt(seatRect(e.p), 0.5);
-      await Promise.all(e.ids.slice(0, 10).map((id, i) => fx.fly(faceHtml(id), src, cardRectAt(dr(), DK()), { ms: 300, delay: i * 70, rot: rotOf(id), lay: fx.TILT })));
+      await Promise.all(e.ids.slice(0, 10).map((id, i) => fx.fly(faceHtml(id), src, discTarget(), { ms: 300, delay: i * 70, rot: rotOf(id), lay: fx.TILT })));
       fx.bubble(`${e.ids.length} Karte${e.ids.length > 1 ? "n" : ""} weg!`, dr(), "green");
       break;
     }
@@ -821,6 +907,7 @@ async function reveal(e, sn) {
   for (let p = 0; p < T.n; p++) {
     const seat = p === ME ? $("#meinfo") : $(`.seat[data-seat="${p}"]`); if (!seat) continue;
     if (p !== ME && !sn.out[p]) {
+      seat.classList.add("revealed");
       const ids = sortHand(sn.hands[p]), fan = seat.querySelector(".fan");
       [...fan.children].forEach((c, i) => { if (ids[i] != null && c.dataset.id !== String(ids[i])) { c.dataset.id = ids[i]; c.innerHTML = faceHtml(ids[i]); fx.popIn(c); } });
       fan.setAttribute("role", "img"); fan.setAttribute("aria-label", `Karten von ${T.opts.names[p]}: ` + ids.map(id => cardLabel(T.s.cards[id])).join(", "));
@@ -832,6 +919,7 @@ async function reveal(e, sn) {
     if (p === ME) seat.appendChild(b);
     fx.popIn(b);
   }
+  syncGl(sn);
   chipRain(e, sn);
   await Promise.race([new Promise(r => setTimeout(r, fx.pace(e.reason === "time" || e.reason === "deck" ? 2900 : 2200))), new Promise(r => { tbl.addEventListener("click", r, { once: true }); })]);
 }

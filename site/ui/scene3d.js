@@ -1,0 +1,637 @@
+// Echte 3D-Tischszene (three.js, WebGL): eine Kamera über einem runden Tisch.
+// Ablage und Ziehstapel liegen auf der Platte, die Mitspieler halten ihre Karten stehend vor sich.
+// Perspektive, Überdeckung und Schatten ergeben sich aus der Szene – nichts wird je Element nachgestellt.
+// Die eigene Hand, Avatare und Knöpfe bleiben flaches HTML darüber (wie im Vorbild).
+import * as THREE from "../vendor/three/three.module.js";
+import { cardSvg, BACK_SVG, BACK_DEFS, PAL } from "./cardart.js";
+
+const CW = 0.6, CH = 0.9;                       // Kartenmaß in Szenen-Einheiten (2:3)
+const R = 5.8;                                  // Tischradius (reicht wie im Vorbild über den Bildrand)
+const RS = 5.2;                                 // Radius, auf dem die Mitspieler sitzen
+const MID_Z = -1.1;                             // Ablage liegt etwas hinter der Tischmitte (vorn ist Platz für die eigene Hand)
+const DEFS = (BACK_DEFS.match(/<defs>([\s\S]*)<\/defs>/) || [, ""])[1];
+
+// ---------- Texturen ----------
+const texCache = new Map();
+// Ein SVG als Bild sieht das Seiten-CSS nicht: Schrift (als data-URL) und Ziffern-Stil kommen direkt hinein
+const STYLE = fetch(new URL("../assets/fonts/fredoka-latin.woff2", import.meta.url)).then(r => r.blob())
+  .then(b => new Promise(res => { const f = new FileReader(); f.onload = () => res(f.result); f.readAsDataURL(b); }))
+  .then(url => `<style>@font-face{font-family:Fredoka;src:url(${url}) format("woff2");font-weight:300 700}.cd-t{font-family:Fredoka,system-ui,sans-serif;font-weight:700;fill:#fff;text-anchor:middle;stroke:#141414;stroke-width:3.6px;stroke-linejoin:round;paint-order:stroke}</style>`)
+  .catch(() => "");
+async function svgToCanvas(svg, w = 256, h = 384) {
+  const style = await STYLE;
+  let s = svg.replace("<svg ", `<svg width="${w}" height="${h}" `);
+  s = s.includes("<defs>") ? s.replace("<defs>", style + "<defs>" + DEFS) : s.replace(/(<svg[^>]*>)/, `$1${style}<defs>${DEFS}</defs>`);
+  return new Promise((res, rej) => {
+    const img = new Image();
+    img.onload = () => { const c = document.createElement("canvas"); c.width = w; c.height = h; c.getContext("2d").drawImage(img, 0, 0, w, h); res(c); };
+    img.onerror = rej;
+    img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(s);
+  });
+}
+function canvasTex(canvas, renderer) {
+  const t = new THREE.CanvasTexture(canvas);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return t;
+}
+async function cardTex(key, svg, renderer) {
+  if (!texCache.has(key)) texCache.set(key, svgToCanvas(svg).then(c => canvasTex(c, renderer)));
+  return texCache.get(key);
+}
+
+// Holzplatte (Bretter mit Maserung), Filz, Rasen, Boden – alles zur Laufzeit gezeichnet
+function paint(w, h, fn) { const c = document.createElement("canvas"); c.width = w; c.height = h; fn(c.getContext("2d"), w, h); return c; }
+const rnd = (s => () => (s = (s * 16807) % 2147483647) / 2147483647)(7);
+function noise(g, w, h, n, a, col) { for (let i = 0; i < n; i++) { g.fillStyle = col(rnd()); g.globalAlpha = a * rnd(); g.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 2, 1 + rnd() * 2); } g.globalAlpha = 1; }
+const SURF = {
+  wiese: () => paint(1024, 1024, (g, w, h) => {
+    const planks = 11, pw = w / planks;
+    for (let i = 0; i < planks; i++) {
+      const l = 50 + (i * 37 % 9) - 4;
+      g.fillStyle = `hsl(28 ${38 + (i * 13 % 7)}% ${l}%)`; g.fillRect(i * pw, 0, pw, h);
+      for (let k = 0; k < 26; k++) { g.strokeStyle = `rgba(90,50,20,${0.05 + rnd() * 0.08})`; g.lineWidth = 1 + rnd() * 2; g.beginPath();
+        const x = i * pw + rnd() * pw; g.moveTo(x, 0); g.bezierCurveTo(x + (rnd() - .5) * 18, h * .33, x + (rnd() - .5) * 18, h * .66, x + (rnd() - .5) * 10, h); g.stroke(); }
+      g.fillStyle = "rgba(60,30,10,.45)"; g.fillRect(i * pw, 0, 2.5, h);
+    }
+    noise(g, w, h, 9000, .08, v => v > .5 ? "#fff" : "#000");
+    const r = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2); r.addColorStop(0, "rgba(255,240,210,.25)"); r.addColorStop(1, "rgba(60,30,10,.25)"); g.fillStyle = r; g.fillRect(0, 0, w, h);
+  }),
+  arena: () => paint(1024, 1024, (g, w, h) => {
+    const r = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2); r.addColorStop(0, "#4a9bff"); r.addColorStop(.7, "#2466d0"); r.addColorStop(1, "#173f8f");
+    g.fillStyle = r; g.fillRect(0, 0, w, h); noise(g, w, h, 40000, .12, v => v > .5 ? "#bfe0ff" : "#0b2a66");
+    g.strokeStyle = "rgba(255,255,255,.55)"; g.lineWidth = 6; g.beginPath(); g.arc(w / 2, h / 2, w * .46, 0, 7); g.stroke();
+  }),
+  nacht: () => paint(1024, 1024, (g, w, h) => {
+    const r = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2); r.addColorStop(0, "#3a9a66"); r.addColorStop(.7, "#1f6a44"); r.addColorStop(1, "#124029");
+    g.fillStyle = r; g.fillRect(0, 0, w, h); noise(g, w, h, 40000, .12, v => v > .5 ? "#b8f0cc" : "#06301a");
+  }),
+};
+const GROUND = {
+  wiese: () => paint(512, 512, (g, w, h) => { g.fillStyle = "#4f9e43"; g.fillRect(0, 0, w, h); noise(g, w, h, 30000, .35, v => v > .6 ? "#7cc760" : v > .3 ? "#3b8434" : "#2f6e2a"); }),
+  arena: () => paint(512, 512, (g, w, h) => { g.fillStyle = "#24202e"; g.fillRect(0, 0, w, h); noise(g, w, h, 20000, .2, v => v > .5 ? "#3a3448" : "#14111b"); }),
+  nacht: () => paint(512, 512, (g, w, h) => { g.fillStyle = "#3a2a20"; g.fillRect(0, 0, w, h); for (let y = 0; y < h; y += 64) { g.fillStyle = "rgba(0,0,0,.35)"; g.fillRect(0, y, w, 3); } noise(g, w, h, 20000, .15, v => v > .5 ? "#5a4030" : "#1c120c"); }),
+};
+SURF.stube = SURF.wiese;
+// Dielenboden: Eichenbretter mit versetzten Stößen und Maserung
+GROUND.stube = () => paint(1024, 1024, (g, w, h) => {
+  const rows = 8, rh = h / rows;
+  for (let r = 0; r < rows; r++) {
+    let x = -((r * 397) % 500);
+    while (x < w) {
+      const len = 380 + rnd() * 320, l = 38 + rnd() * 6;
+      g.fillStyle = `hsl(${27 + rnd() * 5} ${28 + rnd() * 8}% ${l}%)`; g.fillRect(x, r * rh, len, rh);
+      for (let k = 0; k < 9; k++) { g.strokeStyle = `rgba(60,30,12,${.06 + rnd() * .1})`; g.lineWidth = 1 + rnd() * 1.5; g.beginPath();
+        const y = r * rh + rnd() * rh; g.moveTo(x, y); g.bezierCurveTo(x + len * .3, y + (rnd() - .5) * 10, x + len * .7, y + (rnd() - .5) * 10, x + len, y + (rnd() - .5) * 6); g.stroke(); }
+      g.fillStyle = "rgba(40,20,8,.55)"; g.fillRect(x, r * rh, 2, rh);
+      x += len;
+    }
+    g.fillStyle = "rgba(40,20,8,.5)"; g.fillRect(0, r * rh, w, 2);
+  }
+  noise(g, w, h, 20000, .06, v => v > .5 ? "#fff" : "#000");
+});
+const RIM = { wiese: 0x7a4a26, arena: 0x1a1a22, nacht: 0x4a2a16 };
+
+// Kartenkante (Papierschichten) für den Stapel
+const edgeTex = r => canvasTex(paint(64, 64, (g, w, h) => { for (let y = 0; y < h; y += 4) { g.fillStyle = "#f4f6fb"; g.fillRect(0, y, w, 2.6); g.fillStyle = "#b4bccd"; g.fillRect(0, y + 2.6, w, 1.4); } }), r);
+
+// Richtungsring: zwei Bögen mit Pfeilspitzen, flach auf dem Tisch
+function ringCanvas(color) {
+  return paint(512, 512, (g, w) => {
+    const c = w / 2, r = w * .4;
+    g.lineCap = "round"; g.strokeStyle = color; g.fillStyle = color; g.lineWidth = w * .045;
+    g.shadowColor = color; g.shadowBlur = 18;
+    for (const a0 of [-Math.PI * .95, Math.PI * .05]) {
+      g.beginPath(); g.arc(c, c, r, a0, a0 + Math.PI * .7); g.stroke();
+      const a = a0 + Math.PI * .7, x = c + Math.cos(a) * r, y = c + Math.sin(a) * r, tx = -Math.sin(a), ty = Math.cos(a), nx = Math.cos(a), ny = Math.sin(a), s = w * .07;
+      g.beginPath(); g.moveTo(x + tx * s * 1.4, y + ty * s * 1.4); g.lineTo(x + nx * s, y + ny * s); g.lineTo(x - nx * s, y - ny * s); g.closePath(); g.fill();
+    }
+  });
+}
+
+// ---------- Karte als Objekt: Vorder- und Rückseite, Ecken über Alphatest rund ----------
+const cardGeo = new THREE.PlaneGeometry(CW, CH);
+const cardMats = new Map();
+function cardMat(map) {
+  if (!cardMats.has(map)) cardMats.set(map, new THREE.MeshPhysicalMaterial({ map, alphaTest: .5, roughness: .42, metalness: 0, clearcoat: .55, clearcoatRoughness: .3 }));
+  return cardMats.get(map);
+}
+function cardMesh(front, back) {
+  const g = new THREE.Group();
+  const mk = (map, flip) => { const m = new THREE.Mesh(cardGeo, cardMat(map));
+    if (flip) m.rotation.y = Math.PI; m.castShadow = true; m.receiveShadow = true; g.add(m); return m; };
+  mk(front, false); if (back) mk(back, true);
+  return g;
+}
+
+// Weiche Normalen für nicht indizierte Geometrie (ExtrudeGeometry): Ecken an gleicher Stelle teilen sich eine Normale,
+// sonst wirken Rundungen gestuft (jede Fase hart schattiert)
+function smoothNormals(geo) {
+  const p = geo.attributes.position, acc = new Map(), key = i => `${Math.round(p.getX(i) * 1e3)},${Math.round(p.getY(i) * 1e3)},${Math.round(p.getZ(i) * 1e3)}`;
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  for (let i = 0; i + 2 < p.count; i += 3) {
+    a.fromBufferAttribute(p, i); b.fromBufferAttribute(p, i + 1); c.fromBufferAttribute(p, i + 2);
+    c.sub(b); a.sub(b); c.cross(a);                       // Flächennormale, nach Fläche gewichtet
+    for (let k = 0; k < 3; k++) { const kk = key(i + k); const v = acc.get(kk); if (v) v.add(c); else acc.set(kk, c.clone()); }
+  }
+  const n = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) { const v = acc.get(key(i)).clone().normalize(); n[i * 3] = v.x; n[i * 3 + 1] = v.y; n[i * 3 + 2] = v.z; }
+  geo.setAttribute("normal", new THREE.BufferAttribute(n, 3));
+  return geo;
+}
+// Kissen: Kugel zu einem gewölbten Polster verformt (je Achse eigene „Eckigkeit“: klein = kastig, 1 = rund)
+function pillow(w, h, d, mat, ex = .3, ey = .3, ez = .75) {
+  const g = new THREE.SphereGeometry(1, 48, 32), p = g.attributes.position, f = (v, k) => Math.sign(v) * Math.pow(Math.abs(v), k);
+  for (let i = 0; i < p.count; i++) p.setXYZ(i, f(p.getX(i), ex) * w / 2, f(p.getY(i), ey) * h / 2, f(p.getZ(i), ez) * d / 2);
+  g.computeVertexNormals();
+  const m = new THREE.Mesh(g, mat); m.castShadow = m.receiveShadow = true; return m;
+}
+
+// Kontaktschatten: weicher dunkler Fleck auf dem Boden unter Möbeln (statt teurer Umgebungsverdeckung)
+let blobTex = null, edgeShadeTex = null;
+function contact(parent, x, y, z, w, d, op = .5) {
+  if (!blobTex) {
+    blobTex = new THREE.CanvasTexture(paint(128, 128, (g, s) => { const r = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
+      r.addColorStop(0, "rgba(0,0,0,1)"); r.addColorStop(.45, "rgba(0,0,0,.75)"); r.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = r; g.fillRect(0, 0, s, s); }));
+  }
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ map: blobTex, color: 0x000000, transparent: true, opacity: op, depthWrite: false }));
+  m.rotation.x = -Math.PI / 2; m.position.set(x, y, z); m.renderOrder = 1; parent.add(m); return m;
+}
+// senkrechter Verlauf (unten dunkel → oben klar) für Ecken zwischen Wand und Boden bzw. Abdunklung nach oben
+function shade(parent, w, h, op, flip) {
+  if (!edgeShadeTex) edgeShadeTex = new THREE.CanvasTexture(paint(4, 128, (g, w2, h2) => { const l = g.createLinearGradient(0, h2, 0, 0); l.addColorStop(0, "rgba(0,0,0,1)"); l.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = l; g.fillRect(0, 0, w2, h2); }));
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: edgeShadeTex, color: 0x000000, transparent: true, opacity: op, depthWrite: false }));
+  if (flip) m.rotation.z = Math.PI; m.renderOrder = 1; parent.add(m); return m;
+}
+
+// Abgerundeter Quader (für Sessel, Kissen)
+function rbox(w, h, d, r, mat) {
+  const s = new THREE.Shape(), x = -w / 2 + r, y = -h / 2 + r, iw = w - 2 * r, ih = h - 2 * r;
+  s.moveTo(x, y - r); s.lineTo(x + iw, y - r); s.quadraticCurveTo(x + iw + r, y - r, x + iw + r, y); s.lineTo(x + iw + r, y + ih);
+  s.quadraticCurveTo(x + iw + r, y + ih + r, x + iw, y + ih + r); s.lineTo(x, y + ih + r); s.quadraticCurveTo(x - r, y + ih + r, x - r, y + ih); s.lineTo(x - r, y); s.quadraticCurveTo(x - r, y - r, x, y - r);
+  const geo = new THREE.ExtrudeGeometry(s, { depth: Math.max(0.01, d - 2 * r), bevelEnabled: true, bevelSize: r, bevelThickness: r, bevelSegments: 4, curveSegments: 6 });
+  geo.translate(0, 0, -(d - 2 * r) / 2); smoothNormals(geo);
+  const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.receiveShadow = true; return m;
+}
+
+// Je Kulisse: Raumfarben (für die Spiegelungen), Sessel, Boden, Licht
+const LOOK = {
+  wiese: { wall: 0x9fd6ff, floor: 0x4f9e43, chair: 0xd9a441, rim: 0x7a4a26, sun: 0xfff1d6, hemi: [0xdff1ff, 0x5a7a40], fog: 0x6fae5a },
+  arena: { wall: 0x2a2440, floor: 0x24202e, chair: 0xc8323a, rim: 0x16161c, sun: 0xeef4ff, hemi: [0xbcd2ff, 0x2a2238], fog: 0x1a1724 },
+  stube: { wall: 0xd8c8ac, floor: 0x8a5a34, chair: 0x3b6b4f, rim: 0x5a3519, sun: 0xfff3e6, hemi: [0xf4f6ff, 0x5a4434], fog: 0x1c140f },
+  nacht: { wall: 0x2a1c14, floor: 0x3a2a20, chair: 0x1f6f6a, rim: 0x4a2a16, sun: 0xffd9a0, hemi: [0xffe2b8, 0x2a1a10], fog: 0x1a120c },
+};
+
+// Spiegelungen: kleiner Ersatzraum mit hellen Lampenflächen als Umgebungskarte
+function makeEnv(renderer, L) {
+  const es = new THREE.Scene();
+  es.add(new THREE.Mesh(new THREE.BoxGeometry(30, 16, 30), new THREE.MeshBasicMaterial({ color: L.wall, side: THREE.BackSide })));
+  const fl = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), new THREE.MeshBasicMaterial({ color: L.floor })); fl.rotation.x = -Math.PI / 2; fl.position.y = -7.9; es.add(fl);
+  const panel = (w, h, pos, rot, k) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffffff).multiplyScalar(k), side: THREE.DoubleSide })); m.position.copy(pos); m.rotation.set(...rot); es.add(m); };
+  panel(10, 10, new THREE.Vector3(0, 7.9, 0), [Math.PI / 2, 0, 0], 3);
+  panel(8, 5, new THREE.Vector3(0, 3, 14.9), [0, Math.PI, 0], 2);
+  panel(6, 4, new THREE.Vector3(-14.9, 3, -3), [0, Math.PI / 2, 0], 1.5);
+  const pm = new THREE.PMREMGenerator(renderer), env = pm.fromScene(es, 0.04).texture; pm.dispose(); return env;
+}
+
+// Zeichen in der Tischmitte (unter der Ablage): Kreislinien und die vier Kaskaden-Winkel, ganz dezent
+function emblem(canvas, theme) {
+  const g = canvas.getContext("2d"), w = canvas.width, cx = w / 2, cy = (1 - (Math.abs(MID_Z) / R + 1) / 2) * w;
+  const ink = theme === "wiese" || theme === "stube" ? "rgba(70,35,10,.22)" : "rgba(255,255,255,.16)";
+  g.strokeStyle = ink; g.lineWidth = w * .006; g.beginPath(); g.arc(cx, cy, w * .2, 0, 7); g.stroke();
+  g.lineWidth = w * .003; g.beginPath(); g.arc(cx, cy, w * .215, 0, 7); g.stroke();
+  g.lineCap = "round"; g.lineJoin = "round"; g.lineWidth = w * .022;
+  for (let i = 0; i < 4; i++) { const y = cy - w * .06 + i * w * .04; g.beginPath(); g.moveTo(cx - w * .055, y); g.lineTo(cx, y + w * .03); g.lineTo(cx + w * .055, y); g.stroke(); }
+  return canvas;
+}
+
+// ---------- Szene ----------
+// Plätze der Mitspieler mit Winkel (0 = gegenüber, negativ = links, positiv = rechts)
+export const SEAT_ANGLE = { top: 0, left: -60, right: 60, "top-left": -28, "top-right": 28 };
+// Reihe je Platz etwas versetzt (oben rechts neben dem Bild, seitlich nach vorn)
+const SEAT_SHIFT = { top: 2.0, left: -1.2, right: 1.2, "top-left": 0.8, "top-right": 0.8 };
+const FLOOR = -4.8;                               // Boden liegt eine Tischhöhe tiefer
+
+export async function createScene(host, { theme = "wiese", cam = {}, onSlow = null, onResize = null } = {}) {
+  const L = LOOK[theme] || LOOK.wiese;
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 1.05;
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.VSMShadowMap;
+  host.appendChild(renderer.domElement);
+  renderer.domElement.style.cssText = "position:absolute;inset:0;width:100%;height:100%;display:block";
+
+  const scene = new THREE.Scene();
+  scene.environment = makeEnv(renderer, L); scene.environmentIntensity = .55;
+  scene.fog = theme === "stube" ? new THREE.Fog(L.fog, 30, 70) : new THREE.Fog(L.fog, 22, 48);
+  scene.background = new THREE.Color(L.fog);
+  const camera = new THREE.PerspectiveCamera(cam.fov ?? 38, 1, 0.1, 100);
+  const camPos = new THREE.Vector3(cam.x ?? 0, cam.y ?? 8.0, cam.z ?? 5.8), camAt = new THREE.Vector3(cam.ax ?? 0, cam.ay ?? 0, cam.at ?? -1.1);
+  camera.position.copy(camPos); camera.lookAt(camAt);
+
+  // Licht: Himmelslicht + Hauptlicht schräg von vorn oben mit weichen Schatten (+ Lampe bei Nacht, Spot in der Arena)
+  scene.add(new THREE.HemisphereLight(L.hemi[0], L.hemi[1], theme === "nacht" ? .55 : theme === "stube" ? .2 : .85));
+  const sun = new THREE.DirectionalLight(L.sun, theme === "nacht" ? 1.0 : 1.7);
+  sun.position.set(2.5, 12, 5); sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: 1, far: 30 });
+  sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.01; sun.shadow.radius = 7; sun.shadow.blurSamples = 16;
+  scene.add(sun);
+  if (theme === "nacht") { const lamp = new THREE.PointLight(0xffc27a, 60, 18, 1.6); lamp.position.set(0, 7, -1.5); scene.add(lamp); }
+  if (theme === "arena") { const sp = new THREE.SpotLight(0xbfd8ff, 120, 30, .55, .6, 1.4); sp.position.set(0, 14, 2); sp.target.position.set(0, 0, -1.3); scene.add(sp, sp.target); }
+  if (theme === "stube") {
+    scene.environmentIntensity = .25;
+    // Deckenlampe: warmer Lichtkegel auf den Tisch, zum Raum hin fällt das Licht ab
+    // Sie ist hier das Hauptlicht mit Schatten (leicht von vorn rechts, damit Karten einen sichtbaren Schatten werfen);
+    // die gerichtete „Sonne“ würde den ganzen Raum gleich hell machen und bleibt nur als Hauch.
+    sun.intensity = .12; sun.castShadow = false;
+    const ceil = new THREE.SpotLight(0xffe2bc, 820, 50, .5, .85, 2); ceil.position.set(2, 15, 3.5); ceil.target.position.set(0, 0, -1.6); scene.add(ceil, ceil.target);
+    ceil.castShadow = true; ceil.shadow.mapSize.set(2048, 2048); ceil.shadow.bias = -.0006; ceil.shadow.normalBias = .01; ceil.shadow.radius = 6; ceil.shadow.blurSamples = 16;
+    ceil.shadow.camera.near = 6; ceil.shadow.camera.far = 30;
+    // Fensterlicht von links: kühl, schwach, wirft Schatten im ganzen Raum (Sessel, Regal, Lampe)
+    const win = new THREE.DirectionalLight(0xd2e2ff, .35); win.position.set(-18, 13, 4); win.target.position.set(2, FLOOR, -7);
+    win.castShadow = true; win.shadow.mapSize.set(2048, 2048); Object.assign(win.shadow.camera, { left: -26, right: 26, top: 22, bottom: -22, near: 1, far: 70 });
+    win.shadow.bias = -.0008; win.shadow.normalBias = .02; win.shadow.radius = 6; win.shadow.blurSamples = 12; scene.add(win, win.target);
+  }
+
+  // Boden mit Teppich bzw. Rasen
+  const gt = canvasTex(GROUND[theme](), renderer); gt.wrapS = gt.wrapT = THREE.RepeatWrapping; gt.repeat.setScalar(theme === "stube" ? 18 : 12);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshStandardMaterial({ map: gt, roughness: 1 }));
+  ground.rotation.x = -Math.PI / 2; ground.position.y = FLOOR; ground.receiveShadow = true; scene.add(ground);
+  if (theme === "stube") {
+    // Wohnzimmer: gemusterter Teppich mit Fransen, Wände mit Vertäfelung und Tapete, Bücherregal, Sideboard, Stehlampe
+    const rugTex = canvasTex(paint(1024, 1024, (g, w, h) => {
+      g.fillStyle = "#7c3326"; g.fillRect(0, 0, w, h);
+      const band = (m, wd, col) => { g.strokeStyle = col; g.lineWidth = wd; g.strokeRect(m, m, w - 2 * m, h - 2 * m); };
+      band(30, 44, "#e6d6b4"); band(74, 30, "#263552"); band(96, 6, "#e6d6b4"); band(120, 16, "#a3523a");
+      const dia = (x, y, s, fill, stroke) => { g.beginPath(); g.moveTo(x, y - s); g.lineTo(x + s, y); g.lineTo(x, y + s); g.lineTo(x - s, y); g.closePath(); g.fillStyle = fill; g.fill(); if (stroke) { g.strokeStyle = stroke; g.lineWidth = 3; g.stroke(); } };
+      for (let s = 80; s < w - 80; s += 28) { dia(s, 74, 7, "#e6d6b4"); dia(s, h - 74, 7, "#e6d6b4"); dia(74, s, 7, "#e6d6b4"); dia(w - 74, s, 7, "#e6d6b4"); }
+      g.save(); g.beginPath(); g.rect(132, 132, w - 264, h - 264); g.clip();
+      for (let j = 0; j < 14; j++) for (let i = 0; i < 14; i++) { const x = 132 + 32 + i * 64, y = 132 + 32 + j * 64; dia(x, y, 24, "#5e2219", "#c98a5a"); dia(x, y, 6, "#e6d6b4"); }
+      g.restore();
+      noise(g, w, h, 70000, .14, v => v > .5 ? "#fff" : "#000");
+    }), renderer);
+    const RW = 28, RD = 23, RZ = -2.5;
+    const rug = new THREE.Mesh(new THREE.BoxGeometry(RW, .08, RD), new THREE.MeshStandardMaterial({ map: rugTex, bumpMap: rugTex, bumpScale: 1.5, roughness: 1 }));
+    rug.position.set(0, FLOOR + .04, RZ); rug.receiveShadow = true; scene.add(rug);
+    const fr = canvasTex(paint(512, 32, (g, w, h) => { for (let x = 0; x < w; x += 4) { g.fillStyle = rnd() > .5 ? "#efe3c6" : "#d9c9a6"; g.fillRect(x, 0, 2, h * (.75 + rnd() * .25)); } }), renderer);
+    for (const sx of [-1, 1]) {
+      const f = new THREE.Mesh(new THREE.PlaneGeometry(RD, .7), new THREE.MeshStandardMaterial({ map: fr, alphaTest: .4, roughness: 1, side: THREE.DoubleSide }));
+      f.rotation.set(-Math.PI / 2, 0, sx * Math.PI / 2); f.position.set(sx * (RW / 2 + .34), FLOOR + .03, RZ); scene.add(f);
+    }
+    // Wände
+    const wallTex = canvasTex(paint(512, 512, (g, w, h) => {
+      g.fillStyle = "#6f8496"; g.fillRect(0, 0, w, h);
+      for (let x = 0; x < w; x += 64) { g.fillStyle = "rgba(255,255,255,.06)"; g.fillRect(x, 0, 30, h); }
+      for (let y = 0; y < h; y += 64) for (let x = 0; x < w; x += 64) {
+        const ox = x + 47 + ((y / 64) % 2 ? 0 : 0), oy = y + 32 + ((x / 64) % 2 ? 32 : 0);
+        g.fillStyle = "rgba(240,230,200,.16)"; g.beginPath(); g.ellipse(ox, oy, 6, 11, .5, 0, 7); g.fill(); g.beginPath(); g.ellipse(ox - 9, oy + 6, 4, 8, -.6, 0, 7); g.fill();
+      }
+      noise(g, w, h, 15000, .06, v => v > .5 ? "#fff" : "#000");
+    }), renderer);
+    wallTex.wrapS = wallTex.wrapT = THREE.RepeatWrapping;
+    const cream = new THREE.MeshStandardMaterial({ color: 0xefe6d2, roughness: .7 }), creamDark = new THREE.MeshStandardMaterial({ color: 0xe2d6bd, roughness: .7 });
+    const darkWood = new THREE.MeshPhysicalMaterial({ color: 0x4a2e1c, roughness: .5, clearcoat: .3 });
+    function wall(len, x, z, ry) {
+      const wg = new THREE.Group(); wg.position.set(x, FLOOR, z); wg.rotation.y = ry; scene.add(wg);
+      const wt = wallTex.clone(); wt.repeat.set(len / 6, 16 / 6); wt.needsUpdate = true;
+      const paper = new THREE.Mesh(new THREE.PlaneGeometry(len, 16), new THREE.MeshStandardMaterial({ map: wt, roughness: .9 })); paper.position.y = 4 + 8; wg.add(paper);
+      const wains = new THREE.Mesh(new THREE.BoxGeometry(len, 4, .3), cream); wains.position.set(0, 2, .15); wains.receiveShadow = true; wg.add(wains);
+      for (let px = -len / 2 + 1.8; px < len / 2 - 1.2; px += 3.2) { const pnl = rbox(2.6, 2.3, .14, .05, creamDark); pnl.position.set(px + 1.3, 2.1, .32); wg.add(pnl); }
+      const railM = new THREE.Mesh(new THREE.BoxGeometry(len, .25, .5), cream); railM.position.set(0, 4.05, .25); wg.add(railM);
+      const skirt = new THREE.Mesh(new THREE.BoxGeometry(len, .6, .45), darkWood); skirt.position.set(0, .3, .22); wg.add(skirt);
+      // Ecke Wand/Boden dunkler, Wand nach oben hin dunkler (Licht kommt von unten aus dem Raum)
+      const fs = shade(wg, len, 2.2, .35); fs.rotation.x = -Math.PI / 2; fs.rotation.z = Math.PI; fs.position.set(0, .03, 1.5);
+      const up = shade(wg, len, 12, .55, true); up.position.set(0, 4.3 + 6, .03);
+    }
+    wall(50, 0, -17, 0); wall(44, -22, 5, Math.PI / 2); wall(44, 22, 5, -Math.PI / 2);
+    // Bücherregal (rechts hinten)
+    const shelf = new THREE.Group(); shelf.position.set(9.5, FLOOR, -16.1); scene.add(shelf); contact(shelf, 0, .06, .3, 8.4, 3, .55);
+    const SW = 7, SH = 10, SD = 1.4;
+    for (const [w, h, d, x, y, z] of [[.25, SH, SD, -SW / 2, SH / 2, 0], [.25, SH, SD, SW / 2, SH / 2, 0], [SW + .25, .3, SD + .1, 0, SH, 0], [SW, SH, .1, 0, SH / 2, -SD / 2 + .05]]) {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), darkWood); b.position.set(x, y, z); b.castShadow = b.receiveShadow = true; shelf.add(b);
+    }
+    const bookCols = [0x8c2f2a, 0x2f4f6f, 0xc9a24a, 0x3f6b45, 0x6a3d6e, 0xd8cfb8, 0xb86a35, 0x24303f].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: .7 }));
+    for (let s = 0; s < 5; s++) {
+      const y = .3 + s * 2; const b = new THREE.Mesh(new THREE.BoxGeometry(SW, .14, SD), darkWood); b.position.set(0, y, 0); b.receiveShadow = true; shelf.add(b);
+      let x = -SW / 2 + .2;
+      while (x < SW / 2 - .5) {
+        if (rnd() < .08) { x += .5 + rnd() * .6; continue; }
+        const bw = .2 + rnd() * .22, bh = 1.15 + rnd() * .55, bd = .9 + rnd() * .3;
+        const bk = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), bookCols[Math.floor(rnd() * bookCols.length)]);
+        bk.position.set(x + bw / 2, y + .07 + bh / 2, .05); if (rnd() < .1) { bk.rotation.z = -.25; bk.position.x += .2; x += .25; }
+        bk.castShadow = true; shelf.add(bk); x += bw + .02;
+      }
+    }
+    // Sideboard (links hinten) mit Tischlampe und Vase
+    const sb = new THREE.Group(); sb.position.set(-9.5, FLOOR, -16); scene.add(sb);
+    const body = rbox(7, 3, 1.6, .08, darkWood); body.position.y = .5 + 1.5; sb.add(body); contact(sb, 0, .06, .2, 8.4, 3, .55);
+    for (const x of [-3.2, 3.2]) for (const z of [-.6, .6]) { const lg = new THREE.Mesh(new THREE.CylinderGeometry(.1, .06, .5, 10), darkWood); lg.position.set(x, .25, z); sb.add(lg); }
+    const brass = new THREE.MeshStandardMaterial({ color: 0xc8a04a, metalness: .8, roughness: .3 });
+    const doorM = new THREE.MeshPhysicalMaterial({ color: 0x6a4228, roughness: .45, clearcoat: .3 });
+    for (const x of [-2.25, 0, 2.25]) { const d = rbox(2.1, 2.6, .08, .03, doorM); d.position.set(x, 2, .82); sb.add(d); const kn = new THREE.Mesh(new THREE.SphereGeometry(.08, 10, 8), brass); kn.position.set(x + .8, 2.1, .9); sb.add(kn); }
+    const lampBase = new THREE.Mesh(new THREE.LatheGeometry([[0, 0], [.5, 0], [.55, .1], [.6, .6], [.35, 1.3], [.12, 1.5], [.08, 2.2], [0, 2.2]].map(([x, y]) => new THREE.Vector2(x, y)), 24), new THREE.MeshStandardMaterial({ color: 0x2f5d6e, roughness: .3 }));
+    lampBase.position.set(-2, 3.5, 0); lampBase.castShadow = true; sb.add(lampBase);
+    const shadeMat = new THREE.MeshStandardMaterial({ color: 0xf3e4c4, emissive: 0xffc98a, emissiveIntensity: .95, roughness: .9, side: THREE.DoubleSide });
+    const sh1 = new THREE.Mesh(new THREE.CylinderGeometry(.6, .95, .9, 28, 1, true), shadeMat); sh1.position.set(-2, 3.5 + 2.4, 0); sb.add(sh1);
+    const vase = new THREE.Mesh(new THREE.LatheGeometry([[0, 0], [.3, 0], [.45, .5], [.3, 1.1], [.18, 1.4], [.22, 1.5], [0, 1.5]].map(([x, y]) => new THREE.Vector2(x, y)), 24), new THREE.MeshStandardMaterial({ color: 0xe9e2d4, roughness: .35 }));
+    vase.position.set(1.8, 3.5, 0); vase.castShadow = true; sb.add(vase);
+    const tl1 = new THREE.PointLight(0xffc98a, 30, 14, 2); tl1.position.set(-2, 3.5 + 2.2, .6); sb.add(tl1);
+    // Stehlampe (links) mit warmem Licht
+    const fl = new THREE.Group(); fl.position.set(-14.5, FLOOR, -9); scene.add(fl);
+    const fb = new THREE.Mesh(new THREE.CylinderGeometry(.9, 1, .2, 32), brass); fb.position.y = .1; fl.add(fb); contact(fl, 0, .06, 0, 2.8, 2.8, .45);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(.08, .08, 9.4, 12), brass); pole.position.y = 4.8; fl.add(pole);
+    const sh2 = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.55, 1.6, 32, 1, true), shadeMat); sh2.position.y = 9.6; fl.add(sh2);
+    const fll = new THREE.PointLight(0xffc98a, 150, 30, 2); fll.position.y = 9.2; fl.add(fll);
+  } else if (theme !== "wiese") {
+    const rug = new THREE.Mesh(new THREE.CircleGeometry(R + 5, 96), new THREE.MeshStandardMaterial({ color: theme === "arena" ? 0x3b2f5c : 0x7a2f22, roughness: 1 }));
+    rug.rotation.x = -Math.PI / 2; rug.position.y = FLOOR + 0.02; rug.receiveShadow = true; scene.add(rug);
+    const band = new THREE.Mesh(new THREE.RingGeometry(R + 4.2, R + 4.6, 96), new THREE.MeshStandardMaterial({ color: theme === "arena" ? 0xd4af37 : 0xe0b060, roughness: .9 }));
+    band.rotation.x = -Math.PI / 2; band.position.y = FLOOR + 0.03; scene.add(band);
+  } else {
+    // Hecke rund um den Garten: abgerundete Blöcke mit Blatt-Textur und kleinen Blüten
+    const lt = canvasTex(paint(256, 256, (g, w, h) => {
+      g.fillStyle = "#2f6a2a"; g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 1400; i++) {
+        const v = rnd(); g.fillStyle = v > .66 ? "#5fa548" : v > .33 ? "#3f8636" : "#285d24";
+        g.save(); g.translate(rnd() * w, rnd() * h); g.rotate(rnd() * Math.PI); g.beginPath(); g.ellipse(0, 0, 3 + rnd() * 3, 1.6 + rnd() * 1.4, 0, 0, Math.PI * 2); g.fill(); g.restore();
+      }
+    }), renderer);
+    lt.wrapS = lt.wrapT = THREE.RepeatWrapping; lt.repeat.set(2, 1);
+    const hedgeMat = new THREE.MeshStandardMaterial({ map: lt, bumpMap: lt, bumpScale: 2, roughness: .95 });
+    const flowerCols = [0xffffff, 0xffd84a, 0xff8fb8, 0xf2f2ff].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: .6 }));
+    const flowerGeo = new THREE.IcosahedronGeometry(.11, 1);
+    const HR = R + 8.5, segs = 26;
+    for (let i = 0; i < segs; i++) {
+      const a = -Math.PI * .92 + i / (segs - 1) * Math.PI * 1.84, h = 2.6 + (i % 3) * .25;
+      const seg = new THREE.Group();
+      const b = rbox(2.4, h, 1.7, .6, hedgeMat); b.position.y = FLOOR + h / 2; seg.add(b);
+      for (let k = 0; k < 7; k++) {
+        const f = new THREE.Mesh(flowerGeo, flowerCols[(i + k) % 4]);
+        f.position.set((rnd() - .5) * 2, FLOOR + h * (.35 + rnd() * .6), .86); seg.add(f);
+      }
+      seg.position.set(Math.sin(a) * HR, 0, -Math.cos(a) * HR); seg.rotation.y = -a; scene.add(seg);
+    }
+  }
+
+  // Tisch: Platte (mit Zeichen), gedrechselter Rand, Säule
+  const surf = canvasTex(emblem(SURF[theme](), theme), renderer);
+  const top = new THREE.Mesh(new THREE.CircleGeometry(R, 160), new THREE.MeshStandardMaterial({ map: surf, roughness: theme === "wiese" || theme === "stube" ? .55 : .95, envMapIntensity: theme === "wiese" || theme === "stube" ? 1 : .3 }));
+  top.rotation.x = -Math.PI / 2; top.receiveShadow = true; scene.add(top);
+  // breiter, gepolsterter Rand: innen eine kleine Kante, dann ein runder Wulst, außen die Zarge
+  const prof = [[R - .02, -.02], [R + .03, .06], [R + .1, .1], [R + .18, .22], [R + .32, .33], [R + .5, .38], [R + .68, .35], [R + .82, .26], [R + .9, .1], [R + .91, -.08], [R + .86, -.22], [R + .74, -.3], [R + .72, -.9], [R + .6, -1.0]].map(([x, y]) => new THREE.Vector2(x, y));
+  const rimMat = new THREE.MeshPhysicalMaterial({ color: L.rim, roughness: theme === "arena" ? .5 : .32, clearcoat: theme === "arena" ? .2 : .7, clearcoatRoughness: .25 });
+  const rim = new THREE.Mesh(new THREE.LatheGeometry(prof, 200), rimMat); rim.castShadow = true; rim.receiveShadow = true; scene.add(rim);
+  const col = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.6, -FLOOR - 1.2, 48, 1, true), rimMat); col.position.y = (FLOOR - 1.2) / 2; scene.add(col);
+  contact(scene, 0, FLOOR + .1, -.2, 2 * R + 5, 2 * R + 4, .55);   // Tisch verschattet den Boden darunter
+
+  // Richtungsring: zwei plastische Bögen mit Pfeilspitzen, darunter ein weicher Schein
+  const ringMat = new THREE.MeshStandardMaterial({ color: 0x39d0c0, emissive: 0x39d0c0, emissiveIntensity: .5, roughness: .25, metalness: .1 });
+  const ring = new THREE.Group(), RR = 1.75, ARC = Math.PI * .7;
+  for (const s of [0, Math.PI]) {
+    const arc = new THREE.Mesh(new THREE.TorusGeometry(RR, .09, 14, 72, ARC), ringMat); arc.rotation.z = s; arc.castShadow = true; ring.add(arc);
+    const e = s + ARC, cone = new THREE.Mesh(new THREE.ConeGeometry(.22, .48, 20), ringMat);
+    cone.position.set(Math.cos(e) * RR, Math.sin(e) * RR, 0); cone.rotation.z = e; cone.castShadow = true; ring.add(cone);
+  }
+  const glowMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: .45, depthWrite: false, blending: THREE.AdditiveBlending });
+  const glow = new THREE.Mesh(new THREE.PlaneGeometry(4.3, 4.3), glowMat); ring.add(glow); glow.position.z = -.05;
+  const ringHolder = new THREE.Group(); ringHolder.add(ring); ringHolder.rotation.x = -Math.PI / 2; ringHolder.position.set(0, .09, MID_Z); scene.add(ringHolder);
+
+  const groups = { discard: new THREE.Group(), draw: new THREE.Group(), seats: new Map(), chairs: new Map() };
+  scene.add(groups.discard, groups.draw);
+
+  const backTex = await cardTex("back", BACK_SVG, renderer);
+  const faceTex = c => cardTex(`${c.k}:${c.c}:${c.v}:${c.c2 ?? ""}`, cardSvg(c), renderer);
+  const edge = edgeTex(renderer); edge.wrapS = edge.wrapT = THREE.RepeatWrapping;
+
+  // Ziehstapel: Block mit Papierkanten, oben die Rückseite, einzelne Karten leicht verschoben
+  const drawTopMat = cardMat(backTex).clone(); drawTopMat.emissive = new THREE.Color(0xffd84a); drawTopMat.emissiveIntensity = 0;
+  let drawGlow = false;
+  function setDraw(n) {
+    groups.draw.clear();
+    groups.draw.position.set(-3.2, 0, -3.5); groups.draw.rotation.y = 0.55; groups.draw.scale.setScalar(1.5);
+    if (!n) return;
+    const th = Math.max(0.03, Math.min(0.3, n * 0.0035));
+    const e = edge.clone(); e.repeat.set(1, th / 0.012); e.needsUpdate = true;
+    const side = new THREE.MeshStandardMaterial({ map: e, roughness: .8 });
+    const box = new THREE.Mesh(new THREE.BoxGeometry(CW * .97, th, CH * .97), [side, side, new THREE.MeshStandardMaterial({ color: 0xffffff }), side, side, side]);
+    box.position.y = th / 2; box.castShadow = box.receiveShadow = true; groups.draw.add(box);
+    for (const [k, dx, rz] of [[.35, .012, .03], [.7, -.01, -.025]]) { const b2 = box.clone(); b2.scale.y = .02; b2.position.set(dx, th * k, 0); b2.rotation.y = rz; groups.draw.add(b2); }
+    const t = cardMesh(backTex); t.children[0].material = drawTopMat; t.rotation.x = -Math.PI / 2; t.position.y = th + 0.002; groups.draw.add(t);
+  }
+  const setDrawGlow = on => { drawGlow = !!on; };
+
+  // Ablage: die obersten Karten flach, je Karte feste Drehung und Versatz
+  let discTok = 0;
+  async function setDiscard(items) {
+    const tok = ++discTok;
+    const ms = await Promise.all(items.map(it => faceTex(it.card)));
+    if (tok !== discTok) return;                                   // inzwischen kam ein neuerer Stand
+    groups.discard.clear();
+    items.forEach((it, i) => {
+      const m = cardMesh(ms[i], backTex); m.rotation.x = -Math.PI / 2;
+      const w = new THREE.Group(); w.add(m);
+      w.position.set(it.ox * CW, 0.006 + i * 0.006, it.oy * CH); w.rotation.y = -it.rot * Math.PI / 180;
+      groups.discard.add(w);
+    });
+    groups.discard.position.set(0, 0, MID_Z);
+    groups.discard.scale.setScalar(2.4);
+  }
+
+  // Clubsessel hinter jedem Mitspieler (eigenes Modell): gewölbte Rückenlehne mit Knopfheftung und Wulst,
+  // Rollarmlehnen, Sitzkissen, Sockel mit Keder, gedrechselte Holzfüße; Bezug wie Samt (Glanz an den Kanten)
+  const velTex = canvasTex(paint(256, 256, (g, w, h) => { g.fillStyle = "#e6e6e6"; g.fillRect(0, 0, w, h); noise(g, w, h, 40000, .35, v => v > .5 ? "#ffffff" : "#b8b8b8");
+    for (let i = 0; i < 40; i++) { g.strokeStyle = `rgba(255,255,255,${.05 + rnd() * .08})`; g.lineWidth = 4 + rnd() * 8; g.beginPath(); const x = rnd() * w, y = rnd() * h; g.moveTo(x, y); g.lineTo(x + 30 + rnd() * 40, y + 10 + rnd() * 30); g.stroke(); } }), renderer);
+  velTex.wrapS = velTex.wrapT = THREE.RepeatWrapping;
+  const velvet = new THREE.MeshPhysicalMaterial({ map: velTex, bumpMap: velTex, bumpScale: .35, color: L.chair, roughness: .75, sheen: 1, sheenRoughness: .45, sheenColor: new THREE.Color(L.chair).lerp(new THREE.Color(0xffffff), .45) });
+  const velvetDark = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(L.chair).multiplyScalar(.62), roughness: .8, sheen: .6, sheenRoughness: .5 });
+  const footMat = new THREE.MeshStandardMaterial({ color: 0x4a2c18, roughness: .45 });
+  const btnGeo = new THREE.SphereGeometry(.07, 10, 8);
+  function chair() {
+    const c = new THREE.Group(), add = (m, x, y, z) => { m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; c.add(m); return m; };
+    // Füße
+    for (const [x, z] of [[-1.8, 1.4], [1.8, 1.4], [-1.8, -1.4], [1.8, -1.4]]) add(new THREE.Mesh(new THREE.CylinderGeometry(.13, .08, .4, 14), footMat), x, .2, z);
+    // Sockel mit dunklem Keder oben
+    add(rbox(4.5, 1.05, 3.7, .3, velvet), 0, .4 + .52, 0);
+    const welt = add(rbox(4.56, .12, 3.76, .06, velvetDark), 0, 1.45, 0);
+    // Sitzkissen (leicht nach vorn überstehend)
+    add(pillow(2.95, .72, 3.0, velvet, .28, .8, .28), 0, 1.8, .45);
+    // Rückenlehne: Bogen hinter dem Sitz, aus einem Ringsegment hochgezogen
+    const r1 = 1.62, r2 = 2.08, A = 1.25, sh = new THREE.Shape();
+    sh.absarc(0, 0, r2, Math.PI / 2 - A, Math.PI / 2 + A, false); sh.absarc(0, 0, r1, Math.PI / 2 + A, Math.PI / 2 - A, true);
+    const bg = new THREE.ExtrudeGeometry(sh, { depth: 2.75, bevelEnabled: true, bevelSize: .14, bevelThickness: .14, bevelSegments: 4, curveSegments: 40 });
+    bg.rotateX(-Math.PI / 2);
+    // Lehne fällt nach vorn zu den Armlehnen hin ab (Höhe je Winkel), statt seitlich flach abgeschnitten zu enden
+    const BH = 2.89, AH = 2.0, ease = x => x * x * (3 - 2 * x);
+    const topAt = th => BH - (BH - AH) * ease(Math.min(1, Math.max(0, (Math.abs(th) - .4) / (A - .4))));
+    const bp = bg.attributes.position;
+    for (let i = 0; i < bp.count; i++) { const x = bp.getX(i), z = bp.getZ(i), y = bp.getY(i); bp.setY(i, Math.max(0, y) * topAt(Math.atan2(x, -z)) / BH + Math.min(0, y)); }
+    smoothNormals(bg);
+    const back = new THREE.Group(); back.position.set(0, 1.4, .25); back.rotation.x = -.06; c.add(back);
+    const bm = new THREE.Mesh(bg, velvet); bm.castShadow = bm.receiveShadow = true; back.add(bm);
+    // Wulst oben entlang der Lehnenkante bis auf die Armlehnen
+    const rm = (r1 + r2) / 2, pts = [];
+    for (let i = 0; i <= 24; i++) { const th = -A + i / 24 * 2 * A; pts.push(new THREE.Vector3(Math.sin(th) * rm, topAt(th) - .05, -Math.cos(th) * rm)); }
+    const roll = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 64, .3, 14, false), velvet); roll.castShadow = true; back.add(roll);
+    for (const e of [pts[0], pts[24]]) { const cap = new THREE.Mesh(new THREE.SphereGeometry(.3, 14, 10), velvet); cap.position.copy(e); back.add(cap); }
+    // loses Rückenkissen, leicht nach hinten gelehnt
+    const cush = pillow(2.9, 2.15, .85, velvet, .3, .3, .8); cush.position.set(0, 1.5, -(r1 - .14) + .45); cush.rotation.x = -.12; back.add(cush);
+    // Rollarmlehnen: Wange + liegende Rolle, vorn mit Zierscheibe
+    for (const sx of [-1, 1]) {
+      add(rbox(.85, 1.5, 3.3, .3, velvet), sx * 1.85, 1.45 + .62, .1);
+      const arm = add(new THREE.Mesh(new THREE.CylinderGeometry(.56, .56, 3.5, 28), velvet), sx * 1.95, 2.95, .2); arm.rotation.x = Math.PI / 2;
+      const disc = add(new THREE.Mesh(new THREE.CylinderGeometry(.59, .59, .06, 28), velvetDark), sx * 1.95, 2.95, 1.96); disc.rotation.x = Math.PI / 2;
+      add(new THREE.Mesh(btnGeo, footMat), sx * 1.95, 2.95, 2.0);
+    }
+    contact(c, 0, .1, -.1, 5.6, 5, .6);
+    return c;
+  }
+
+  // Mitspieler: Karten stehend vor dem Platz, leicht nach hinten gelehnt, zum Spieler gedreht (wir sehen die Rückseiten)
+  function setSeat(id, angle, n) {
+    let g = groups.seats.get(id);
+    if (!g) {
+      g = new THREE.Group(); scene.add(g); groups.seats.set(id, g);
+      // Sessel steht hinter dem Platz, seitlich etwas weiter hinten (im Bild oben in den Ecken)
+      const side = Math.abs(angle) > 40, a = angle * Math.PI / 180 * (side ? .97 : 1), ch = chair(), cr = R + (side ? 3.9 : 4.2);
+      ch.position.set(Math.sin(a) * cr, FLOOR, -Math.cos(a) * cr); ch.rotation.y = -a; ch.scale.setScalar(1.0); scene.add(ch); groups.chairs.set(id, ch);
+    }
+    g.clear();
+    const a = angle * Math.PI / 180, rad = RS * (Math.abs(angle) > 40 ? 0.84 : 0.7), HS = 1.65;
+    g.position.set(Math.sin(a) * rad, 0, -Math.cos(a) * rad);
+    // Blickrichtung: seitliche Spieler schauen quer über den Tisch (nicht zur Kamera), ihre Karten erscheinen schmal
+    g.rotation.y = -a * (Math.abs(angle) > 40 ? 1.3 : 1);
+    // Gehaltener Fächer: Karten auf einem leichten Bogen (Enden näher am Spieler), in der Kartenebene leicht aufgefächert.
+    // Seitlich dreht sich jede Karte nach vorn hin mehr zur Kamera: hinten fast hochkant und schmal, vorn fast frontal.
+    const isSide = Math.abs(angle) > 40, s = isSide ? Math.sign(angle) : 0;   // s: Richtung „nach vorn“ auf der lokalen x-Achse
+    const show = Math.min(n, 12), kmax = Math.max(1, (show - 1) / 2);
+    const spread = (isSide ? 2 : 3) * Math.PI / 180, step = CW * (isSide ? 0.56 : 0.46);
+    // Bogen: jede Karte steht tangential auf einem Kreis (Enden weiter hinten); die rechte Karte liegt immer
+    // eine Kartendicke weiter außen = obenauf. So schneiden sich die Karten nirgends.
+    const dPhi = (isSide ? Math.min(4.2, 25 / Math.max(1, show - 1)) : Math.min(4.5, 30 / Math.max(1, show - 1))) * Math.PI / 180;
+    const rho = step / dPhi, GAP = 0.028;
+    const hand = new THREE.Group(); hand.rotation.set(isSide ? -0.08 : -0.42, -s * 2.5 * Math.PI / 180, 0); hand.position.x = SEAT_SHIFT[id] ?? 0; hand.scale.setScalar(isSide ? 1.5 : 1.45); g.add(hand);
+    for (let i = 0; i < show; i++) {
+      const k = i - (show - 1) / 2, phi = k * dPhi, r = rho + (i - (show - 1) / 2) * GAP;
+      const pivot = new THREE.Group();
+      pivot.position.set(Math.sin(phi) * r, 0.05, Math.cos(phi) * r - rho);
+      pivot.rotation.z = -k * spread;
+      pivot.rotation.y = phi;
+      const m = cardMesh(backTex, null); m.position.y = CH / 2; pivot.add(m);
+      hand.add(pivot);
+    }
+  }
+
+  // Zeiger: weißes Dreieck außen am Ring, zeigt auf den Spieler am Zug (id "me" = unten)
+  const ptrShape = new THREE.Shape(); ptrShape.moveTo(0, .32); ptrShape.lineTo(-.24, -.16); ptrShape.lineTo(.24, -.16); ptrShape.closePath();
+  const ptr = new THREE.Mesh(new THREE.ExtrudeGeometry(ptrShape, { depth: .05, bevelEnabled: true, bevelSize: .03, bevelThickness: .03, bevelSegments: 2 }),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: .35, roughness: .3 }));
+  ptr.rotation.x = -Math.PI / 2; ptr.castShadow = true; scene.add(ptr);
+  let ptrTo = null;
+  function setTurn(id) {
+    ptr.visible = id != null; if (id == null) { ptrTo = null; return; }
+    const ang = id === "me" ? 180 : SEAT_ANGLE[id] ?? 0, a = ang * Math.PI / 180, r = RR + .55;
+    let rot = -a; while (rot - ptr.rotation.z > Math.PI) rot -= 2 * Math.PI; while (rot - ptr.rotation.z < -Math.PI) rot += 2 * Math.PI;
+    ptrTo = { x: Math.sin(a) * r, z: MID_Z - Math.cos(a) * r, rot };
+  }
+  setTurn("me");
+
+  // Requisiten im Raum: kleiner Beistelltisch mit Büchern (rechts hinten), Pflanze im Topf (links hinten)
+  const prop = new THREE.Group(); scene.add(prop);
+  const wood = new THREE.MeshPhysicalMaterial({ color: 0x8a5a34, roughness: .45, clearcoat: .4 });
+  const TX = 4.8, TZ = -9.45, TH = 3.6;
+  const tt = new THREE.Mesh(new THREE.CylinderGeometry(1.35, 1.35, .18, 48), wood); tt.position.set(TX, FLOOR + TH, TZ); tt.castShadow = tt.receiveShadow = true; prop.add(tt);
+  const tl = new THREE.Mesh(new THREE.LatheGeometry([[.0, 0], [.75, 0], [.8, .12], [.3, .35], [.18, .9], [.24, 2.2], [.16, 3.6], [.3, TH - .1], [0, TH - .1]].map(([x, y]) => new THREE.Vector2(x, y)), 24), wood);
+  tl.position.set(TX, FLOOR, TZ); tl.castShadow = true; prop.add(tl); contact(prop, TX, FLOOR + .1, TZ, 3.6, 3.6, .5);
+  const pages = new THREE.MeshStandardMaterial({ color: 0xf3ead6, roughness: .9 });
+  [[0x2f6d8f, 1.7, 1.2, .3, .15], [0xb8483a, 1.55, 1.1, .26, -.2], [0xe2b04a, 1.6, 1.15, .24, .3], [0x4e8a4a, 1.4, 1.0, .28, -.05]].reduce((y, [c, w, d, h, r]) => {
+    const bk = new THREE.Group(); bk.position.set(TX - .1, y + h / 2, TZ); bk.rotation.y = r; prop.add(bk);
+    const cover = new THREE.MeshPhysicalMaterial({ color: c, roughness: .55, clearcoat: .3 });
+    const top = rbox(w, .05, d, .02, cover); top.position.y = h / 2 - .025; bk.add(top);
+    const bot = rbox(w, .05, d, .02, cover); bot.position.y = -h / 2 + .025; bk.add(bot);
+    const spine = rbox(.07, h, d, .03, cover); spine.position.x = -w / 2 + .035; bk.add(spine);
+    const blk = new THREE.Mesh(new THREE.BoxGeometry(w - .12, h - .1, d - .08), pages); blk.position.x = .02; blk.castShadow = true; bk.add(blk);
+    return y + h;
+  }, FLOOR + TH + .09);
+  if (theme !== "wiese") {
+    const big = theme === "stube", pl = new THREE.Group(); pl.position.set(big ? 15 : -4.8, FLOOR, big ? -9 : -9.45); pl.scale.setScalar(big ? 1.8 : 1); prop.add(pl);
+    const pot = new THREE.Mesh(new THREE.LatheGeometry([[0, 0], [.62, 0], [.82, 1.5], [.92, 1.55], [.92, 1.72], [.85, 1.72], [0, 1.6]].map(([x, y]) => new THREE.Vector2(x, y)), 32),
+      new THREE.MeshStandardMaterial({ color: big ? 0xe9e2d4 : 0xc46a3c, roughness: big ? .35 : .8 }));
+    pot.castShadow = true; pl.add(pot); contact(pl, 0, .06, 0, 3, 3, .5);
+    // Blätter: schmale, gewölbte Blattflächen in einer Rosette, verschieden lang und geneigt
+    const leafShape = new THREE.Shape(); leafShape.moveTo(0, 0); leafShape.quadraticCurveTo(.32, .9, 0, 2); leafShape.quadraticCurveTo(-.32, .9, 0, 0);
+    const lg = new THREE.ShapeGeometry(leafShape, 10); const pos = lg.attributes.position;
+    for (let i = 0; i < pos.count; i++) { const x = pos.getX(i), y = pos.getY(i); pos.setZ(i, x * x * 1.2 - y * y * .06); }   // Mittelrippe + Überhang
+    lg.computeVertexNormals();
+    const lfs = [0x3e8a3a, 0x4f9e43, 0x2f6d2c].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: .6, side: THREE.DoubleSide }));
+    for (let i = 0; i < 18; i++) {
+      const l = new THREE.Mesh(lg, lfs[i % 3]), s = .85 + (i * 7 % 5) * .12; l.scale.setScalar(s);
+      const holder = new THREE.Group(); holder.position.y = 1.6; holder.rotation.y = i * 2.4; pl.add(holder);
+      l.rotation.x = -(.25 + (i % 4) * .2); l.castShadow = true; holder.add(l);
+    }
+  }
+
+  let dirKey = "";
+  const setRing = on => { ringHolder.visible = !!on; };
+  function setDir(dir, color) {
+    if (dirKey === dir + color) return; dirKey = dir + color;
+    ringMat.color.set(color); ringMat.emissive.set(color);
+    glowMat.map?.dispose(); glowMat.map = canvasTex(ringCanvas(color), renderer); glowMat.needsUpdate = true;
+    ring.scale.x = dir < 0 ? -1 : 1; ring.userData.dir = dir;
+  }
+
+  function resize() {
+    const w = host.clientWidth, h = host.clientHeight; if (!w || !h) return;
+    renderer.setSize(w, h, false); camera.aspect = w / h;
+    // schmalere Bildschirme: Kamera weiter weg, damit der Tisch in die Breite passt
+    const k = Math.max(0.85, Math.min(1.35, 2.17 / camera.aspect));
+    camera.position.copy(camPos).sub(camAt).multiplyScalar(k).add(camAt); camera.lookAt(camAt);
+    camera.updateProjectionMatrix();
+    onResize?.();                                                  // HTML-Anker neu auf die Szene legen
+  }
+  const ro = new ResizeObserver(resize); ro.observe(host); resize();
+
+  // Leistung beobachten: ruckelt es (langsames Gerät), erst die Auflösung senken, dann aufgeben (onSlow → flacher Tisch)
+  let last = performance.now(), frames = 0, acc = 0, stage = 0;
+  function watch(ms) {
+    if (!onSlow || stage > 1 || ++frames <= 30) return;
+    acc += ms;
+    if (frames < 120) return;
+    const avg = acc / 90; frames = 30; acc = 0;
+    if (stage === 0 && avg > 40 && renderer.getPixelRatio() > 1) { renderer.setPixelRatio(1); resize(); stage = 1; return; }
+    if (avg > 66) { stage = 2; renderer.setAnimationLoop(null); setTimeout(onSlow, 0); }
+  }
+  renderer.setAnimationLoop(t => {
+    watch(t - last);
+    if (stage > 1) return;
+    const dt = Math.min(.1, (t - last) / 1000); last = t; ringHolder.rotation.z -= (ring.userData.dir || 1) * dt * 0.35;
+    if (ptrTo) { const k = Math.min(1, dt * 8); ptr.position.x += (ptrTo.x - ptr.position.x) * k; ptr.position.z += (ptrTo.z - ptr.position.z) * k; ptr.position.y = .1 + Math.abs(Math.sin(t / 260)) * .08;
+      ptr.rotation.z += (ptrTo.rot - ptr.rotation.z) * k; }
+    drawTopMat.emissiveIntensity = drawGlow ? .18 + .17 * Math.sin(t / 220) : 0;
+    renderer.render(scene, camera);
+  });
+
+  // Platz eines Mitspielers (für Avatar und Fluganimationen) und Bildschirmpunkt eines Szenenpunkts
+  // Avatar sitzt hinter seiner Kartenreihe: seitlich weiter außen, gegenüber links neben der Reihe
+  const seatPoint = (id, up = 0.9) => { const ang = SEAT_ANGLE[id] ?? 0, a = ang * Math.PI / 180, side = Math.abs(ang) > 40, r = RS * (side ? 1.16 : 0.8);
+    return new THREE.Vector3(Math.sin(a) * r - (side ? 0 : 1.3), up, -Math.cos(a) * r); };
+  function project(v) { const p = v.clone().project(camera), r = renderer.domElement.getBoundingClientRect(); return { x: r.left + (p.x + 1) / 2 * r.width, y: r.top + (1 - p.y) / 2 * r.height }; }
+
+  // Bildschirm-Rechteck einer Gruppe (Ziehstapel) bzw. der obersten Ablagekarte; w = Breite in der Kartenmitte (für Flüge)
+  const rectOfPts = pts => { const s = pts.map(project), xs = s.map(q => q.x), ys = s.map(q => q.y), l = Math.min(...xs), tp = Math.min(...ys);
+    return new DOMRect(l, tp, Math.max(...xs) - l, Math.max(...ys) - tp); };
+  function drawRect() {
+    const b = new THREE.Box3().setFromObject(groups.draw);
+    if (b.isEmpty()) b.setFromCenterAndSize(groups.draw.position, new THREE.Vector3(1.2, .1, 1.2));
+    const pts = []; for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) pts.push(new THREE.Vector3(x, y, z));
+    return rectOfPts(pts);
+  }
+  function discardRect() {
+    const hw = CW * 1.2, hh = CH * 1.2, y = .03;
+    const r = rectOfPts([[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(([x, z]) => new THREE.Vector3(x, y, MID_Z + z)));
+    const a = project(new THREE.Vector3(-hw, y, MID_Z)), b = project(new THREE.Vector3(hw, y, MID_Z)); r.w = b.x - a.x;
+    return r;
+  }
+  return { setDraw, setDrawGlow, setDiscard, setSeat, setDir, setRing, setTurn, project, seatPoint, drawRect, discardRect, discardPoint: () => new THREE.Vector3(0, 0, MID_Z), drawPoint: () => groups.draw.position.clone(), resize, renderer, scene, camera,
+    dispose() { renderer.setAnimationLoop(null); ro.disconnect(); renderer.dispose(); renderer.domElement.remove(); } };
+}
