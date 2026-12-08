@@ -21,7 +21,7 @@ const ICON = {
   skip: `<svg viewBox="0 0 48 48" fill="none" stroke="#fff" stroke-width="5.5" stroke-linecap="round"><circle cx="24" cy="24" r="17"/><path d="M12 36L36 12"/></svg>`,
   rev: `<svg viewBox="0 0 48 48" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 20a15 15 0 0 1 26-7"/><path d="M38 6v8h-8"/><path d="M38 28a15 15 0 0 1-26 7"/><path d="M10 42v-8h8"/></svg>`,
 };
-const rotOf = id => ((id * 37) % 25) - 12;                        // feste „Wurf“-Drehung je Karte
+const rotOf = id => ((id * 37) % 49) - 24;                        // feste „Wurf“-Drehung je Karte
 const offOf = (id, k = 1) => [(((id * 53) % 23) - 11) * 0.9 * k, (((id * 29) % 17) - 8) * 0.7 * k].map(v => v.toFixed(1));   // fester Versatz in % der Karte
 // Sprüche & Emojis am Tisch (wie im Original mit 10 s Abklingzeit). Bots reagieren gelegentlich – reine Zierde, ohne Einfluss aufs Spiel.
 const EMOTE_CD = 10000;
@@ -201,7 +201,7 @@ function renderSnap(sn) {
       // seitlich: Karten stehen aufrecht an der Tischkante, leicht zur Mitte geneigt, schräg von der Seite gesehen;
       // das Band läuft von hinten innen nach vorn außen, vordere Karten sind näher und damit größer
       c.style.transformOrigin = row ? "50% 100%" : "";
-      c.style.transform = side ? `translate(${(side * (t * 150 - 40)).toFixed(1)}%, ${(t * 118).toFixed(1)}%) rotate(${(-side * 13).toFixed(1)}deg) perspective(520px) rotateY(${side * 54}deg) scale(${(0.82 + t * 0.3).toFixed(3)})`
+      c.style.transform = side ? `translate(${(side * (t * 150 - 40)).toFixed(1)}%, ${(t * 118).toFixed(1)}%) rotate(${(-side * 13).toFixed(1)}deg) perspective(520px) rotateY(${side * 54}deg) scale(${(1 + t * 0.45).toFixed(3)})`
         : row ? `translateX(${((i - (show - 1) / 2) * 30).toFixed(1)}%) perspective(520px) rotateX(26deg)`
         : `rotate(${((i - (show - 1) / 2) * spread).toFixed(1)}deg)`;
       if (partner && c.dataset.id !== String(ids[i])) { c.dataset.id = ids[i]; c.innerHTML = faceHtml(ids[i]); }
@@ -217,7 +217,7 @@ function renderSnap(sn) {
   if (mp.dataset.v !== String(pts)) { mp.dataset.v = pts; mp.innerHTML = `<b>${pts}</b> Pkt`; mp.setAttribute("aria-label", `Deine Handpunkte: ${pts}`); }
   // Ablage: die obersten Karten leicht verdreht
   const d = $("#discard");
-  d.innerHTML = sn.top.map((id, i) => { const last = i === sn.top.length - 1, [ox, oy] = offOf(id, last ? 0.3 : 1);
+  d.innerHTML = sn.top.map((id, i) => { const last = i === sn.top.length - 1, [ox, oy] = offOf(id, last ? 0.3 : 1.7);
     return `<div class="c" style="transform:translate(${ox}%,${oy}%) rotate(${rotOf(id)}deg)${last ? "" : ";filter:brightness(.88)"}">${faceHtml(id)}</div>`; }).join("");
   const dp = $("#drawpile"); dp.querySelector(".n").textContent = sn.drawN;
   dp.style.setProperty("--th", Math.max(2, Math.min(16, Math.round(sn.drawN / 6))) + "px");   // Stapelhöhe im 3D-Block

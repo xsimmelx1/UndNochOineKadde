@@ -1,6 +1,6 @@
 // Offline-Betrieb: Netz zuerst (damit Updates sofort ankommen), Cache als Rückfall ohne Verbindung.
 // Beim Installieren wird alles frisch vom Server geholt (nicht aus dem HTTP-Cache), damit kein alter Stand eingefroren wird.
-const V = "fk-0.12.0";
+const V = "fk-0.13.0";
 const FILES = ["./", "index.html", "manifest.webmanifest", "ui/style.css", "ui/app.js", "ui/table.js", "ui/cardart.js", "ui/fx.js", "ui/sound.js", "ui/store.js", "ui/modal.js", "ui/avatar.js",
   "engine/game.js", "engine/cards.js", "engine/rng.js", "engine/bots.js", "engine/modes.js", "engine/economy.js", "engine/progress.js",
   "assets/fonts/fredoka-latin.woff2", "assets/fonts/fredoka-latin-ext.woff2", "assets/icon.svg", "assets/icon-192.png", "assets/icon-512.png", "assets/icon-maskable-512.png",

@@ -889,3 +889,23 @@ body.tablemode::after { display: none; }
   .tabletop { top: 17%; }
   .seat .fan { perspective: none; }
 }
+
+/* ---------- v0.13 Kamera von oben: Tischplatte ist eine gekippte Scheibe in derselben Perspektive wie die Karten ---------- */
+@media (orientation: landscape) {
+  /* kein Himmel/Horizont mehr – der Blick geht von oben auf Tisch und Boden */
+  .table .scene { display: none !important; }
+  .table.th-wiese { background: radial-gradient(rgba(255,255,255,.07) 1px, transparent 1.6px) 0 0 / 9px 9px, radial-gradient(120% 90% at 50% 60%, #6cbf55, #3f8f3a 70%, #2c6e2c); }
+  .table.th-arena { background: radial-gradient(90% 80% at 50% 55%, #3a3346, #1b1724 70%, #0f0c16); }
+  .table.th-nacht { background: radial-gradient(90% 80% at 50% 50%, #3b2a22, #22160f 70%, #120b07); }
+  /* Scheibe: Mitte weit unten, Durchmesser 112vw; Kippung wie die Tischebene, Bretter/Filz laufen dadurch richtig in die Tiefe */
+  .tabletop { left: 50%; right: auto; top: calc(15% + 30vw); bottom: auto; width: 112vw; height: 112vw;
+    transform: translate(-50%, -50%) perspective(900px) rotateX(42deg); border-radius: 50%; }
+  .tabletop i { inset: 1.6vw; }
+  .th-wiese .tabletop i { background: radial-gradient(40% 40% at 50% 42%, rgba(255,246,220,.45), rgba(255,246,220,0) 100%),
+      repeating-linear-gradient(90deg, rgba(60,30,10,.18) 0 2px, rgba(0,0,0,0) 2px 7.5%),
+      linear-gradient(#e2b57c, #c98f55 55%, #a56c3a); }
+  .th-arena .tabletop i { background: radial-gradient(40% 40% at 50% 42%, rgba(220,240,255,.4), rgba(220,240,255,0) 100%),
+      radial-gradient(rgba(255,255,255,.06) 1px, transparent 1.5px) 0 0 / 5px 5px, radial-gradient(#3f8ff2, #2466d0 60%, #163f92); }
+  .th-nacht .tabletop i { background: radial-gradient(40% 40% at 50% 42%, rgba(255,226,160,.4), rgba(255,226,160,0) 100%),
+      radial-gradient(rgba(255,255,255,.05) 1px, transparent 1.5px) 0 0 / 5px 5px, radial-gradient(#2f8256, #1d5d3c 60%, #123d27); }
+}

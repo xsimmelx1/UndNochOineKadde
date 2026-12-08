@@ -1,11 +1,14 @@
 // Mini-Testgerüst: Headless-Chrome per DevTools-Protokoll, Handy-Größe, echte Daten aus cache.json (nur lokal)
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync, rmSync, readdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
 export async function open({w = 844, h = 390, port = 9333} = {}){
   const chrome = "C:/Program Files/Google/Chrome/Application/chrome.exe";
+  // alte Testprofile wegräumen: ein Lauf lässt sonst ~100 MB in %TEMP% liegen (hatte C: mit ~90 GB gefüllt)
+  for (const d of readdirSync(tmpdir())) if (d.startsWith("fkchrome-")) { const p = join(tmpdir(), d);
+    try { if (Date.now() - statSync(p).mtimeMs > 2 * 3600e3) rmSync(p, { recursive: true, force: true }); } catch {} }
   const prof = mkdtempSync(join(tmpdir(), "fkchrome-"));
   // Frisches Profil prüft sonst per Fehl-Anmeldung, ob das Windows-Passwort leer ist -> 10 Starts in 10 Min sperren das Konto
   try { const ls = JSON.parse(readFileSync(join(process.env.LOCALAPPDATA, "Google/Chrome/User Data/Local State"), "utf8"));
@@ -138,7 +141,7 @@ export async function open({w = 844, h = 390, port = 9333} = {}){
   })()`);
   const shot = async file => { await sleep(250); const r = await cmd("Page.captureScreenshot", {format: "png"}); writeFileSync(file, Buffer.from(r.result.data, "base64")); };
   const realErrors = () => [...new Set(errors)].filter(e => !/github|401|Failed to fetch|ERR_|sessionStorage/.test(e));
-  const close = () => { ws.close(); proc.kill(); };
+  const close = () => { ws.close(); proc.once("exit", () => { try { rmSync(prof, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch {} }); proc.kill(); };
   return {cmd, q, click, tap, tapAt, tapPick, playPick, tapFails, key, type, jsClick, audit, shot, errors, realErrors, close};
 }
 export async function goto(b, url, wait = 1500) { await b.cmd("Page.navigate", { url }); await sleep(wait); }
