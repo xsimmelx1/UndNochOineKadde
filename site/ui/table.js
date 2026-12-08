@@ -162,7 +162,7 @@ function buildDom() {
   hb.addEventListener("wheel", e => { if (!hb.classList.contains("scroll") || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return; hb.scrollLeft += e.deltaY; e.preventDefault(); }, { passive: false });
   keyActivate($("#drawpile"));
   $("#tMenu").onclick = () => menu();
-  initGl();
+  T.glP = initGl();
 }
 const themeOf = () => THEMES.includes(T.opts.settings?.theme) ? T.opts.settings.theme : THEMES[0];
 
@@ -193,6 +193,8 @@ async function initGl() {
     t.gl = S; t.glAngle = m.SEAT_ANGLE; t.glSeat = {}; t.glTop = null; t.glDraw = null;
     if (t.lastSnap) syncGl(t.lastSnap);
     tbl.classList.add("glready");
+    // erst fertig melden, wenn die ersten Bilder gezeichnet sind (das erste lädt noch Texturen auf die Grafikkarte)
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))));
   } catch (err) {
     console.error(err);
     if (T === t) { tbl.classList.remove("gl"); renderSnap(t.lastSnap || snapshot(t.s)); }
@@ -799,7 +801,7 @@ function landFx(id) {
 }
 async function animate(e) {
   const sn = e.snap, D = $("#discard"), P = $("#drawpile");
-  const dr = () => fx.rectOf(D), pr = () => fx.rectOf(P.querySelector(".c"));
+  const dr = () => fx.rectOf(D), pr = () => T?.gl ? T.gl.drawRect() : fx.rectOf(P.querySelector(".c"));   // 3D: Karte startet in Stapelgröße
   const handTarget = () => { const r = fx.rectOf($("#hand")); return r && cardRectAt(new DOMRect(r.left + r.width / 2 - 1, r.top + r.height / 2 - 1, 2, 2), 1.22); };
   const target = p => p === ME ? handTarget() : cardRectAt(seatRect(p), 0.5);
   switch (e.e) {
@@ -807,12 +809,26 @@ async function animate(e) {
       const empty = { ...sn, hands: sn.hands.map(() => []), top: [] };
       renderSnap(empty);
       await intro(); if (!T) return;
-      snd("shuffle"); await fx.riffle(P); await fx.riffle(P, 500);
+      // 3D-Tisch noch im Aufbau: kurz darauf warten, damit Mischen und Austeilen schon in der Szene laufen
+      if (T.glP && !T.gl) await Promise.race([T.glP, new Promise(r => setTimeout(r, 5000))]);
+      if (!T) return;
+      snd("shuffle");
+      if (T.gl) { await T.gl.shuffle(fx.dur(700)); await T.gl.shuffle(fx.dur(560)); } else { await fx.riffle(P); await fx.riffle(P, 500); }
       if (!T) return;
       T.ready = true;
-      const per = sn.hands[0].length, jobs = [];
+      const per = sn.hands[0].length, jobs = [], S = T.gl, got = Array(T.n).fill(0);
+      let pile = sn.drawN + per * T.n; if (S) { S.setDraw(pile); T.glDraw = pile; }
       for (let r = 0; r < per; r++) for (let i = 0; i < T.n; i++) {
         const p = (e.first + i) % T.n, k = r * T.n + i;
+        // 3D-Tisch: Bot-Karten fliegen in der Szene in den Fächer, der dabei Karte für Karte wächst; der Stapel wird kleiner
+        if (S && p !== ME && T.glSeat[p] !== undefined && !isPartner(p)) {
+          const pos = seatPos(p);
+          jobs.push(fx.wait(k * 34).then(() => { if (T?.gl !== S) return;
+            pile--; if (k % 4 === 3) { S.setDraw(pile); T.glDraw = pile; }
+            return S.dealTo(pos, fx.dur(420)).then(() => { if (T?.gl !== S) return; const show = Math.min(++got[p], 12); if (T.glSeat[p] !== show) { T.glSeat[p] = show; S.setSeat(pos, T.glAngle[pos] ?? 0, show); } }); }));
+          continue;
+        }
+        if (S) jobs.push(fx.wait(k * 34).then(() => { pile--; if (k % 4 === 3 && T?.gl === S) { S.setDraw(pile); T.glDraw = pile; } }));
         jobs.push(fx.fly(BACK_SVG, pr(), target(p), { ms: 420, delay: k * 34, arc: -70, rot0: ((k * 47) % 70) - 35, rot: p === ME ? 0 : 10, flipTo: p === ME ? faceHtml(sn.hands[ME][r]) : null }));
       }
       setTimeout(() => snd("deal"), fx.dur(200));
@@ -890,7 +906,7 @@ async function animate(e) {
       await fx.fly(e.p === ME ? faceHtml(e.id) : BACK_SVG, from, target(e.p), { ms: 320 });
       break;
     }
-    case "reshuffle": snd("shuffle"); fx.bubble("Neu gemischt", pr(), "", 900); await fx.riffle(P); break;
+    case "reshuffle": snd("shuffle"); fx.bubble("Neu gemischt", pr(), "", 900); await (T.gl ? T.gl.shuffle(fx.dur(700)) : fx.riffle(P)); break;
     case "end": renderSnap(sn); toggleEmotes(false); if (e.ranking[0] !== ME) botSay(e.ranking[0], BOT_SAY.win, 0.5); await reveal(e, sn); break;
   }
   renderSnap(sn);

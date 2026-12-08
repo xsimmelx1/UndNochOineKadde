@@ -215,6 +215,7 @@ const FLOOR = -4.8;                               // Boden liegt eine Tischhöhe
 export async function createScene(host, { theme = "wiese", cam = {}, onSlow = null, onResize = null } = {}) {
   const L = LOOK[theme] || LOOK.wiese;
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+  renderer.debug.checkShaderErrors = false;           // Fehlerprüfung würde auf jedes Programm warten (Sekunden beim Start)
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 1.05;
@@ -415,12 +416,51 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
 
   // Ziehstapel: Block mit Papierkanten, oben die Rückseite, einzelne Karten leicht verschoben
   const drawTopMat = cardMat(backTex).clone(); drawTopMat.emissive = new THREE.Color(0xffd84a); drawTopMat.emissiveIntensity = 0;
-  let drawGlow = false;
+  let drawGlow = false, drawTh = .1;
+
+  // Kleine Zeitsteuerung für Bewegungen in der Szene (läuft im Zeichen-Takt, Versprechen endet am Ziel)
+  const tweens = new Set();
+  const tween = (ms, step) => new Promise(res => { if (ms <= 1) { step(1); res(); return; } tweens.add({ t0: performance.now(), ms, step, res }); });
+  const easeIO = k => k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+  const flyCard = () => { const c = cardMesh(backTex); c.children[0].castShadow = false; return c; };
+
+  // Mischen am Stapel: er teilt sich in zwei Hälften, die sich zur Mitte hin aufwölben,
+  // dann fallen die Karten abwechselnd von links und rechts zurück (Riffle)
+  function shuffle(ms = 700) {
+    const pile = groups.draw, old = [...pile.children]; if (!old.length) return Promise.resolve();
+    old.forEach(o => o.visible = false);
+    const N = 14, th = drawTh, cards = [];
+    for (let i = 0; i < N; i++) { const w = new THREE.Group(), c = flyCard(); c.rotation.x = -Math.PI / 2; w.add(c); pile.add(w); cards.push(w); }
+    const place = k => cards.forEach((w, i) => {
+      const side = i % 2 ? 1 : -1, y0 = CT / 2 + i / N * th, yS = CT / 2 + Math.floor(i / 2) / (N / 2) * th + .04;
+      const a = easeIO(Math.min(1, k / .32)), t0 = .36 + i / N * .44, b = easeIO(Math.max(0, Math.min(1, (k - t0) / .16))), m = a * (1 - b);
+      w.position.set(side * CW * .62 * m, y0 + (yS - y0) * m + Math.sin(Math.PI * b) * .03, 0);
+      w.rotation.z = -side * .2 * m;                                  // innere Kanten oben: die Hälften wölben sich
+    });
+    place(0);
+    return tween(ms, place).then(() => { cards.forEach(w => pile.remove(w)); old.forEach(o => o.visible = true); });
+  }
+
+  // Austeilen: eine Karte fliegt im Bogen vom Stapel in den Fächer eines Mitspielers und richtet sich dabei auf
+  const V = () => new THREE.Vector3(), Q = () => new THREE.Quaternion();
+  function dealTo(id, ms = 420) {
+    const hand = groups.seats.get(id)?.children[0]; if (!hand) return Promise.resolve();
+    groups.draw.updateMatrixWorld(); hand.updateMatrixWorld();
+    const c = flyCard(); scene.add(c);
+    const p0 = groups.draw.localToWorld(new THREE.Vector3(0, drawTh + CT, 0)), q0 = groups.draw.getWorldQuaternion(Q()).multiply(Q().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0)));
+    const p1 = hand.localToWorld(new THREE.Vector3(0, CH / 2, 0)), q1 = hand.getWorldQuaternion(Q()), s0 = groups.draw.scale.x, s1 = hand.getWorldScale(V()).x;
+    const lift = .45 + p0.distanceTo(p1) * .05;               // flacher Bogen, bleibt unter den Profilbildern
+    const step = k => { const e = 1 - Math.pow(1 - k, 3);
+      c.position.lerpVectors(p0, p1, e); c.position.y += Math.sin(Math.PI * e) * lift;
+      c.quaternion.slerpQuaternions(q0, q1, Math.min(1, e * 1.15)); c.scale.setScalar(s0 + (s1 - s0) * e); };
+    step(0);
+    return tween(ms, step).then(() => scene.remove(c));
+  }
   function setDraw(n) {
     groups.draw.clear(); reshadow();
     groups.draw.position.set(-3.2, 0, -3.5); groups.draw.rotation.y = 0.55; groups.draw.scale.setScalar(1.5);
     if (!n) return;
-    const th = Math.max(0.03, Math.min(0.3, n * 0.0035));
+    const th = Math.max(0.03, Math.min(0.3, n * 0.0035)); drawTh = th;
     const e = edge.clone(); e.repeat.set(1, th / 0.012); e.needsUpdate = true;
     const side = new THREE.MeshStandardMaterial({ map: e, roughness: .8 });
     const box = new THREE.Mesh(new THREE.BoxGeometry(CW * .97, th, CH * .97), [side, side, new THREE.MeshStandardMaterial({ color: 0xffffff }), side, side, side]);
@@ -619,6 +659,12 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
     if (stage === 0 && avg > 40 && renderer.getPixelRatio() > 1) { renderer.setPixelRatio(1); resize(); reshadow(); stage = 1; return; }
     if (avg > 66) { stage = 2; renderer.setAnimationLoop(null); setTimeout(onSlow, 0); }
   }
+  // Grafik-Programme vorab im Hintergrund übersetzen: sonst hält das erste Bild die Seite mehrere Sekunden an
+  // (genau während Mischen und Austeilen). Karten, Ziehstapel-Glanz und Kartenschatten kommen dafür kurz mit hinein.
+  const warm = new THREE.Group(), wt = cardMesh(backTex); wt.children[0].material = [drawTopMat, edgeMat];
+  warm.add(cardMesh(backTex), wt, new THREE.Mesh(cardShadowGeo, cardShadowMat)); warm.position.set(0, -50, 0); scene.add(warm);
+  try { await renderer.compileAsync(scene, camera); } catch { }
+  scene.remove(warm);
   renderer.setAnimationLoop(t => {
     watch(t - last);
     if (stage > 1) return;
@@ -626,6 +672,7 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
     if (ptrTo) { const k = Math.min(1, dt * 8); ptr.position.x += (ptrTo.x - ptr.position.x) * k; ptr.position.z += (ptrTo.z - ptr.position.z) * k; ptr.position.y = .1 + Math.abs(Math.sin(t / 260)) * .08;
       ptr.rotation.z += (ptrTo.rot - ptr.rotation.z) * k; }
     drawTopMat.emissiveIntensity = drawGlow ? .18 + .17 * Math.sin(t / 220) : 0;
+    for (const tw of tweens) { const k = Math.min(1, (performance.now() - tw.t0) / tw.ms); tw.step(k); if (k >= 1) { tweens.delete(tw); tw.res(); } }
     renderer.render(scene, camera);
   });
 
@@ -650,6 +697,6 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
     const a = project(new THREE.Vector3(-hw, y, MID_Z)), b = project(new THREE.Vector3(hw, y, MID_Z)); r.w = b.x - a.x;
     return r;
   }
-  return { setDraw, setDrawGlow, setDiscard, setSeat, setDir, setRing, setTurn, project, seatPoint, drawRect, discardRect, discardPoint: () => new THREE.Vector3(0, 0, MID_Z), drawPoint: () => groups.draw.position.clone(), resize, renderer, scene, camera,
+  return { shuffle, dealTo, setDraw, setDrawGlow, setDiscard, setSeat, setDir, setRing, setTurn, project, seatPoint, drawRect, discardRect, discardPoint: () => new THREE.Vector3(0, 0, MID_Z), drawPoint: () => groups.draw.position.clone(), resize, renderer, scene, camera,
     dispose() { renderer.setAnimationLoop(null); ro.disconnect(); renderer.dispose(); renderer.domElement.remove(); } };
 }
