@@ -11,7 +11,9 @@ const layer = () => document.getElementById("layer");
 const done = anim => anim.finished || new Promise(r => { anim.onfinish = r; anim.oncancel = r; });
 
 // Karte von Rechteck a nach Rechteck b fliegen lassen (Bogen + Drehung)
-export function fly(html, a, b, { ms = 380, rot = 0, rot0 = 0, arc = -40, delay = 0, scale1 = 1, flipTo = null } = {}) {
+export const TILT = 48;                                        // Neigung der Tischebene (Grad) – wie .mid im CSS
+export const LAND = () => matchMedia("(orientation: landscape)").matches;
+export function fly(html, a, b, { ms = 380, rot = 0, rot0 = 0, arc = -40, delay = 0, scale1 = 1, flipTo = null, lay = 0, pop = 1.1 } = {}) {
   if (!a || !b) return Promise.resolve();
   const el = document.createElement("div");
   el.className = "fly"; el.innerHTML = html;
@@ -19,12 +21,14 @@ export function fly(html, a, b, { ms = 380, rot = 0, rot0 = 0, arc = -40, delay 
   layer().appendChild(el);
   const sx = b.width / a.width * scale1, sy = b.height / a.height * scale1;
   const dx = b.left - a.left + (b.width - a.width) / 2, dy = b.top - a.top + (b.height - a.height) / 2;
-  const t = (x, y, r, s1, s2, rx, ry) => `translate(${a.left + x}px, ${a.top + y}px) perspective(700px) rotate(${r}deg) rotateX(${rx}deg) rotateY(${ry}deg) scale(${s1}, ${s2})`;
-  const ry = flipTo ? 90 : (dx > 0 ? -14 : 14);
+  // Reihenfolge wie am Tisch: erst in der Kartenebene drehen, dann kippen (lay = flach auf die Tischebene legen)
+  const t = (x, y, r, s1, s2, rx, ry) => `translate(${a.left + x}px, ${a.top + y}px) perspective(1000px) rotateX(${rx}deg) rotate(${r}deg) rotateY(${ry}deg) scale(${s1}, ${s2})`;
+  const ry = flipTo ? 90 : (dx > 0 ? -14 : 14), lx = lay && LAND() ? lay : 0;
   const anim = el.animate([
     { transform: t(0, 0, rot0, 1, 1, 0, 0) },
-    { transform: t(dx * 0.5, dy * 0.5 + arc, (rot0 + rot) / 2, (1 + sx) / 2 * 1.1, (1 + sy) / 2 * 1.1, -18, ry), offset: 0.5 },
-    { transform: t(dx, dy, rot, sx, sy, 0, 0) },
+    { transform: t(dx * 0.5, dy * 0.5 + arc, (rot0 + rot) / 2, (1 + sx) / 2 * pop, (1 + sy) / 2 * pop, -16, ry), offset: 0.5 },
+    ...(lx ? [{ transform: t(dx * 0.92, dy * 0.92 - 6, rot, sx * 1.06, sy * 1.06, lx * 0.55, 0), offset: 0.8 }] : []),
+    { transform: t(dx, dy, rot, sx, sy, lx, 0) },
   ], { duration: dur(ms), delay: dur(delay), easing: "cubic-bezier(.3,.7,.4,1)", fill: "both" });
   if (flipTo) setTimeout(() => { el.innerHTML = flipTo; }, dur(delay + ms * 0.5));
   return done(anim).then(() => el.remove(), () => el.remove());
@@ -118,13 +122,14 @@ export function stamp(html, r, { cls = "", ms = 950, to = null, size = 110, spin
 }
 
 // Aufprall-Ring in Kartenfarbe (z. B. wenn eine Karte auf der Ablage landet)
-export function ring(color, r, { size = 1.9, ms = 520 } = {}) {
+export function ring(color, r, { size = 1.9, ms = 520, flat = false } = {}) {
   if (!r || reduced()) return;
   const el = document.createElement("div"); el.className = "impact";
   const d = Math.max(r.width, r.height) * 1.1;
   Object.assign(el.style, { left: r.left + r.width / 2 - d / 2 + "px", top: r.top + r.height / 2 - d / 2 + "px", width: d + "px", height: d + "px", borderColor: color, boxShadow: `0 0 18px ${color}, inset 0 0 12px ${color}` });
   document.body.appendChild(el);
-  done(el.animate([{ transform: "scale(.6)", opacity: 0.95 }, { transform: `scale(${size})`, opacity: 0 }], { duration: dur(ms), easing: "ease-out" })).then(() => el.remove(), () => el.remove());
+  const base = flat && LAND() ? "perspective(1000px) rotateX(58deg) " : "";
+  done(el.animate([{ transform: base + "scale(.6)", opacity: 0.95 }, { transform: base + `scale(${size})`, opacity: 0 }], { duration: dur(ms), easing: "ease-out" })).then(() => el.remove(), () => el.remove());
 }
 
 // Funken-Strahlen rund um ein Rechteck

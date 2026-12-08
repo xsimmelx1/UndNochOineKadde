@@ -169,7 +169,7 @@ const esc = t => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "
 const isPartner = p => !!T.s.cfg.teams && p !== ME && team(T.s, p) === team(T.s, ME);
 const seatEl = p => p === ME ? $("#meinfo .avatar") : $(`.seat[data-seat="${p}"] .avatar`);
 const seatRect = p => fx.rectOf(seatEl(p));
-const cardW = () => $("#discard")?.getBoundingClientRect().width / 1.15 || 62;
+const cardW = () => ($("#discard")?.offsetWidth || 71.3) / 1.15;
 const cardRectAt = (r, k = 1) => r && fx.centerRect(r, cardW() * k, cardW() * 1.5 * k);
 const faceHtml = id => cardSvg(T.s.cards[id]);
 
@@ -196,8 +196,8 @@ function renderSnap(sn) {
     const len = Math.min(1, (show - 1) / 7);                       // wenige Karten → kürzeres Band
     [...fan.children].forEach((c, i) => {
       const t = show > 1 ? i / (show - 1) * len : 0;
-      c.style.transform = side ? `translate(${(side * t * 90).toFixed(1)}%, ${(t * 150).toFixed(1)}%) rotate(${(side * (14 + t * 26)).toFixed(1)}deg)`
-        : `rotate(${((i - (show - 1) / 2) * spread).toFixed(1)}deg)`;
+      c.style.transform = side ? `translate(${(side * t * 90).toFixed(1)}%, ${(t * 150).toFixed(1)}%) rotate(${(side * (14 + t * 26)).toFixed(1)}deg) perspective(420px) rotateY(${side * 1 * 32}deg)`
+        : `rotate(${((i - (show - 1) / 2) * spread).toFixed(1)}deg)${LAND?.matches && !partner ? " perspective(420px) rotateX(24deg)" : ""}`;
       if (partner && c.dataset.id !== String(ids[i])) { c.dataset.id = ids[i]; c.innerHTML = faceHtml(ids[i]); }
     });
     if (partner) { fan.setAttribute("role", "img"); fan.setAttribute("aria-label", `Karten von ${T.opts.names[p]}: ` + ids.map(id => cardLabel(T.s.cards[id])).join(", ")); }
@@ -214,6 +214,7 @@ function renderSnap(sn) {
   d.innerHTML = sn.top.map((id, i) => { const last = i === sn.top.length - 1, [ox, oy] = offOf(id, last ? 0.3 : 1);
     return `<div class="c" style="transform:translate(${ox}%,${oy}%) rotate(${rotOf(id)}deg)${last ? "" : ";filter:brightness(.88)"}">${faceHtml(id)}</div>`; }).join("");
   const dp = $("#drawpile"); dp.querySelector(".n").textContent = sn.drawN;
+  dp.style.setProperty("--th", Math.max(2, Math.min(16, Math.round(sn.drawN / 6))) + "px");   // Stapelhöhe im 3D-Block
   dp.style.opacity = sn.drawN ? 1 : 0.35;
   const col = PAL[sn.color] || PAL[0];
   $(".colorring").style.setProperty("--cc", col.b);
@@ -700,7 +701,7 @@ async function intro() {
 function landFx(id) {
   if (!T) return;                                                 // Tisch wurde während des Flugs geschlossen
   const D = $("#discard"), c = T.s.cards[id];
-  fx.ring(isWild(c) ? "#ffffff" : (PAL[c.c] || PAL[0]).b, fx.rectOf(D));
+  fx.ring(isWild(c) ? "#ffffff" : (PAL[c.c] || PAL[0]).b, fx.rectOf(D), { flat: true });
   fx.pulse(D, 1.07);
 }
 async function animate(e) {
@@ -725,21 +726,22 @@ async function animate(e) {
       await Promise.all(jobs);
       break;
     }
-    case "start": await fx.fly(BACK_SVG, pr(), cardRectAt(dr(), 1.15), { ms: 420, rot: rotOf(e.card), flipTo: faceHtml(e.card) }); snd("card"); if (T) T.clockOn = !!T.s.cfg.matchTime; break;
+    case "start": await fx.fly(BACK_SVG, pr(), cardRectAt(dr(), 1.15), { ms: 420, rot: rotOf(e.card), flipTo: faceHtml(e.card), lay: fx.TILT }); snd("card"); if (T) T.clockOn = !!T.s.cfg.matchTime; break;
     case "play": case "jump": {
       if (e.e === "jump") { fx.bubble("Reingeworfen!", seatRect(e.p), "gold"); break; }
       const el = e.p === ME ? T.handEls.get(e.id) : null;
       const from = el ? fx.rectOf(el) : cardRectAt(seatRect(e.p), 0.5);
       if (el) el.style.visibility = "hidden";
-      if (el) await fx.fly(faceHtml(e.id), from, cardRectAt(dr(), 1.15), { ms: 340, rot: rotOf(e.id), arc: -34 });
-      else await fx.fly(BACK_SVG, from, cardRectAt(dr(), 1.15), { ms: 440, rot: rotOf(e.id), rot0: -30, arc: -60, flipTo: faceHtml(e.id) });
+      // eigene Karte: kommt groß zur Kamera und klappt dann flach auf den Stapel
+      if (el) await fx.fly(faceHtml(e.id), from, cardRectAt(dr(), 1.15), { ms: 420, rot: rotOf(e.id), arc: -46, pop: 1.35, lay: fx.TILT });
+      else await fx.fly(BACK_SVG, from, cardRectAt(dr(), 1.15), { ms: 460, rot: rotOf(e.id), rot0: -30, arc: -60, flipTo: faceHtml(e.id), pop: 1.25, lay: fx.TILT });
       snd("card"); landFx(e.id);
       break;
     }
     case "clear": {
       renderSnap(sn);
       const src = cardRectAt(seatRect(e.p), 0.5);
-      await Promise.all(e.ids.slice(0, 10).map((id, i) => fx.fly(faceHtml(id), src, cardRectAt(dr(), 1.15), { ms: 300, delay: i * 70, rot: rotOf(id) })));
+      await Promise.all(e.ids.slice(0, 10).map((id, i) => fx.fly(faceHtml(id), src, cardRectAt(dr(), 1.15), { ms: 300, delay: i * 70, rot: rotOf(id), lay: fx.TILT })));
       fx.bubble(`${e.ids.length} Karte${e.ids.length > 1 ? "n" : ""} weg!`, dr(), "green");
       break;
     }
