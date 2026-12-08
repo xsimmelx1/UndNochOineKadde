@@ -18,7 +18,7 @@ const STYLE = fetch(new URL("../assets/fonts/fredoka-latin.woff2", import.meta.u
   .then(b => new Promise(res => { const f = new FileReader(); f.onload = () => res(f.result); f.readAsDataURL(b); }))
   .then(url => `<style>@font-face{font-family:Fredoka;src:url(${url}) format("woff2");font-weight:300 700}.cd-t{font-family:Fredoka,system-ui,sans-serif;font-weight:700;fill:#fff;text-anchor:middle;stroke:#141414;stroke-width:3.6px;stroke-linejoin:round;paint-order:stroke}</style>`)
   .catch(() => "");
-async function svgToCanvas(svg, w = 256, h = 384) {
+async function svgToCanvas(svg, w = 384, h = 576) {
   const style = await STYLE;
   let s = svg.replace("<svg ", `<svg width="${w}" height="${h}" `);
   s = s.includes("<defs>") ? s.replace("<defs>", style + "<defs>" + DEFS) : s.replace(/(<svg[^>]*>)/, `$1${style}<defs>${DEFS}</defs>`);
@@ -36,7 +36,7 @@ function canvasTex(canvas, renderer) {
   return t;
 }
 async function cardTex(key, svg, renderer) {
-  if (!texCache.has(key)) texCache.set(key, svgToCanvas(svg).then(c => canvasTex(c, renderer)));
+  if (!texCache.has(key)) texCache.set(key, svgToCanvas(svg).then(c => { const t = canvasTex(c, renderer); renderer.initTexture(t); return t; }));
   return texCache.get(key);
 }
 
@@ -97,30 +97,39 @@ const edgeTex = r => canvasTex(paint(64, 64, (g, w, h) => { for (let y = 0; y < 
 
 // Richtungsring: zwei Bögen mit Pfeilspitzen, flach auf dem Tisch
 function ringCanvas(color) {
+  // weicher Schein genau unter den beiden Bögen (Bildwinkel = -Szenenwinkel, Radius wie RR auf der 4,3 breiten Fläche)
   return paint(512, 512, (g, w) => {
-    const c = w / 2, r = w * .4;
-    g.lineCap = "round"; g.strokeStyle = color; g.fillStyle = color; g.lineWidth = w * .045;
-    g.shadowColor = color; g.shadowBlur = 18;
-    for (const a0 of [-Math.PI * .95, Math.PI * .05]) {
-      g.beginPath(); g.arc(c, c, r, a0, a0 + Math.PI * .7); g.stroke();
-      const a = a0 + Math.PI * .7, x = c + Math.cos(a) * r, y = c + Math.sin(a) * r, tx = -Math.sin(a), ty = Math.cos(a), nx = Math.cos(a), ny = Math.sin(a), s = w * .07;
-      g.beginPath(); g.moveTo(x + tx * s * 1.4, y + ty * s * 1.4); g.lineTo(x + nx * s, y + ny * s); g.lineTo(x - nx * s, y - ny * s); g.closePath(); g.fill();
-    }
+    const c = w / 2, r = w * 1.75 / 4.3;
+    g.lineCap = "round"; g.strokeStyle = color; g.lineWidth = w * .05; g.shadowColor = color; g.shadowBlur = 30; g.globalAlpha = .55;
+    for (const s of [0, Math.PI]) { g.beginPath(); g.arc(c, c, r, -(s + Math.PI * .7), -s); g.stroke(); }
   });
 }
 
-// ---------- Karte als Objekt: Vorder- und Rückseite, Ecken über Alphatest rund ----------
-const cardGeo = new THREE.PlaneGeometry(CW, CH);
+// ---------- Karte als Körper: abgerundete Platte mit Dicke, Bild oben und unten, Papierkante rundum ----------
+// Die Ecken sind echte Geometrie (Radius wie in der Kartenzeichnung, 8 von 100), dadurch glatt statt gezackt.
+const CT = 0.012, CR = CW * 0.08;
+const cardShape = (() => {
+  const s = new THREE.Shape(), w = CW / 2, h = CH / 2, r = CR, P = Math.PI;
+  s.moveTo(-w + r, -h); s.lineTo(w - r, -h); s.absarc(w - r, -h + r, r, -P / 2, 0, false);
+  s.lineTo(w, h - r); s.absarc(w - r, h - r, r, 0, P / 2, false);
+  s.lineTo(-w + r, h); s.absarc(-w + r, h - r, r, P / 2, P, false);
+  s.lineTo(-w, -h + r); s.absarc(-w + r, -h + r, r, P, P * 1.5, false);
+  return s;
+})();
+const cardUV = {                                   // Bild genau einmal über die Fläche, Kante ohne Bild
+  generateTopUV: (g, v, a, b, c) => [a, b, c].map(i => new THREE.Vector2(v[i * 3] / CW + .5, v[i * 3 + 1] / CH + .5)),
+  generateSideWallUV: () => [0, 1, 2, 3].map(() => new THREE.Vector2()),
+};
+const cardGeo = new THREE.ExtrudeGeometry(cardShape, { depth: CT, bevelEnabled: false, curveSegments: 4, UVGenerator: cardUV }).translate(0, 0, -CT / 2);
+const edgeMat = new THREE.MeshStandardMaterial({ color: 0xf2efe8, roughness: .6 });
 const cardMats = new Map();
 function cardMat(map) {
-  if (!cardMats.has(map)) cardMats.set(map, new THREE.MeshPhysicalMaterial({ map, alphaTest: .5, roughness: .42, metalness: 0, clearcoat: .55, clearcoatRoughness: .3 }));
+  if (!cardMats.has(map)) cardMats.set(map, new THREE.MeshPhysicalMaterial({ map, alphaTest: .5, roughness: .55, metalness: 0, clearcoat: .2, clearcoatRoughness: .4, envMapIntensity: .35 }));
   return cardMats.get(map);
 }
-function cardMesh(front, back) {
-  const g = new THREE.Group();
-  const mk = (map, flip) => { const m = new THREE.Mesh(cardGeo, cardMat(map));
-    if (flip) m.rotation.y = Math.PI; m.castShadow = true; m.receiveShadow = true; g.add(m); return m; };
-  mk(front, false); if (back) mk(back, true);
+function cardMesh(face) {
+  const g = new THREE.Group(), m = new THREE.Mesh(cardGeo, [cardMat(face), edgeMat]);
+  m.castShadow = m.receiveShadow = true; g.add(m);
   return g;
 }
 
@@ -219,6 +228,10 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 1.05;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.VSMShadowMap;
+  // Schatten kosten in jedem Bild zwei weitere Durchgänge über die ganze Szene: nur neu rechnen, wenn sich am Tisch etwas ändert
+  renderer.shadowMap.autoUpdate = false;
+  let calm = 0;                                     // bis wann wieder jedes Bild gezeichnet wird (nach Änderungen)
+  const reshadow = () => { renderer.shadowMap.needsUpdate = true; calm = performance.now() + 800; };
   host.appendChild(renderer.domElement);
   renderer.domElement.style.cssText = "position:absolute;inset:0;width:100%;height:100%;display:block";
 
@@ -389,9 +402,10 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
   const ringMat = new THREE.MeshStandardMaterial({ color: 0x39d0c0, emissive: 0x39d0c0, emissiveIntensity: .5, roughness: .25, metalness: .1 });
   const ring = new THREE.Group(), RR = 1.75, ARC = Math.PI * .7;
   for (const s of [0, Math.PI]) {
-    const arc = new THREE.Mesh(new THREE.TorusGeometry(RR, .09, 14, 72, ARC), ringMat); arc.rotation.z = s; arc.castShadow = true; ring.add(arc);
-    const e = s + ARC, cone = new THREE.Mesh(new THREE.ConeGeometry(.22, .48, 20), ringMat);
-    cone.position.set(Math.cos(e) * RR, Math.sin(e) * RR, 0); cone.rotation.z = e; cone.castShadow = true; ring.add(cone);
+    const arc = new THREE.Mesh(new THREE.TorusGeometry(RR, .06, 16, 96, ARC), ringMat); arc.rotation.z = s; ring.add(arc);
+    const e = s + ARC, cone = new THREE.Mesh(new THREE.ConeGeometry(.17, .42, 24), ringMat);
+    cone.scale.z = .45;                                            // flache Pfeilspitze statt Kegel
+    cone.position.set(Math.cos(e) * RR, Math.sin(e) * RR, 0); cone.rotation.z = e; ring.add(cone);
   }
   const glowMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: .45, depthWrite: false, blending: THREE.AdditiveBlending });
   const glow = new THREE.Mesh(new THREE.PlaneGeometry(4.3, 4.3), glowMat); ring.add(glow); glow.position.z = -.05;
@@ -408,7 +422,7 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
   const drawTopMat = cardMat(backTex).clone(); drawTopMat.emissive = new THREE.Color(0xffd84a); drawTopMat.emissiveIntensity = 0;
   let drawGlow = false;
   function setDraw(n) {
-    groups.draw.clear();
+    groups.draw.clear(); reshadow();
     groups.draw.position.set(-3.2, 0, -3.5); groups.draw.rotation.y = 0.55; groups.draw.scale.setScalar(1.5);
     if (!n) return;
     const th = Math.max(0.03, Math.min(0.3, n * 0.0035));
@@ -417,11 +431,15 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
     const box = new THREE.Mesh(new THREE.BoxGeometry(CW * .97, th, CH * .97), [side, side, new THREE.MeshStandardMaterial({ color: 0xffffff }), side, side, side]);
     box.position.y = th / 2; box.castShadow = box.receiveShadow = true; groups.draw.add(box);
     for (const [k, dx, rz] of [[.35, .012, .03], [.7, -.01, -.025]]) { const b2 = box.clone(); b2.scale.y = .02; b2.position.set(dx, th * k, 0); b2.rotation.y = rz; groups.draw.add(b2); }
-    const t = cardMesh(backTex); t.children[0].material = drawTopMat; t.rotation.x = -Math.PI / 2; t.position.y = th + 0.002; groups.draw.add(t);
+    const t = cardMesh(backTex); t.children[0].material = [drawTopMat, edgeMat]; t.rotation.x = -Math.PI / 2; t.position.y = th + CT / 2 + .001; groups.draw.add(t);
   }
   const setDrawGlow = on => { drawGlow = !!on; };
 
   // Ablage: die obersten Karten flach, je Karte feste Drehung und Versatz
+  // weicher Schatten unter jeder liegenden Karte (gerundetes Rechteck, unscharf): hebt sie sichtbar von der Platte ab
+  const cardShadowMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: .42, depthWrite: false,
+    map: canvasTex(paint(160, 220, (g, w, h) => { g.filter = "blur(9px)"; g.fillStyle = "#fff"; g.beginPath(); g.roundRect(22, 22, w - 44, h - 44, 12); g.fill(); }), renderer) });
+  const cardShadowGeo = new THREE.PlaneGeometry(CW * 160 / 116, CH * 220 / 176);
   let discTok = 0;
   async function setDiscard(items) {
     const tok = ++discTok;
@@ -429,13 +447,17 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
     if (tok !== discTok) return;                                   // inzwischen kam ein neuerer Stand
     groups.discard.clear();
     items.forEach((it, i) => {
-      const m = cardMesh(ms[i], backTex); m.rotation.x = -Math.PI / 2;
+      const m = cardMesh(ms[i]); m.rotation.x = -Math.PI / 2;
       const w = new THREE.Group(); w.add(m);
-      w.position.set(it.ox * CW, 0.006 + i * 0.006, it.oy * CH); w.rotation.y = -it.rot * Math.PI / 180;
+      const sh = new THREE.Mesh(cardShadowGeo, cardShadowMat); sh.rotation.x = -Math.PI / 2; sh.position.set(-.012, -CT / 2 + .0004, -.016); sh.renderOrder = -1; w.add(sh);
+      // die oberste Karte liegt nicht ganz plan: eine Längskante ruht auf der Karte darunter
+      const top = i === items.length - 1 && items.length > 1, tilt = top ? .045 * (i % 2 ? 1 : -1) : 0;
+      w.position.set(it.ox * CW, CT / 2 + .001 + i * (CT + .0015) + Math.abs(tilt) * CW / 2, it.oy * CH); w.rotation.set(0, -it.rot * Math.PI / 180, tilt, "YXZ");
       groups.discard.add(w);
     });
     groups.discard.position.set(0, 0, MID_Z);
     groups.discard.scale.setScalar(2.4);
+    reshadow();
   }
 
   // Clubsessel hinter jedem Mitspieler (eigenes Modell): gewölbte Rückenlehne mit Knopfheftung und Wulst,
@@ -489,6 +511,7 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
 
   // Mitspieler: Karten stehend vor dem Platz, leicht nach hinten gelehnt, zum Spieler gedreht (wir sehen die Rückseiten)
   function setSeat(id, angle, n) {
+    reshadow();
     let g = groups.seats.get(id);
     if (!g) {
       g = new THREE.Group(); scene.add(g); groups.seats.set(id, g);
@@ -517,7 +540,7 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
       pivot.position.set(Math.sin(phi) * r, 0.05, Math.cos(phi) * r - rho);
       pivot.rotation.z = -k * spread;
       pivot.rotation.y = phi;
-      const m = cardMesh(backTex, null); m.position.y = CH / 2; pivot.add(m);
+      const m = cardMesh(backTex); m.position.y = CH / 2; pivot.add(m);
       hand.add(pivot);
     }
   }
@@ -526,7 +549,7 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
   const ptrShape = new THREE.Shape(); ptrShape.moveTo(0, .32); ptrShape.lineTo(-.24, -.16); ptrShape.lineTo(.24, -.16); ptrShape.closePath();
   const ptr = new THREE.Mesh(new THREE.ExtrudeGeometry(ptrShape, { depth: .05, bevelEnabled: true, bevelSize: .03, bevelThickness: .03, bevelSegments: 2 }),
     new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: .35, roughness: .3 }));
-  ptr.rotation.x = -Math.PI / 2; ptr.castShadow = true; scene.add(ptr);
+  ptr.rotation.x = -Math.PI / 2; scene.add(ptr);
   let ptrTo = null;
   function setTurn(id) {
     ptr.visible = id != null; if (id == null) { ptrTo = null; return; }
@@ -587,24 +610,27 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
     const k = Math.max(0.85, Math.min(1.35, 2.17 / camera.aspect));
     camera.position.copy(camPos).sub(camAt).multiplyScalar(k).add(camAt); camera.lookAt(camAt);
     camera.updateProjectionMatrix();
+    renderer.shadowMap.needsUpdate = true;                         // neue Zeichenfläche: Schatten einmal neu
     onResize?.();                                                  // HTML-Anker neu auf die Szene legen
   }
   const ro = new ResizeObserver(resize); ro.observe(host); resize();
 
   // Leistung beobachten: ruckelt es (langsames Gerät), erst die Auflösung senken, dann aufgeben (onSlow → flacher Tisch)
-  let last = performance.now(), frames = 0, acc = 0, stage = 0;
+  let last = performance.now(), frames = 0, acc = 0, stage = 0, skip = false;
   function watch(ms) {
     if (!onSlow || stage > 1 || ++frames <= 30) return;
     acc += ms;
     if (frames < 120) return;
     const avg = acc / 90; frames = 30; acc = 0;
-    if (stage === 0 && avg > 40 && renderer.getPixelRatio() > 1) { renderer.setPixelRatio(1); resize(); stage = 1; return; }
+    if (stage === 0 && avg > 40 && renderer.getPixelRatio() > 1) { renderer.setPixelRatio(1); resize(); reshadow(); stage = 1; return; }
     if (avg > 66) { stage = 2; renderer.setAnimationLoop(null); setTimeout(onSlow, 0); }
   }
   renderer.setAnimationLoop(t => {
     watch(t - last);
     if (stage > 1) return;
     const dt = Math.min(.1, (t - last) / 1000); last = t; ringHolder.rotation.z -= (ring.userData.dir || 1) * dt * 0.35;
+    const moving = drawGlow || renderer.shadowMap.needsUpdate || performance.now() < calm || (ptrTo && Math.abs(ptrTo.x - ptr.position.x) + Math.abs(ptrTo.z - ptr.position.z) > .01);
+    skip = !moving && !skip; if (skip) return;
     if (ptrTo) { const k = Math.min(1, dt * 8); ptr.position.x += (ptrTo.x - ptr.position.x) * k; ptr.position.z += (ptrTo.z - ptr.position.z) * k; ptr.position.y = .1 + Math.abs(Math.sin(t / 260)) * .08;
       ptr.rotation.z += (ptrTo.rot - ptr.rotation.z) * k; }
     drawTopMat.emissiveIntensity = drawGlow ? .18 + .17 * Math.sin(t / 220) : 0;
@@ -613,7 +639,7 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
 
   // Platz eines Mitspielers (für Avatar und Fluganimationen) und Bildschirmpunkt eines Szenenpunkts
   // Avatar sitzt hinter seiner Kartenreihe: seitlich weiter außen, gegenüber links neben der Reihe
-  const seatPoint = (id, up = 0.9) => { const ang = SEAT_ANGLE[id] ?? 0, a = ang * Math.PI / 180, side = Math.abs(ang) > 40, r = RS * (side ? 1.16 : 0.8);
+  const seatPoint = (id, up = 0.9) => { const ang = SEAT_ANGLE[id] ?? 0, a = ang * Math.PI / 180, side = Math.abs(ang) > 40, r = RS * (side ? 1.24 : 0.8);
     return new THREE.Vector3(Math.sin(a) * r - (side ? 0 : 1.3), up, -Math.cos(a) * r); };
   function project(v) { const p = v.clone().project(camera), r = renderer.domElement.getBoundingClientRect(); return { x: r.left + (p.x + 1) / 2 * r.width, y: r.top + (1 - p.y) / 2 * r.height }; }
 

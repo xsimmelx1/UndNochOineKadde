@@ -44,5 +44,5 @@ place(); addEventListener("resize", () => setTimeout(place, 50));
 document.getElementById("hand").innerHTML = [{ k: "n", c: 3, v: 2 }, { k: "n", c: 0, v: 9 }, { k: "d2", c: 1 }, { k: "n", c: 1, v: 4 }, { k: "n", c: 2, v: 8 }, { k: "skip", c: 3 }, { k: "w4", c: -1 }]
   .map(c => `<div>${cardSvg({ v: 0, ...c })}</div>`).join("");
 const me = document.createElement("div"); me.className = "av"; me.id = "me"; me.innerHTML = `<div class="f">${faceSvg("Maximilian")}</div><div class="n">Maximilian</div>`; document.body.appendChild(me);
-window.__ready = true;
+window.__S = S; window.__ready = true;
 </script>

@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync, rmSync, readdirSync, statSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
-export async function open({w = 844, h = 390, port = 9333} = {}){
+export async function open({w = 844, h = 390, port = 9333, gpu = false, dpr = 1} = {}){
   const chrome = "C:/Program Files/Google/Chrome/Application/chrome.exe";
   // alte Testprofile wegräumen: ein Lauf lässt sonst ~100 MB in %TEMP% liegen (hatte C: mit ~90 GB gefüllt)
   for (const d of readdirSync(tmpdir())) if (d.startsWith("fkchrome-")) { const p = join(tmpdir(), d);
@@ -13,7 +13,7 @@ export async function open({w = 844, h = 390, port = 9333} = {}){
   // Frisches Profil prüft sonst per Fehl-Anmeldung, ob das Windows-Passwort leer ist -> 10 Starts in 10 Min sperren das Konto
   try { const ls = JSON.parse(readFileSync(join(process.env.LOCALAPPDATA, "Google/Chrome/User Data/Local State"), "utf8"));
     writeFileSync(join(prof, "Local State"), JSON.stringify({password_manager: ls.password_manager})); } catch {}
-  const proc = spawn(chrome, ["--headless=new", "--mute-audio", `--remote-debugging-port=${port}`, `--user-data-dir=${prof}`, "--no-first-run", "--disable-gpu", "--autoplay-policy=no-user-gesture-required", "about:blank"], {stdio: "ignore"});
+  const proc = spawn(chrome, ["--headless=new", "--mute-audio", `--remote-debugging-port=${port}`, `--user-data-dir=${prof}`, "--no-first-run", ...(gpu ? ["--use-angle=d3d11", "--ignore-gpu-blocklist", "--enable-gpu"] : ["--disable-gpu"]), "--autoplay-policy=no-user-gesture-required", "about:blank"], {stdio: "ignore"});   // gpu: echte Grafikkarte (3D-Tisch messen)
   let ok; for (let i = 0; i < 40 && !ok; i++) { await sleep(250); try { ok = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json(); } catch {} }
   const t = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(x => x.type === "page");
   const ws = new WebSocket(t.webSocketDebuggerUrl); await new Promise(r => ws.onopen = r);
@@ -28,7 +28,7 @@ export async function open({w = 844, h = 390, port = 9333} = {}){
   await cmd("Network.enable"); await cmd("Network.setBlockedURLs", {urls: ["*fonts.googleapis.com*", "*fonts.gstatic.com*"]});
   // stumm testen: Chrome-Ton ist per --mute-audio aus; die Sprachausgabe läuft unter Windows über die System-Stimme, deshalb abklemmen
   await cmd("Page.addScriptToEvaluateOnNewDocument", {source: "try { speechSynthesis.speak = () => {}; } catch (e) {}"});
-  await cmd("Emulation.setDeviceMetricsOverride", {width: w, height: h, deviceScaleFactor: 1, mobile: true});
+  await cmd("Emulation.setDeviceMetricsOverride", {width: w, height: h, deviceScaleFactor: dpr, mobile: true});
   // ---- Echte Eingaben wie ein Mensch ----
   // tap(sel): Ziel ggf. in den sichtbaren Bereich scrollen (wie ein Mensch es täte), dann einen Punkt suchen, an dem wirklich
   // das Ziel liegt (elementFromPoint – nicht verdeckt, im Bild, nicht durchsichtig) und dort ein echtes Maus-/Touch-Ereignis auslösen.
