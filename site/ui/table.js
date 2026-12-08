@@ -170,6 +170,7 @@ const isPartner = p => !!T.s.cfg.teams && p !== ME && team(T.s, p) === team(T.s,
 const seatEl = p => p === ME ? $("#meinfo .avatar") : $(`.seat[data-seat="${p}"] .avatar`);
 const seatRect = p => fx.rectOf(seatEl(p));
 const cardW = () => ($("#discard")?.offsetWidth || 71.3) / 1.15;
+const DK = () => (LAND?.matches ? 1.3 : 1) * 1.15;                 // Ablage-Größe: quer liegt die Mitte vergrößert auf dem Tisch (.mid scale)
 const cardRectAt = (r, k = 1) => r && fx.centerRect(r, cardW() * k, cardW() * 1.5 * k);
 const faceHtml = id => cardSvg(T.s.cards[id]);
 
@@ -194,10 +195,15 @@ function renderSnap(sn) {
     const spread = show > 1 ? Math.min(partner ? 8 : 10, (partner ? 56 : 64) / (show - 1)) : 0;
     const side = !partner && LAND?.matches ? (el.classList.contains("pos-left") ? -1 : el.classList.contains("pos-right") ? 1 : 0) : 0;
     const len = Math.min(1, (show - 1) / 7);                       // wenige Karten → kürzeres Band
+    const row = !side && !partner && LAND?.matches;                // quer gegenüber: gerade Reihe
     [...fan.children].forEach((c, i) => {
       const t = show > 1 ? i / (show - 1) * len : 0;
-      c.style.transform = side ? `translate(${(side * t * 90).toFixed(1)}%, ${(t * 150).toFixed(1)}%) rotate(${(side * (14 + t * 26)).toFixed(1)}deg) perspective(420px) rotateY(${side * 1 * 32}deg)`
-        : `rotate(${((i - (show - 1) / 2) * spread).toFixed(1)}deg)${LAND?.matches && !partner ? " perspective(420px) rotateX(24deg)" : ""}`;
+      // seitlich: Karten stehen aufrecht an der Tischkante, leicht zur Mitte geneigt, schräg von der Seite gesehen;
+      // das Band läuft von hinten innen nach vorn außen, vordere Karten sind näher und damit größer
+      c.style.transformOrigin = row ? "50% 100%" : "";
+      c.style.transform = side ? `translate(${(side * (t * 150 - 40)).toFixed(1)}%, ${(t * 118).toFixed(1)}%) rotate(${(-side * 13).toFixed(1)}deg) perspective(520px) rotateY(${side * 54}deg) scale(${(0.82 + t * 0.3).toFixed(3)})`
+        : row ? `translateX(${((i - (show - 1) / 2) * 30).toFixed(1)}%) perspective(520px) rotateX(26deg)`
+        : `rotate(${((i - (show - 1) / 2) * spread).toFixed(1)}deg)`;
       if (partner && c.dataset.id !== String(ids[i])) { c.dataset.id = ids[i]; c.innerHTML = faceHtml(ids[i]); }
     });
     if (partner) { fan.setAttribute("role", "img"); fan.setAttribute("aria-label", `Karten von ${T.opts.names[p]}: ` + ids.map(id => cardLabel(T.s.cards[id])).join(", ")); }
@@ -273,12 +279,11 @@ function renderHand(ids) {
   sorted.forEach((id, i) => {
     let el = T.handEls.get(id);
     if (!el) { el = document.createElement("div"); el.className = "c"; el.innerHTML = faceHtml(id); el.dataset.id = id; el.onclick = () => tapCard(id); el.setAttribute("role", "button"); el.setAttribute("aria-label", cardLabel(T.s.cards[id])); keyActivate(el); box.appendChild(el); T.handEls.set(id, el); }
-    const a = n > 1 && !scroll ? (i - (n - 1) / 2) * Math.min(3.5, 28 / n) : 0;
+    const a = 0;                                                 // Hand liegt gerade wie im Original, ohne Fächer
     el.dataset.x = Math.round(x0 + i * gap);
     const sel = T.sel === id, lift = sel ? -ch * 0.3 : st.play.has(id) ? -14 : 0;
     el.style.zIndex = sel ? n + 5 : i + 1;
-    // perspective + rotateX: Karten liegen leicht nach hinten geneigt in der Hand, die angehobene richtet sich auf
-    el.style.transform = `perspective(900px) translate(${x0 + i * gap}px, ${(sel ? 0 : Math.abs(a) * 1.6) + lift}px) rotate(${sel ? 0 : a}deg) rotateX(${sel ? -4 : 13}deg) scale(${sel ? 1.08 : 1})`;
+    el.style.transform = `translate(${x0 + i * gap}px, ${lift + a}px) scale(${sel ? 1.08 : 1})`;
     el.classList.toggle("sel", sel);
     el.classList.toggle("dim", st.myTurn && !st.play.has(id) && !st.jump.has(id));
     el.classList.toggle("jump", st.jump.has(id));
@@ -726,22 +731,22 @@ async function animate(e) {
       await Promise.all(jobs);
       break;
     }
-    case "start": await fx.fly(BACK_SVG, pr(), cardRectAt(dr(), 1.15), { ms: 420, rot: rotOf(e.card), flipTo: faceHtml(e.card), lay: fx.TILT }); snd("card"); if (T) T.clockOn = !!T.s.cfg.matchTime; break;
+    case "start": await fx.fly(BACK_SVG, pr(), cardRectAt(dr(), DK()), { ms: 420, rot: rotOf(e.card), flipTo: faceHtml(e.card), lay: fx.TILT }); snd("card"); if (T) T.clockOn = !!T.s.cfg.matchTime; break;
     case "play": case "jump": {
       if (e.e === "jump") { fx.bubble("Reingeworfen!", seatRect(e.p), "gold"); break; }
       const el = e.p === ME ? T.handEls.get(e.id) : null;
       const from = el ? fx.rectOf(el) : cardRectAt(seatRect(e.p), 0.5);
       if (el) el.style.visibility = "hidden";
       // eigene Karte: kommt groß zur Kamera und klappt dann flach auf den Stapel
-      if (el) await fx.fly(faceHtml(e.id), from, cardRectAt(dr(), 1.15), { ms: 420, rot: rotOf(e.id), arc: -46, pop: 1.35, lay: fx.TILT });
-      else await fx.fly(BACK_SVG, from, cardRectAt(dr(), 1.15), { ms: 460, rot: rotOf(e.id), rot0: -30, arc: -60, flipTo: faceHtml(e.id), pop: 1.25, lay: fx.TILT });
+      if (el) await fx.fly(faceHtml(e.id), from, cardRectAt(dr(), DK()), { ms: 420, rot: rotOf(e.id), arc: -46, pop: 1.35, lay: fx.TILT });
+      else await fx.fly(BACK_SVG, from, cardRectAt(dr(), DK()), { ms: 460, rot: rotOf(e.id), rot0: -30, arc: -60, flipTo: faceHtml(e.id), pop: 1.25, lay: fx.TILT });
       snd("card"); landFx(e.id);
       break;
     }
     case "clear": {
       renderSnap(sn);
       const src = cardRectAt(seatRect(e.p), 0.5);
-      await Promise.all(e.ids.slice(0, 10).map((id, i) => fx.fly(faceHtml(id), src, cardRectAt(dr(), 1.15), { ms: 300, delay: i * 70, rot: rotOf(id), lay: fx.TILT })));
+      await Promise.all(e.ids.slice(0, 10).map((id, i) => fx.fly(faceHtml(id), src, cardRectAt(dr(), DK()), { ms: 300, delay: i * 70, rot: rotOf(id), lay: fx.TILT })));
       fx.bubble(`${e.ids.length} Karte${e.ids.length > 1 ? "n" : ""} weg!`, dr(), "green");
       break;
     }

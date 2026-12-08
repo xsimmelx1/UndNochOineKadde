@@ -862,14 +862,14 @@ body.tablemode::after { display: none; }
 @media (orientation: landscape) {
   .arena { perspective: 1000px; perspective-origin: 50% 38%; }
   /* alles, was auf dem Tisch liegt, liegt in derselben geneigten Ebene */
-  .mid { transform: translate(-50%, -50%) rotateX(48deg); }
+  .mid { transform: translate(-50%, -50%) rotateX(48deg) scale(1.3); }
   .dirring { transform: rotateX(58deg); } .dirring.ccw { transform: rotateX(58deg) scaleX(-1); }
   .colorring { transform: rotateX(58deg); }
   .floor { transform: translate(-50%, -50%) rotateX(60deg); }
   .discard .c { filter: drop-shadow(0 1px 0 #b9c0d0) drop-shadow(0 2px 0 #8e97ab) drop-shadow(0 7px 5px rgba(0,0,0,.3)); }
 
   /* Ziehstapel: echter Block mit Kartenkanten an den Seiten, Höhe nach Restkarten (--th) */
-  .arena > .drawpile { rotate: none; transform-style: preserve-3d; transform: rotateX(42deg) rotateZ(-14deg); --th: 10px; }
+  .arena > .drawpile { rotate: none; transform-style: preserve-3d; transform: rotateX(56deg) rotateZ(-48deg); --th: 10px; }
   .arena > .drawpile.can { animation: nudge3d 1.4s ease-in-out infinite; }
   .arena > .drawpile .c { filter: none; }
   .arena > .drawpile .c:nth-child(1) { transform: translateZ(0); filter: brightness(.6); }
@@ -879,7 +879,7 @@ body.tablemode::after { display: none; }
     background: repeating-linear-gradient(var(--edge-dir, 0deg), #f4f6fb 0 1.4px, #aeb6c9 1.4px 2.6px); }
   .arena > .drawpile::before { left: 7%; right: 7%; top: calc(100% - 1px); height: var(--th); transform-origin: top; transform: rotateX(90deg); box-shadow: 0 0 0 .5px rgba(0,0,0,.25); }
   .arena > .drawpile::after { --edge-dir: 90deg; top: 6%; bottom: 6%; right: calc(100% - 1px); width: var(--th); transform-origin: right; transform: rotateY(90deg); filter: brightness(.82); }
-  .arena > .drawpile .n { transform: translateZ(var(--th)) rotateX(-42deg); }
+  .arena > .drawpile .n { transform: translateZ(var(--th)) rotateZ(48deg) rotateX(-56deg); }
 }
 @keyframes nudge3d { 50% { translate: 0 -6px; } }
 @media (prefers-reduced-motion: reduce) { .arena > .drawpile.can { animation: none; } }
