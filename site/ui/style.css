@@ -220,6 +220,9 @@ textarea.field { display: block; font-family: ui-monospace, Consolas, monospace;
   background: radial-gradient(circle at 35% 30%, rgba(255,255,255,.35), transparent 60%), var(--st, #6c4cff); box-shadow: 0 6px 0 rgba(0,0,0,.28), 0 0 0 4px rgba(255,255,255,.85), 0 0 28px var(--st, #6c4cff); }
 /* Zugzeit wie im Original: Ring um den Platz am Zug läuft ab und wird von Grün über Gelb rot (Bots: bis sie spielen) */
 @property --t { syntax: "<number>"; inherits: true; initial-value: 100; }
+/* Tischfarbe als echte Farbe: Pfeilring und Schein gleiten bei einem Farbwechsel weich in die neue Farbe (auch der Leuchtschein) */
+@property --tint { syntax: "<color>"; inherits: true; initial-value: #ffffff; }
+.dirring { transition: transform .7s cubic-bezier(.3,1.4,.5,1), color .6s, --tint .6s ease; }
 @property --tc { syntax: "<color>"; inherits: true; initial-value: #3ad06a; }
 /* Zugzeit: statt festem Goldschein leuchtet der Rahmen selbst und läuft mit der Zeit ab (grün → gelb → rot) –
    der Schein sitzt nur auf dem Rest-Bogen (Leuchten am Elternelement, Bogen-Maske am ::before, sonst schnitte die Maske den Schein ab) */
@@ -998,3 +1001,57 @@ body.tablemode::after { display: none; }
 .table.th-stube { background: radial-gradient(90% 80% at 50% 55%, #7a5638, #4a3220 70%, #2a1c12); }
 .th-stube .hint { color: #fff; text-shadow: var(--ts); } .th-stube .hint.me { color: var(--gold); }
 @media (orientation: landscape) { .table.th-stube { background: radial-gradient(90% 80% at 50% 55%, #7a5638, #4a3220 70%, #2a1c12); } }
+
+/* ========== v0.18 Hauptmenü: gemütliche Stube – Holzvertäfelung im warmen Lampenschein, Modi als Filzkarten mit Ziernaht,
+   Geschenke wie Zettel aus Papier, Leiste aus Holz mit Messingknöpfen. Gilt für jeden Tisch-Stil (nur das Menü, nicht der Tisch). */
+body:has(#screen.lobbyscr) {
+  --bg1: #5a3820; --bg2: #1a0f07; --ink2: #f3e6cf; --ink3: #cdb898; --line: rgba(255,220,170,.2);
+  --panel: rgba(255,226,180,.08); --panel2: rgba(255,226,180,.14); --outline: #2a1608;
+  --sheet1: #5a3a22; --sheet2: #2e1c0f; --plate1: #b07a3c; --plate2: #7a4f24;
+  background:
+    radial-gradient(55% 42% at 50% -4%, rgba(255,196,120,.5), rgba(255,168,88,.14) 48%, transparent 72%),
+    radial-gradient(140% 70% at 50% 118%, rgba(10,4,0,.6), transparent 62%),
+    repeating-linear-gradient(90deg, rgba(0,0,0,.22) 0 2px, rgba(255,214,160,.05) 2px 3px, transparent 3px 132px),
+    repeating-linear-gradient(90deg, rgba(255,220,170,.03) 0 5px, rgba(0,0,0,.035) 5px 9px, transparent 9px 23px, rgba(0,0,0,.025) 23px 26px, transparent 26px 41px),
+    linear-gradient(180deg, #5c3a21 0%, #3a2413 55%, #1e1209 100%);
+  background-attachment: fixed; background-color: #1a0f07;
+}
+body:has(#screen.lobbyscr)::before { display: none; }
+body:has(#screen.lobbyscr) #topbar { background: linear-gradient(180deg, rgba(24,12,4,.55), rgba(24,12,4,.18)); box-shadow: 0 1px 0 rgba(255,214,160,.12); }
+body:has(#screen.lobbyscr) #topbar .icon-btn { background: radial-gradient(circle at 40% 28%, #ffe6b0, #c8923f 55%, #7a5220); border: 2px solid #f6e3c0; box-shadow: 0 2px 0 rgba(0,0,0,.35); }
+body:has(#screen.lobbyscr) #topbar .pill { background: rgba(20,10,4,.45); border-color: rgba(255,220,170,.25); }
+body:has(#screen.lobbyscr) .lvl::before { background: #3a2413; }
+body:has(#screen.lobbyscr) #modal .sheet.wide { background: linear-gradient(180deg, #5c3a21, #2a190c); }
+
+/* Modi: Filz in gedeckten, satten Farben mit heller Ziernaht, Licht von oben, warmer Schlagschatten */
+.lobby .mode { border: 3px solid #e9d3ac;
+  background:
+    radial-gradient(120% 70% at 35% -5%, rgba(255,232,196,.26), transparent 58%),
+    repeating-linear-gradient(45deg, rgba(255,255,255,.028) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(-45deg, rgba(0,0,0,.05) 0 1px, transparent 1px 3px),
+    linear-gradient(160deg, color-mix(in oklab, var(--m1) 72%, #4a2a14), color-mix(in oklab, var(--m2) 66%, #1e1008));
+  box-shadow: 0 2px 0 #8a6338, 0 10px 18px rgba(18,6,0,.55), inset 0 -26px 30px rgba(0,0,0,.22), inset 0 1px 0 rgba(255,236,200,.3); }
+.lobby .mode::after { inset: 6px; border-radius: 13px; border: 2px dashed rgba(255,238,206,.42); }
+.lobby .mode:hover, .lobby .mode:focus-visible { border-color: var(--gold); }
+.lobby .mode .art .mini { filter: drop-shadow(0 5px 5px rgba(20,8,0,.45)); }
+
+/* Geschenke: cremefarbener Zettel; abholbar: warm goldener Umschlag */
+.lobby .gift { background: linear-gradient(170deg, #f8eedb, #ead6b2); border: 1px solid #c9a978; color: #3b2414; box-shadow: 0 3px 0 rgba(60,32,10,.35), 0 6px 12px rgba(20,8,0,.35); }
+.lobby .gift small { color: #6b4a2c; }
+.lobby .gift svg { stroke: #8a5a2a; }
+.lobby .gift.on { background: linear-gradient(160deg, #ffd98a, #f0a441); border: 2px solid #fff3d8; color: #3b1d00; }
+.lobby .gift.on small { color: #5a3000; }
+.lobby .hero { background: linear-gradient(160deg, rgba(255,226,180,.14), rgba(255,226,180,.04)); border-color: rgba(255,220,170,.25); }
+.lobby .note { color: #cdb898; }
+.lobby .lb-h { color: #fff2dc; }
+
+/* Leiste: Holzbrett mit Messingknöpfen */
+.lobby .tiles .tile { color: #fff2dc; }
+@media (orientation: landscape) {
+  .lobby .tiles { background: linear-gradient(180deg, #74492a, #4c2f19); border: 2px solid rgba(255,220,170,.3); box-shadow: 0 4px 10px rgba(10,4,0,.5), inset 0 1px 0 rgba(255,230,190,.25); }
+  .lobby .tile svg, body[data-theme="nacht"] .lobby .tile svg { background: radial-gradient(circle at 40% 28%, #ffe6b0, #c8923f 55%, #7a5220); border-color: #f6e3c0; }
+  .lobby .tile svg * { stroke: #3b2108; }
+}
+@media (orientation: portrait) {
+  .lobby .tile { background: linear-gradient(180deg, #6a4226, #4a2e18); border-color: rgba(255,220,170,.28); }
+}

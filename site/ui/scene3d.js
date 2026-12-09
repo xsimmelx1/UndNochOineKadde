@@ -489,6 +489,22 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
   const rim = new THREE.Mesh(new THREE.LatheGeometry(prof, 200), rimMat); rim.castShadow = true; rim.receiveShadow = true; scene.add(rim);
   const col = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.6, -FLOOR - 1.2, 48, 1, true), rimMat); col.position.y = (FLOOR - 1.2) / 2; scene.add(col);
   contact(scene, 0, FLOOR + .1, -.2, 2 * R + 5, 2 * R + 4, .55);   // Tisch verschattet den Boden darunter
+  // Licht und Schatten auf der Platte: Lichtkegel der Lampe (Mitte hell, zum Rand weich dunkler) und ein schmaler
+  // Schattensaum direkt am gepolsterten Rand (die Wulst nimmt dort Licht weg). Ein Bild, flach über der Platte.
+  {
+    const pool = { wiese: .16, stube: .34, nacht: .5, arena: .38 }[theme] ?? .25;
+    const cz = .5 - MID_Z / (2 * R);                                   // Lichtmitte über der Ablage (Bildkoordinate)
+    const tex = canvasTex(paint(512, 512, (g, w) => {
+      const r = g.createRadialGradient(w / 2, w * cz, w * .1, w / 2, w * cz, w * .62);
+      r.addColorStop(0, "rgba(0,0,0,0)"); r.addColorStop(.45, `rgba(0,0,0,${pool * .25})`); r.addColorStop(1, `rgba(0,0,0,${pool})`);
+      g.fillStyle = r; g.fillRect(0, 0, w, w);
+      const e = g.createRadialGradient(w / 2, w / 2, w * .44, w / 2, w / 2, w * .5);
+      e.addColorStop(0, "rgba(0,0,0,0)"); e.addColorStop(.75, "rgba(0,0,0,.16)"); e.addColorStop(1, "rgba(0,0,0,.42)");
+      g.fillStyle = e; g.fillRect(0, 0, w, w);
+    }), renderer);
+    const shadeTop = new THREE.Mesh(new THREE.CircleGeometry(R, 96), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false }));
+    shadeTop.rotation.x = -Math.PI / 2; shadeTop.position.y = .002; shadeTop.renderOrder = -1; scene.add(shadeTop);
+  }
   // Ziernieten auf dem Wulst des Rands (Messing; in der Arena kleine leuchtende Punkte) – eine vervielfältigte Form
   {
     const n = 150, stud = new THREE.InstancedMesh(new THREE.SphereGeometry(.05, 10, 6), theme === "arena"
@@ -600,17 +616,43 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
   // onLand: am Ziel; hold: bleibt danach noch so lange liegen (die Karte in der Hand blendet darüber ein)
   // Bewegung: bremst ab, ist beim Aufsetzen aber noch in Fahrt (setzt sichtbar auf, statt lange auszugleiten und zu schweben).
   // onHit: im Moment des Aufsetzens (Ton und Aufprall); lift: Bogenhöhe als Vielfaches (letzte Karte: hoch ausholen)
-  async function fly(from, to, card, ms = 440, { keep = false, into = null, shadow = true, onStart, onLand, onHit, hold = 0, lift = 1 } = {}) {
+  // heavy (0…1): demonstrativ schwere Karte (letzte, +4 …): holt hoch aus, verharrt kurz über dem Stapel, fällt dann mit
+  // Schwerkraft (immer schneller) und schlägt hart auf – kurzes, gedämpftes Nachfedern statt Gleiten.
+  // Auf die Ablage fallende Karten werfen einen weichen Schatten auf die Platte: je tiefer, desto dunkler und kleiner.
+  async function fly(from, to, card, ms = 440, { keep = false, into = null, shadow = true, onStart, onLand, onHit, hold = 0, lift = 1, heavy = 0 } = {}) {
     const face = card ? await faceTex(card) : backTex;
     const a = poseOf(from), b = poseOf(to);
     const c = new THREE.Mesh(card2Geo, [cardMat(face), edgeMat, cardMat(backTex)]); scene.add(c); onStart?.();
     const up = (.35 + a.p.distanceTo(b.p) * .05) * lift; let hit = !onHit;
-    const step = k => { const e = .65 * (1 - (1 - k) * (1 - k)) + .35 * k; if (!hit && k >= .97) { hit = true; onHit(); }
-      c.position.lerpVectors(a.p, b.p, e); c.position.y += Math.sin(Math.PI * e) * up;
-      c.quaternion.slerpQuaternions(a.q, b.q, Math.min(1, e * 1.12)); c.scale.setScalar(a.s + (b.s - a.s) * e); };
+    const drop = to.disc ? new THREE.Mesh(cardShadowGeo, cardShadowMat.clone()) : null, top = b.p.y;
+    if (drop) { drop.quaternion.copy(b.q); drop.position.set(b.p.x, top - .004, b.p.z); drop.material.opacity = 0; drop.renderOrder = 1; scene.add(drop); }
+    const shade = () => { if (!drop) return; const h = Math.max(0, c.position.y - top), k = Math.max(0, 1 - h / 2.2);
+      drop.material.opacity = .5 * k * k; drop.scale.setScalar(b.s * (1 + h * .35)); };
+    const HV = heavy ? .6 : 0, hang = up * (1.5 + heavy);                           // Anteil Ausholen / Höhe über dem Stapel
+    const tilt = new THREE.Quaternion();
+    const step = heavy
+      ? k => { if (k < HV) { const u = k / HV, e = 1 - (1 - u) * (1 - u) * (1 - u);
+            c.position.lerpVectors(a.p, b.p, e); c.position.y += hang * Math.sin(Math.PI / 2 * Math.min(1, u * 1.25));
+            c.quaternion.slerpQuaternions(a.q, b.q, Math.min(1, e * 1.05));
+            tilt.setFromAxisAngle(V().set(1, 0, 0), -Math.sin(Math.PI * u) * .35 * heavy); c.quaternion.multiply(tilt);
+            c.scale.setScalar(a.s + (b.s - a.s) * e); }
+          else { const v = (k - HV) / (1 - HV), f = v * v;                         // freier Fall
+            c.position.copy(b.p); c.position.y += hang * (1 - f); c.quaternion.copy(b.q); c.scale.setScalar(b.s);
+            if (!hit && v >= .985) { hit = true; onHit(); } }
+          shade(); }
+      : k => { const e = .65 * (1 - (1 - k) * (1 - k)) + .35 * k; if (!hit && k >= .97) { hit = true; onHit(); }
+          c.position.lerpVectors(a.p, b.p, e); c.position.y += Math.sin(Math.PI * e) * up;
+          c.quaternion.slerpQuaternions(a.q, b.q, Math.min(1, e * 1.12)); c.scale.setScalar(a.s + (b.s - a.s) * e); shade(); };
     step(0);
     await tween(ms, step);
     if (!hit) onHit();
+    if (heavy) {                                                                   // Aufprall: einmal kurz hochfedern, gedämpft
+      const ax = V().set(Math.random() - .5, 0, Math.random() - .5).normalize();
+      await tween(170, k => { const s1 = Math.sin(Math.PI * k) * (1 - k); c.position.copy(b.p); c.position.y += .05 * heavy * s1;
+        c.quaternion.copy(b.q); tilt.setFromAxisAngle(ax, .05 * heavy * s1); c.quaternion.multiply(tilt); shade(); });
+      c.position.copy(b.p); c.quaternion.copy(b.q);
+    }
+    if (drop) { scene.remove(drop); drop.material.dispose(); }
     onLand?.(); if (hold) await tween(hold, () => { });
     if (keep && to.disc) { groups.discard.attach(c); c.receiveShadow = true; reshadow(); }
     else if (into) { into.attach(c); c.receiveShadow = c.castShadow = shadow; reshadow(); }
@@ -858,11 +900,13 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
     }
   }
 
-  let dirKey = "";
+  let dirKey = "", dirTok = 0;
   const setRing = on => { ringHolder.visible = tint.visible = !!on; };
   function setDir(dir, color) {
     if (dirKey === dir + color) return; dirKey = dir + color;
-    ringMat.color.set(color); tintMat.color.set(color);
+    // Farbe gleitet weich in die neue (statt umzuspringen); Richtung wechselt sofort (die Extrarunde zeigt den Wechsel)
+    const c0 = ringMat.color.clone(), c1 = new THREE.Color(color), tok = ++dirTok;
+    tween(520, k => { if (tok !== dirTok) return; const e = k * k * (3 - 2 * k); ringMat.color.lerpColors(c0, c1, e); tintMat.color.lerpColors(c0, c1, e); });
     ring.scale.x = dir < 0 ? -1 : 1; ring.userData.dir = dir;      // gegen den Uhrzeigersinn: gespiegelt, Drehung läuft mit
   }
 
