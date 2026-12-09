@@ -206,6 +206,22 @@ textarea.field { display: block; font-family: ui-monospace, Consolas, monospace;
 .fly svg { width: 100%; height: 100%; display: block; }
 .stamp { position: fixed; z-index: 46; pointer-events: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border-radius: 50%; color: #fff; font-weight: 700;
   background: radial-gradient(circle at 35% 30%, rgba(255,255,255,.35), transparent 60%), var(--st, #6c4cff); box-shadow: 0 6px 0 rgba(0,0,0,.28), 0 0 0 4px rgba(255,255,255,.85), 0 0 28px var(--st, #6c4cff); }
+/* Zugzeit wie im Original: Ring um den Platz am Zug läuft ab und wird von Grün über Gelb rot (Bots: bis sie spielen) */
+@property --t { syntax: "<number>"; inherits: true; initial-value: 100; }
+@property --tc { syntax: "<color>"; inherits: true; initial-value: #3ad06a; }
+.table.timed .seat.turn:not(.out) .ring { border: none; box-shadow: none; padding: 4px; background: conic-gradient(var(--tc) calc(var(--t) * 1%), rgba(255,255,255,.25) 0);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  animation: tdrain var(--ts, 10s) linear forwards; }
+@keyframes tdrain { 0% { --t: 100; --tc: #3ad06a; } 50% { --tc: #3ad06a; } 62% { --tc: #f5c534; } 75% { --tc: #f5c534; } 85% { --tc: #ff3b3b; } 100% { --t: 0; --tc: #ff3b3b; } }
+.me-info.hurry .avatar { animation: hurry .5s ease-in-out infinite; }
+@keyframes hurry { 50% { box-shadow: 0 0 0 3px #ff3b3b, 0 0 22px 8px rgba(255,59,59,.85); } }
+.stamp.ghost { background: none; box-shadow: none; border: none; } .stamp.ghost .num { font-size: 1.9em; color: #fff; text-shadow: 0 3px 0 rgba(0,0,0,.35), 0 0 18px rgba(0,0,0,.5); }
+.stamp.ghost.red .num { color: #ff5a5a; }
+.stackvig { position: absolute; inset: 0; z-index: 3; pointer-events: none; overflow: hidden; opacity: 0; transition: opacity .5s ease; }
+.stackvig i { position: absolute; left: var(--vx, 50%); top: var(--vy, 45%); width: 200vmax; height: 200vmax; margin: -100vmax 0 0 -100vmax; transform: scale(2);
+  background: radial-gradient(closest-side, rgba(10,0,4,0) 14%, rgba(30,0,8,.55) 24%, rgba(8,0,3,.94) 40%); transition: transform .6s cubic-bezier(.2,.8,.3,1); will-change: transform; }
+.stackvig.throb { animation: vthrob .95s ease-in-out infinite; }
+@keyframes vthrob { 50% { transform: scale(1.06); } }
 .seat.blocked .avatar { filter: grayscale(1) brightness(.75); transition: filter .15s; }
 .seat .avatar { transition: filter .4s; }
 .edgeflash { position: fixed; inset: 0; z-index: 45; pointer-events: none; will-change: opacity; background: radial-gradient(130% 120% at 50% 50%, transparent 58%, color-mix(in srgb, var(--ef) 55%, transparent) 86%, var(--ef) 100%); }
@@ -617,7 +633,7 @@ body[data-theme="nacht"] .wheel-x { background: #241a5c; }
 .emotes { top: auto; right: auto; left: calc(12px + env(safe-area-inset-left, 0px)); bottom: calc(var(--ch) * 1.3 + 136px + var(--safe-b)); background: linear-gradient(var(--sheet1), var(--sheet2)); border: 2px solid rgba(255,255,255,.6); }
 /* Zugzeit: Ring um das eigene Bild, Sekunden als kleine Plakette */
 .me-info .timer { position: absolute; left: -8px; right: -8px; top: -8px; bottom: -8px; width: auto; height: auto; z-index: -1; border-radius: 30%; background: none; }
-.me-info .timer::before { inset: 0; border-radius: 30%; padding: 5px; background: conic-gradient(var(--gold) calc(var(--t) * 1%), rgba(255,255,255,.35) 0);
+.me-info .timer::before { inset: 0; border-radius: 30%; padding: 5px; background: conic-gradient(var(--tc, var(--gold)) calc(var(--t) * 1%), rgba(255,255,255,.3) 0); transition: --t .2s linear, --tc .4s;
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
 .me-info .timer span { position: absolute; left: -12px; top: -12px; min-width: 24px; height: 24px; padding: 0 4px; border-radius: 99px; display: grid; place-items: center; font-size: 12px; font-weight: 700; color: #fff; background: var(--outline); border: 2px solid var(--gold); }
 .hand .c { width: calc(var(--cw) * 1.5); height: calc(var(--ch) * 1.5); }

@@ -436,7 +436,8 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
 
   // Mischen am Stapel: er teilt sich in zwei Hälften, die sich zur Mitte hin aufwölben,
   // dann fallen die Karten abwechselnd von links und rechts zurück (Riffle)
-  function shuffle(ms = 700) {
+  // onSplit: Stapel teilt sich; onTick(i): Karte i fällt beim Einrascheln auf die andere Hälfte (Ton Karte für Karte im Takt)
+  function shuffle(ms = 700, { onSplit, onTick } = {}) {
     const pile = groups.draw, old = [...pile.children]; if (!old.length) return Promise.resolve();
     old.forEach(o => o.visible = false);
     const N = 14, th = drawTh, cards = [];
@@ -447,8 +448,9 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
       w.position.set(side * CW * .62 * m, y0 + (yS - y0) * m + Math.sin(Math.PI * b) * .03, 0);
       w.rotation.z = -side * .2 * m;                                  // innere Kanten oben: die Hälften wölben sich
     });
-    place(0);
-    return tween(ms, place).then(() => { cards.forEach(w => pile.remove(w)); old.forEach(o => o.visible = true); });
+    place(0); onSplit?.();
+    const fell = new Set();
+    return tween(ms, k => { place(k); if (onTick) for (let i = 0; i < N; i++) if (!fell.has(i) && k >= .36 + i / N * .44 + .08) { fell.add(i); onTick(i); } }).then(() => { cards.forEach(w => pile.remove(w)); old.forEach(o => o.visible = true); });
   }
 
   // Austeilen: eine Karte fliegt im Bogen vom Stapel in den Fächer eines Mitspielers und richtet sich dabei auf
@@ -490,14 +492,14 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
   // keep: bleibt am Ziel auf der Ablage liegen, bis die Ablage neu gelegt wird – genau dort, wo sie danach auch liegt
   // onStart: die Karte ist ab dem nächsten Bild in der Szene (dann erst die Karte im Bildschirm ausblenden, sonst blitzt eine Lücke);
   // onLand: am Ziel; hold: bleibt danach noch so lange liegen (die Karte in der Hand blendet darüber ein)
-  // onHit: sobald die Karte sichtbar aufsetzt (97 % des Wegs – das letzte Stück gleitet sie nur noch aus): Ton und Aufprall hier,
-  // sonst kommen sie hörbar zu spät; lift: Bogenhöhe als Vielfaches (letzte Karte: hoch ausholen)
+  // Bewegung: bremst ab, ist beim Aufsetzen aber noch in Fahrt (setzt sichtbar auf, statt lange auszugleiten und zu schweben).
+  // onHit: im Moment des Aufsetzens (Ton und Aufprall); lift: Bogenhöhe als Vielfaches (letzte Karte: hoch ausholen)
   async function fly(from, to, card, ms = 440, { keep = false, into = null, shadow = true, onStart, onLand, onHit, hold = 0, lift = 1 } = {}) {
     const face = card ? await faceTex(card) : backTex;
     const a = poseOf(from), b = poseOf(to);
     const c = new THREE.Mesh(card2Geo, [cardMat(face), edgeMat, cardMat(backTex)]); scene.add(c); onStart?.();
     const up = (.35 + a.p.distanceTo(b.p) * .05) * lift; let hit = !onHit;
-    const step = k => { const e = 1 - Math.pow(1 - k, 3); if (!hit && e >= .97) { hit = true; onHit(); }
+    const step = k => { const e = .65 * (1 - (1 - k) * (1 - k)) + .35 * k; if (!hit && k >= .97) { hit = true; onHit(); }
       c.position.lerpVectors(a.p, b.p, e); c.position.y += Math.sin(Math.PI * e) * up;
       c.quaternion.slerpQuaternions(a.q, b.q, Math.min(1, e * 1.12)); c.scale.setScalar(a.s + (b.s - a.s) * e); };
     step(0);

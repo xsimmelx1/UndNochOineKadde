@@ -1,16 +1,38 @@
-// Eigene Klänge, live per WebAudio erzeugt – keine Tondateien, keine Lizenzfragen.
+// Klänge: echte Aufnahmen (Karten, Chips) und kurze Signale aus freien CC0-Sammlungen von Kenney (assets/sfx, siehe LIZENZEN.txt),
+// zugeschnitten, so dass der Anschlag am Dateianfang liegt (Ton kommt genau beim Aufsetzen). Bis die Dateien geladen sind
+// (oder falls sie fehlen), springen die zur Laufzeit erzeugten Klänge von früher ein.
 let ctx = null, on = true, master = null;
 export const setSound = v => { on = !!v; };
 function ac() {
   if (!on) return null;
   try {
-    if (!ctx) { const C = window.AudioContext || window.webkitAudioContext; if (!C) return null; ctx = new C(); master = ctx.createGain(); master.gain.value = 0.5; master.connect(ctx.destination); }
+    if (!ctx) { const C = window.AudioContext || window.webkitAudioContext; if (!C) return null; ctx = new C(); master = ctx.createGain(); master.gain.value = 0.5; master.connect(ctx.destination); load(); }
     if (ctx.state === "suspended") ctx.resume();
     return ctx;
   } catch { return null; }
 }
 // beim ersten Antippen freischalten (Browser-Regel)
 export function unlock() { ac(); }
+
+const FILES = ["card1", "card2", "card3", "slide1", "slide2", "slide3", "slide4", "shove", "riffle", "chip1", "chip2", "chip3",
+  "turn", "click", "clock", "skip", "reverse", "color", "last", "caught", "win", "lose", "level"];
+const buf = {};
+function load() {
+  for (const f of FILES) fetch(`assets/sfx/${f}.mp3`).then(r => r.ok ? r.arrayBuffer() : Promise.reject()).then(a => new Promise((res, rej) => ctx.decodeAudioData(a, res, rej)))
+    .then(b => { buf[f] = b; }, () => { });
+}
+// Aufnahme abspielen: gain, rate (Tonhöhe/Tempo), t0 (Verzögerung s), off/dur (Ausschnitt)
+function sample(c, name, { gain = 1, rate = 1, t0 = 0, off = 0, dur, fade = 0 } = {}) {
+  const b = buf[name]; if (!b) return false;
+  const src = c.createBufferSource(), g = c.createGain(), t = c.currentTime + t0;
+  src.buffer = b; src.playbackRate.value = rate; g.gain.value = gain;
+  if (fade && dur) { g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + fade); g.gain.setValueAtTime(gain, t + dur - fade); g.gain.linearRampToValueAtTime(0, t + dur); }
+  src.connect(g).connect(master); dur ? src.start(t, off, dur) : src.start(t, off);
+  return true;
+}
+const pick = (...n) => n[Math.floor(Math.random() * n.length)];
+const vary = (a = .06) => 1 - a + Math.random() * 2 * a;            // jede Karte klingt ein wenig anders
+let lastDeal = 0;
 
 function noise(c, dur, { f = 2000, q = 1, gain = 0.4, type = "bandpass", t0 = 0, decay = dur } = {}) {
   const len = Math.max(1, Math.floor(c.sampleRate * dur)), buf = c.createBuffer(1, len, c.sampleRate), d = buf.getChannelData(0);
@@ -27,8 +49,11 @@ function tone(c, freq, dur, { type = "sine", gain = 0.25, t0 = 0, slide = 0, att
   g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(gain, t + attack); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   o.connect(g).connect(master); o.start(t); o.stop(t + dur + 0.05);
 }
-const S = {
+const SYN = {                                                        // Ersatz, solange (oder falls) die Aufnahmen fehlen
   card: c => noise(c, 0.09, { f: 3200, q: 0.8, gain: 0.5 }),
+  tick: c => noise(c, 0.03, { f: 3600, q: 1, gain: 0.18 }),
+  clock: c => tone(c, 1500, 0.05, { type: "square", gain: 0.06 }),
+  square: c => noise(c, 0.06, { f: 2600, q: 0.8, gain: 0.3 }),
   draw: c => noise(c, 0.12, { f: 1500, q: 0.7, gain: 0.35 }),
   deal: c => noise(c, 0.05, { f: 4200, q: 1.2, gain: 0.25 }),
   shuffle: c => { for (let i = 0; i < 9; i++) noise(c, 0.05, { f: 2500 + Math.random() * 1500, gain: 0.22, t0: i * 0.045 }); },
@@ -46,7 +71,33 @@ const S = {
   boom: c => { noise(c, 0.5, { f: 180, q: 0.5, gain: 0.7, type: "lowpass" }); tone(c, 90, 0.4, { gain: 0.3, slide: 0.4 }); },
   level: c => { [659, 784, 988, 1319].forEach((f, i) => tone(c, f, 0.3, { type: "triangle", gain: 0.13, t0: i * 0.08 })); },
 };
+// Zuordnung nach Bedeutung: Karte auf den Stapel = Auflegen, Austeilen/Ziehen = Gleiten, Mischen = Schieben + Rascheln
+// (Rascheln Karte für Karte im Takt der Animation, siehe tick), Chips = Chips; Signale: Aussetzen = Absage, Richtung =
+// Schwung, Farbe = Bestätigung, Letzte Karte = Frage-Ton, Erwischt = Summer, Sieg/Niederlage/Stufe = kurze Melodien
+const REC = {
+  card: c => sample(c, pick("card1", "card2", "card3"), { gain: .95, rate: vary() }),
+  deal: c => { const t = c.currentTime; if (t - lastDeal < .045) return true; lastDeal = t; return sample(c, pick("slide1", "slide4"), { gain: .45, rate: vary(.08) }); },
+  draw: c => sample(c, pick("slide2", "slide3"), { gain: .7, rate: vary() }),
+  shuffle: c => sample(c, "shove", { gain: .8, rate: vary(.04) }),
+  tick: c => { const b = buf.riffle; if (!b) return false; return sample(c, "riffle", { gain: .9, rate: vary(.05), off: .15 + Math.random() * Math.max(0, b.duration - .4), dur: .07, fade: .012 }); },
+  square: c => sample(c, "card3", { gain: .6, rate: 1.15 }),
+  chip: c => sample(c, pick("chip1", "chip2", "chip3"), { gain: .6, rate: vary(.08) }),
+  turn: c => sample(c, "turn", { gain: .45 }),
+  click: c => sample(c, "click", { gain: .5 }),
+  clock: c => sample(c, "clock", { gain: .7 }),                     // Uhr-Tick in den letzten Sekunden
+  skip: c => sample(c, "skip", { gain: .55 }),
+  reverse: c => sample(c, "reverse", { gain: .55 }),
+  color: c => sample(c, "color", { gain: .5 }),
+  last: c => sample(c, "last", { gain: .55 }),
+  caught: c => sample(c, "caught", { gain: .6 }),
+  win: c => sample(c, "win", { gain: .6 }),
+  lose: c => sample(c, "lose", { gain: .55 }),
+  level: c => sample(c, "level", { gain: .6 }),
+  // Treffer und Einschlag: tiefer Schlag (erzeugt) und dazu Karten, die geschoben bzw. hart aufgelegt werden
+  hit: c => { SYN.hit(c); return sample(c, "shove", { gain: .7, rate: .9 }); },
+  boom: c => { SYN.boom(c); return sample(c, "card1", { gain: 1, rate: .8 }); },
+};
 export function play(name) {
-  const c = ac(); if (!c || !S[name]) return;
-  try { S[name](c); } catch { /* Ton ist Zierde */ }
+  const c = ac(); if (!c) return;
+  try { if (!REC[name]?.(c)) SYN[name]?.(c); } catch { /* Ton ist Zierde */ }
 }
