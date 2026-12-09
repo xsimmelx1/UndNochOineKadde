@@ -761,43 +761,6 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
     return c;
   }
 
-  // Chips vor jedem Mitspieler: zwei, drei Stapel und ein paar lose Chips. Je Farbe eine vervielfältigte Form für alle Plätze,
-  // neu gebaut nur, wenn ein Platz dazukommt. Kante mit hellen Feldern, oben ein Ring aus Strichen (eigene Zeichnung).
-  const CHIP_R = .19, CHIP_H = .05, chipGeo = new THREE.CylinderGeometry(CHIP_R, CHIP_R, CHIP_H, 28);
-  const chipMats = [["#d92f3a", "#ffffff"], ["#2563e0", "#ffffff"], ["#1d1b22", "#ffc23d"], ["#f2efe8", "#d92f3a"]].map(([c, m]) => {
-    const side = canvasTex(paint(256, 16, (g, w, h) => { g.fillStyle = c; g.fillRect(0, 0, w, h); g.fillStyle = m; for (let i = 0; i < 8; i++) g.fillRect(i * w / 8 + 6, 0, w / 16, h); }), renderer);
-    const cap = canvasTex(paint(128, 128, (g, w) => { g.fillStyle = c; g.fillRect(0, 0, w, w); g.strokeStyle = m; g.lineWidth = 9;
-      for (let i = 0; i < 8; i++) { g.beginPath(); g.arc(w / 2, w / 2, w * .42, i * Math.PI / 4 + .12, i * Math.PI / 4 + .52); g.stroke(); }
-      g.lineWidth = 2.5; g.beginPath(); g.arc(w / 2, w / 2, w * .3, 0, 7); g.stroke();
-      g.fillStyle = "rgba(255,255,255,.14)"; g.beginPath(); g.arc(w / 2, w / 2, w * .28, 0, 7); g.fill(); }), renderer);
-    const ms = new THREE.MeshStandardMaterial({ map: side, roughness: .45 }), mc = new THREE.MeshStandardMaterial({ map: cap, roughness: .4 });
-    return [ms, mc, mc];
-  });
-  const chipSpots = chipMats.map(() => []), chipMeshes = [];
-  function addChips(angle) {
-    // freie Stellen: seitlich vor dem Fächer zur Tischmitte hin, gegenüber rechts neben dem Fächer, schräg gegenüber vor dem Fächer
-    const side = Math.abs(angle) > 40, a = (side ? angle * 1.19 : angle === 0 ? 46.7 : angle) * Math.PI / 180, rc = side ? 3.16 : angle === 0 ? 4.8 : 3.0;
-    const cx = Math.sin(a) * rc, cz = -Math.cos(a) * rc, tx = Math.cos(a), tz = Math.sin(a);      // Mitte und Richtung entlang des Rands
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), one = new THREE.Vector3(1, 1, 1);
-    [[-.42, 0, 7], [0, 1, 10], [.4, 2, 5], [.05, 3, 3]].forEach(([o, col, cnt], k) => {
-      const bx = cx + tx * o + (k === 3 ? -tz * .4 : 0), bz = cz + tz * o + (k === 3 ? tx * .4 : 0);
-      for (let i = 0; i < cnt; i++) {
-        q.setFromEuler(e.set(0, rnd() * 6.3, 0));
-        m.compose(new THREE.Vector3(bx + (rnd() - .5) * .025, CHIP_H / 2 + .002 + i * CHIP_H, bz + (rnd() - .5) * .025), q, one);
-        chipSpots[col].push(m.clone());
-      }
-    });
-    // zwei lose Chips daneben, leicht schräg aneinander gelehnt
-    [[.75, .15, .5], [.85, -.12, 0]].forEach(([o, n, tilt], k) => {
-      q.setFromEuler(e.set(tilt * .25, rnd() * 6.3, 0));
-      m.compose(new THREE.Vector3(cx + tx * o - tz * n, CHIP_H / 2 + .004 + tilt * .05, cz + tz * o + tx * n), q, one); chipSpots[k].push(m.clone());
-    });
-    chipMeshes.forEach(x => { scene.remove(x); x.dispose(); }); chipMeshes.length = 0;
-    chipSpots.forEach((list, c) => { if (!list.length) return;
-      const im = new THREE.InstancedMesh(chipGeo, chipMats[c], list.length); im.castShadow = im.receiveShadow = true;
-      list.forEach((mm, i) => im.setMatrixAt(i, mm)); im.computeBoundingSphere(); scene.add(im); chipMeshes.push(im); });
-  }
-
   // Mitspieler: Karten stehend vor dem Platz, leicht nach hinten gelehnt, zum Spieler gedreht (wir sehen die Rückseiten)
   function setSeat(id, angle, n) {
     reshadow();
@@ -807,7 +770,6 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
       // Sessel steht hinter dem Platz, seitlich etwas weiter hinten (im Bild oben in den Ecken)
       const side = Math.abs(angle) > 40, a = angle * Math.PI / 180 * (side ? .97 : 1), ch = chairProto().clone(), cr = R + (side ? 3.9 : 4.2);
       ch.position.set(Math.sin(a) * cr, FLOOR, -Math.cos(a) * cr); ch.rotation.y = -a; ch.scale.setScalar(1.0); ch.updateMatrix(); scene.add(ch); groups.chairs.set(id, ch);
-      addChips(angle);
     }
     g.traverse(o => o.isInstancedMesh && o.dispose()); g.clear();      // Puffer des alten Fächers freigeben
     const a = angle * Math.PI / 180, rad = RS * (Math.abs(angle) > 40 ? 0.84 : 0.7), HS = 1.65;
