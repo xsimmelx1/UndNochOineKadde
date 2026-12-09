@@ -191,6 +191,7 @@ textarea.field { display: block; font-family: ui-monospace, Consolas, monospace;
 .hand { position: relative; height: calc(var(--ch) * 1.3 + 40px + var(--safe-b)); padding-bottom: var(--safe-b); z-index: 4; }
 .hand .c { position: absolute; bottom: calc(26px + var(--safe-b)); left: 0; width: calc(var(--cw) * 1.22); height: calc(var(--ch) * 1.22); transition: transform .22s cubic-bezier(.2,.8,.3,1.2), filter .2s; transform-origin: 50% 120%; cursor: pointer; filter: drop-shadow(0 3px 4px rgba(0,0,0,.4)); }
 .hand .c.dim { filter: brightness(.55) saturate(.6) drop-shadow(0 3px 4px rgba(0,0,0,.4)); }
+.hand.room .c { transition-duration: var(--room), .2s; transition-timing-function: cubic-bezier(.3,.1,.3,1), ease; }   /* Platz für gezogene Karten öffnet sich im Takt des Flugs */
 .hand .c.jump { outline: 3px solid var(--gold); outline-offset: 2px; }
 .hand .c.pick { outline: 3px solid var(--good); outline-offset: 2px; }
 .me-info { position: absolute; left: 10px; bottom: calc(var(--ch) * 1.3 + 44px + var(--safe-b)); display: flex; align-items: center; gap: 6px; z-index: 3; font-size: 13px; font-weight: 700; pointer-events: none; max-width: 30vw; }
@@ -211,9 +212,9 @@ textarea.field { display: block; font-family: ui-monospace, Consolas, monospace;
 @property --tc { syntax: "<color>"; inherits: true; initial-value: #3ad06a; }
 .table.timed .seat.turn:not(.out) .ring { border: none; box-shadow: none; padding: 4px; background: conic-gradient(var(--tc) calc(var(--t) * 1%), rgba(255,255,255,.25) 0);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
-  animation: tdrain var(--ts, 10s) linear forwards; }
+  animation: tdrain var(--turn-s, 10s) linear forwards; }
 @keyframes tdrain { 0% { --t: 100; --tc: #3ad06a; } 50% { --tc: #3ad06a; } 62% { --tc: #f5c534; } 75% { --tc: #f5c534; } 85% { --tc: #ff3b3b; } 100% { --t: 0; --tc: #ff3b3b; } }
-.me-info.hurry .avatar { animation: hurry .5s ease-in-out infinite; }
+.me-info.hurry .avatar, .me-info.turn.hurry .avatar { animation: hurry .5s ease-in-out infinite; }
 @keyframes hurry { 50% { box-shadow: 0 0 0 3px #ff3b3b, 0 0 22px 8px rgba(255,59,59,.85); } }
 .stamp.ghost { background: none; box-shadow: none; border: none; } .stamp.ghost .num { font-size: 1.9em; color: #fff; text-shadow: 0 3px 0 rgba(0,0,0,.35), 0 0 18px rgba(0,0,0,.5); }
 .stamp.ghost.red .num { color: #ff5a5a; }

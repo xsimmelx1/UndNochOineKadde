@@ -430,7 +430,10 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
   // Szenenuhr: läuft mit dem Bildtakt, ein hängendes Bild (Grafik wird übersetzt, Seite baut um) zählt höchstens 50 ms –
   // so springt eine Karte nach einem Hänger nicht ein Stück weiter, sondern fliegt ruhig weiter. Start erst mit dem ersten Bild.
   const tweens = new Set(); let clock = 0, clockAt = performance.now();
-  const tween = (ms, step) => new Promise(res => { if (ms <= 1) { step(1); res(); return; } tweens.add({ t0: null, ms, step, res }); });
+  let halted = false;
+  const tween = (ms, step) => new Promise(res => { if (ms <= 1 || halted) { try { step(1); } catch { } res(); return; } tweens.add({ t0: null, ms, step, res }); });
+  // Szene wird abgeschaltet (zu langsam / Tisch zu): alle Flüge sofort ans Ziel, damit niemand auf sie wartet
+  const finishAll = () => { halted = true; for (const tw of [...tweens]) { tweens.delete(tw); try { tw.step(1); } catch { } tw.res(); } };
   const easeIO = k => k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
   const flyCard = () => { const c = cardMesh(backTex); c.children[0].castShadow = c.children[0].receiveShadow = false; return c; };
 
@@ -769,7 +772,7 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
     if (frames < 120) return;
     const avg = acc / 90; frames = 30; acc = 0;
     if (stage === 0 && avg > 40 && renderer.getPixelRatio() > 1) { renderer.setPixelRatio(1); resize(); reshadow(); stage = 1; return; }
-    if (avg > 66) { stage = 2; renderer.setAnimationLoop(null); setTimeout(onSlow, 0); }
+    if (avg > 66) { stage = 2; renderer.setAnimationLoop(null); finishAll(); setTimeout(onSlow, 0); }
   }
   // Grafik-Programme vorab im Hintergrund übersetzen: sonst hält das erste Bild die Seite mehrere Sekunden an
   // (genau während Mischen und Austeilen). Karten, Ziehstapel-Glanz und Kartenschatten kommen dafür kurz mit hinein.
@@ -819,5 +822,5 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
     return r;
   }
   return { shuffle, dealTo, fly, ripple, spread, shock, whirl, flash, preload, fanPoint: id => groups.seats.get(id)?.children[0] ? project(poseOf({ seat: id }).p) : null, clearSpread: () => { spreadG.clear(); reshadow(); }, setDraw, setDrawGlow, setDiscard, setSeat, setDir, setRing, setTurn, project, seatPoint, drawRect, discardRect, discardPoint: () => new THREE.Vector3(0, 0, MID_Z), drawPoint: () => groups.draw.position.clone(), resize, renderer, scene, camera,
-    dispose() { renderer.setAnimationLoop(null); ro.disconnect(); renderer.dispose(); renderer.domElement.remove(); } };
+    dispose() { renderer.setAnimationLoop(null); finishAll(); ro.disconnect(); renderer.dispose(); renderer.domElement.remove(); } };
 }

@@ -26,13 +26,14 @@ function sample(c, name, { gain = 1, rate = 1, t0 = 0, off = 0, dur, fade = 0 } 
   const b = buf[name]; if (!b) return false;
   const src = c.createBufferSource(), g = c.createGain(), t = c.currentTime + t0;
   src.buffer = b; src.playbackRate.value = rate; g.gain.value = gain;
-  if (fade && dur) { g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + fade); g.gain.setValueAtTime(gain, t + dur - fade); g.gain.linearRampToValueAtTime(0, t + dur); }
+  if (fade && dur) { const d = dur / rate; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + fade); g.gain.setValueAtTime(gain, t + d - fade); g.gain.linearRampToValueAtTime(0, t + d); }
   src.connect(g).connect(master); dur ? src.start(t, off, dur) : src.start(t, off);
   return true;
 }
 const pick = (...n) => n[Math.floor(Math.random() * n.length)];
 const vary = (a = .06) => 1 - a + Math.random() * 2 * a;            // jede Karte klingt ein wenig anders
-let lastDeal = 0;
+let lastDeal = 0, lastTick = 0, lastDraw = 0;
+const gap = (t, last, min) => t - last < min;               // Häufung (z. B. ohne Animationen) nicht übereinanderlegen
 
 function noise(c, dur, { f = 2000, q = 1, gain = 0.4, type = "bandpass", t0 = 0, decay = dur } = {}) {
   const len = Math.max(1, Math.floor(c.sampleRate * dur)), buf = c.createBuffer(1, len, c.sampleRate), d = buf.getChannelData(0);
@@ -78,25 +79,25 @@ const REC = {
   // Nur echte Tisch-Geräusche (Karten, Chips) – leise und nicht bei jeder Kleinigkeit; Melodien nur für Sieg/Niederlage/Stufe
   card: c => sample(c, pick("card1", "card2", "card3"), { gain: .7, rate: vary() }),
   deal: c => { const t = c.currentTime; if (t - lastDeal < .09) return true; lastDeal = t; return sample(c, pick("slide1", "slide4"), { gain: .28, rate: vary(.08) }); },
-  draw: c => sample(c, pick("slide2", "slide3"), { gain: .45, rate: vary() }),
+  draw: c => { const t = c.currentTime; if (gap(t, lastDraw, .04)) return true; lastDraw = t; return sample(c, pick("slide2", "slide3"), { gain: .45, rate: vary() }); },
   shuffle: c => sample(c, "shove", { gain: .5, rate: vary(.04) }),
-  tick: c => { const b = buf.riffle; if (!b) return false; return sample(c, "riffle", { gain: .5, rate: vary(.05), off: .15 + Math.random() * Math.max(0, b.duration - .4), dur: .07, fade: .012 }); },
+  tick: c => { const b = buf.riffle; if (!b) return false; const t = c.currentTime; if (gap(t, lastTick, .02)) return true; lastTick = t; return sample(c, "riffle", { gain: .5, rate: vary(.05), off: .15 + Math.random() * Math.max(0, b.duration - .4), dur: .07, fade: .012 }); },
   square: c => sample(c, "card3", { gain: .4, rate: 1.15 }),
   chip: c => sample(c, pick("chip1", "chip2", "chip3"), { gain: .4, rate: vary(.08) }),
   turn: c => sample(c, pick("chip1", "chip2"), { gain: .22, rate: 1.1 }),          // leises Chip-Klicken statt Glocke
   click: c => sample(c, "chip3", { gain: .2, rate: 1.25 }),
   clock: c => sample(c, "clock", { gain: .4 }),                                     // Uhr-Tick in den letzten Sekunden
   skip: c => sample(c, "card1", { gain: .8, rate: .8 }),                            // Karte wird hart aufgeklatscht
-  reverse: c => { sample(c, "slide2", { gain: .5, rate: .85 }); return sample(c, "slide3", { gain: .4, rate: 1.1, t0: .12 }); },
-  color: c => { sample(c, "chip1", { gain: .35 }); return sample(c, "chip2", { gain: .3, rate: 1.1, t0: .07 }); },
+  reverse: c => sample(c, "slide2", { gain: .5, rate: .85 }) | sample(c, "slide3", { gain: .4, rate: 1.1, t0: .12 }),
+  color: c => sample(c, "chip1", { gain: .35 }) | sample(c, "chip2", { gain: .3, rate: 1.1, t0: .07 }),
   last: c => sample(c, "last", { gain: .35 }),
   caught: c => sample(c, "caught", { gain: .35 }),
   win: c => sample(c, "win", { gain: .4 }),
   lose: c => sample(c, "lose", { gain: .35 }),
   level: c => sample(c, "level", { gain: .4 }),
   // Ziehkarten: geschobener Stapel; letzte Karte: tiefer, wuchtiger Klatscher – ohne künstliche Töne
-  hit: c => { sample(c, "shove", { gain: .45, rate: .9 }); return sample(c, "card1", { gain: .5, rate: .75 }); },
-  boom: c => { sample(c, "card1", { gain: .9, rate: .7 }); return sample(c, "shove", { gain: .45, rate: .75 }); },
+  hit: c => sample(c, "shove", { gain: .45, rate: .9 }) | sample(c, "card1", { gain: .5, rate: .75 }),
+  boom: c => sample(c, "card1", { gain: .9, rate: .7 }) | sample(c, "shove", { gain: .45, rate: .75 }),
 };
 export function play(name) {
   const c = ac(); if (!c) return;
