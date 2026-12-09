@@ -35,9 +35,77 @@ function canvasTex(canvas, renderer) {
   t.anisotropy = renderer.capabilities.getMaxAnisotropy();
   return t;
 }
+// Unbewegliche Teile (Raum, Möbel, Tisch, Sessel) zu wenigen Stücken je Material zusammenfassen: gleiches Bild,
+// aber statt ~300 Einzelteilen nur ein paar Dutzend Zeichenaufrufe je Bild – das entlastet schwache Geräte stark.
+// Teile mit mehreren Materialien, gespiegelte Teile oder solche mit eigener Zeichenreihenfolge bleiben einzeln.
+function bake(roots, into) {
+  into.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(into.matrixWorld).invert(), buckets = new Map(), m4 = new THREE.Matrix4();
+  for (const root of roots) {
+    root.updateMatrixWorld(true);
+    root.traverse(o => {
+      if (!o.isMesh || o.isInstancedMesh || Array.isArray(o.material) || !o.visible || o.renderOrder || o.matrixWorld.determinant() <= 0) return;
+      const g = o.geometry, names = Object.keys(g.attributes).sort();
+      if (g.morphAttributes && Object.keys(g.morphAttributes).length) return;
+      if (names.some(n => g.attributes[n].isInterleavedBufferAttribute)) return;
+      const k = `${o.material.uuid}|${o.castShadow}|${o.receiveShadow}|${names.join(",")}`;
+      (buckets.get(k) || buckets.set(k, []).get(k)).push(o);
+    });
+  }
+  for (const list of buckets.values()) {
+    if (list.length < 2) continue;
+    const geos = list.map(o => { const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone(); g.applyMatrix4(m4.multiplyMatrices(inv, o.matrixWorld)); return g; });
+    const merged = new THREE.BufferGeometry();
+    for (const name of Object.keys(geos[0].attributes)) {
+      const a0 = geos[0].attributes[name], size = a0.itemSize, arr = new Float32Array(geos.reduce((n, g) => n + g.attributes[name].count * size, 0));
+      let off = 0; for (const g of geos) { const a = g.attributes[name].array; arr.set(a, off); off += a.length; }
+      merged.setAttribute(name, new THREE.BufferAttribute(arr, size, a0.normalized));
+    }
+    merged.computeBoundingSphere();
+    const m = new THREE.Mesh(merged, list[0].material); m.castShadow = list[0].castShadow; m.receiveShadow = list[0].receiveShadow; into.add(m);
+    for (const o of list) o.parent?.remove(o);
+    geos.forEach(g => g.dispose());
+  }
+  // leer gewordene Gruppen entfernen, alles Übrige als unbeweglich markieren (spart das Neurechnen der Matrizen je Bild)
+  const prune = o => { for (const c of [...o.children]) prune(c); if (o !== into && !roots.includes(o) && o.isGroup && !o.children.length) o.parent?.remove(o); };
+  roots.forEach(prune);
+  for (const o of [into, ...roots]) o.traverse(x => { x.updateMatrix(); x.matrixAutoUpdate = false; });
+  into.updateMatrixWorld(true);
+}
+
+// Kartenbilder: eine SVG-Karte zu rastern kostet 50–400 ms am Stück (auf dem Handy mehr) – das Spiel stünde so lange still.
+// Darum wird jedes Bild nur einmal je Gerät gerastert und als PNG im Cache-Speicher abgelegt; danach dekodiert der
+// Browser es im Hintergrund (createImageBitmap), der Hauptfaden kopiert es nur noch (~1 ms).
+const FACES = "fk-faces-1", faceCache = new Map();
+const hashStr = s => { let h = 5381, g = 52711; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); h = (h * 33) ^ c; g = (g * 31) ^ c; } return (h >>> 0).toString(36) + (g >>> 0).toString(36) + s.length.toString(36); };
+async function faceCanvas(svg) {
+  const key = `faces/${hashStr(svg)}.png`;
+  if (faceCache.has(key)) return faceCache.get(key);
+  const p = (async () => {
+    try {
+      const r = await (await caches.open(FACES)).match(key);
+      if (r) { const bm = await createImageBitmap(await r.blob()); const c = document.createElement("canvas"); c.width = bm.width; c.height = bm.height; c.getContext("2d").drawImage(bm, 0, 0); bm.close?.(); return c; }
+    } catch { /* kein Cache-Speicher (z. B. privat) – dann eben rastern */ }
+    const c = await svgToCanvas(svg);
+    try { c.toBlob(b => { if (b) caches.open(FACES).then(cs => cs.put(key, new Response(b, { headers: { "content-type": "image/png" } }))).catch(() => { }); }, "image/png"); } catch { }
+    return c;
+  })();
+  faceCache.set(key, p); p.catch(() => faceCache.delete(key));
+  return p;
+}
 async function cardTex(key, svg, renderer) {
-  if (!texCache.has(key)) texCache.set(key, svgToCanvas(svg).then(c => { const t = canvasTex(c, renderer); renderer.initTexture(t); return t; }));
+  if (!texCache.has(key)) texCache.set(key, faceCanvas(svg).then(c => { const t = canvasTex(c, renderer); renderer.initTexture(t); return t; }));
   return texCache.get(key);
+}
+// Vorrat anlegen, solange nichts läuft (Lobby): je Karte ein Bild, dazwischen Leerlauf abwarten. Bereits gespeicherte kosten fast nichts.
+export async function warmFaces(cards, busy = () => false) {
+  const seen = new Set(), idle = () => new Promise(r => (window.requestIdleCallback || (f => setTimeout(f, 200)))(r, { timeout: 2000 }));
+  for (const c of cards) {
+    const svg = cardSvg(c), k = hashStr(svg); if (seen.has(k)) continue; seen.add(k);
+    await idle(); if (busy()) return false;
+    await faceCanvas(svg).catch(() => { });
+  }
+  return true;
 }
 
 // Holzplatte (Bretter mit Maserung), Filz, Rasen, Boden – alles zur Laufzeit gezeichnet
@@ -614,6 +682,10 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
   const velvetDark = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(L.chair).multiplyScalar(.62), roughness: .8, sheen: .6, sheenRoughness: .5 });
   const footMat = new THREE.MeshStandardMaterial({ color: 0x4a2c18, roughness: .45 });
   const btnGeo = new THREE.SphereGeometry(.07, 10, 8);
+  const fanMats = [cardMat(backTex), edgeMat];                       // gemeinsames Material aller Gegner-Fächer
+  // Sessel einmal zusammengefasst bauen, danach nur kopieren (Kopien teilen Form und Material)
+  let chairP = null;
+  const chairProto = () => { if (!chairP) { chairP = chair(); bake([chairP], chairP); } return chairP; };
   function chair() {
     const c = new THREE.Group(), add = (m, x, y, z) => { m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; c.add(m); return m; };
     // Füße
@@ -661,10 +733,10 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
     if (!g) {
       g = new THREE.Group(); scene.add(g); groups.seats.set(id, g);
       // Sessel steht hinter dem Platz, seitlich etwas weiter hinten (im Bild oben in den Ecken)
-      const side = Math.abs(angle) > 40, a = angle * Math.PI / 180 * (side ? .97 : 1), ch = chair(), cr = R + (side ? 3.9 : 4.2);
-      ch.position.set(Math.sin(a) * cr, FLOOR, -Math.cos(a) * cr); ch.rotation.y = -a; ch.scale.setScalar(1.0); scene.add(ch); groups.chairs.set(id, ch);
+      const side = Math.abs(angle) > 40, a = angle * Math.PI / 180 * (side ? .97 : 1), ch = chairProto().clone(), cr = R + (side ? 3.9 : 4.2);
+      ch.position.set(Math.sin(a) * cr, FLOOR, -Math.cos(a) * cr); ch.rotation.y = -a; ch.scale.setScalar(1.0); ch.updateMatrix(); scene.add(ch); groups.chairs.set(id, ch);
     }
-    g.clear();
+    g.traverse(o => o.isInstancedMesh && o.dispose()); g.clear();      // Puffer des alten Fächers freigeben
     const a = angle * Math.PI / 180, rad = RS * (Math.abs(angle) > 40 ? 0.84 : 0.7), HS = 1.65;
     g.position.set(Math.sin(a) * rad, 0, -Math.cos(a) * rad);
     // Blickrichtung: seitliche Spieler schauen quer über den Tisch (nicht zur Kamera), ihre Karten erscheinen schmal
@@ -680,14 +752,21 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
     const dPhi = (isSide ? Math.min(4.2, 25 / Math.max(1, show - 1)) : Math.min(4.5, 30 / Math.max(1, show - 1))) * Math.PI / 180;
     const rho = step / dPhi, GAP = 0.028;
     const hand = new THREE.Group(); hand.rotation.set(isSide ? -0.08 : -0.42, -s * 2.5 * Math.PI / 180, 0); hand.position.x = SEAT_SHIFT[id] ?? 0; hand.scale.setScalar(isSide ? 1.5 : 1.45); g.add(hand);
-    for (let i = 0; i < show; i++) {
-      const k = i - (show - 1) / 2, phi = k * dPhi, r = rho + (i - (show - 1) / 2) * GAP;
-      const pivot = new THREE.Group();
-      pivot.position.set(Math.sin(phi) * r, 0.05, Math.cos(phi) * r - rho);
-      pivot.rotation.z = -k * spread;
-      pivot.rotation.y = phi;
-      const m = cardMesh(backTex); m.position.y = CH / 2; pivot.add(m);
-      hand.add(pivot);
+    // alle Karten eines Fächers als eine vervielfältigte Form: 2 Zeichenaufrufe statt 2 je Karte
+    if (show) {
+      const lay = new THREE.Group(), spots = [];
+      for (let i = 0; i < show; i++) {
+        const k = i - (show - 1) / 2, phi = k * dPhi, r = rho + (i - (show - 1) / 2) * GAP;
+        const pivot = new THREE.Group();
+        pivot.position.set(Math.sin(phi) * r, 0.05, Math.cos(phi) * r - rho);
+        pivot.rotation.z = -k * spread;
+        pivot.rotation.y = phi;
+        const m = new THREE.Object3D(); m.position.y = CH / 2; pivot.add(m); lay.add(pivot); spots.push(m);
+      }
+      lay.updateMatrixWorld(true);
+      const inst = new THREE.InstancedMesh(cardGeo, fanMats, show); inst.castShadow = inst.receiveShadow = true;
+      spots.forEach((m, i) => inst.setMatrixAt(i, m.matrixWorld)); inst.instanceMatrix.needsUpdate = true;
+      inst.computeBoundingBox(); inst.computeBoundingSphere(); hand.add(inst);
     }
     // Neigung und Auffächern drücken die unteren Ecken unter die Tischplatte: ganze Hand so weit anheben, dass nichts im Tisch steckt
     g.updateMatrixWorld(true);
@@ -765,20 +844,27 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
   const ro = new ResizeObserver(resize); ro.observe(host); resize();
 
   // Leistung beobachten: ruckelt es (langsames Gerät), erst die Auflösung senken, dann aufgeben (onSlow → flacher Tisch)
-  let last = performance.now(), frames = 0, acc = 0, stage = 0;
+  let last = performance.now(), frames = 0, acc = 0, stage = 0, skip = false;
   function watch(ms) {
     if (!onSlow || stage > 1 || ++frames <= 30) return;
     acc += ms;
     if (frames < 120) return;
     const avg = acc / 90; frames = 30; acc = 0;
-    if (stage === 0 && avg > 40 && renderer.getPixelRatio() > 1) { renderer.setPixelRatio(1); resize(); reshadow(); stage = 1; return; }
+    // unter ~45 Bildern/s: Auflösung stufenweise senken (2 → 1,5 → 1), bevor es sichtbar ruckelt
+    if (stage === 0 && avg > 22 && renderer.getPixelRatio() > 1) { renderer.setPixelRatio(Math.max(1, renderer.getPixelRatio() - .5)); resize(); reshadow(); if (renderer.getPixelRatio() <= 1) stage = 1; return; }
     if (avg > 66) { stage = 2; renderer.setAnimationLoop(null); finishAll(); setTimeout(onSlow, 0); }
+  }
+  // Raum, Möbel und Tisch: unbeweglich – zusammenfassen (Lichter, Karten, Ring, Zeiger und Tönung bleiben beweglich)
+  {
+    const moving = new Set([groups.discard, groups.draw, ringHolder, ptr, spreadG, tint]);
+    const roots = scene.children.filter(o => !o.isLight && !moving.has(o) && !(o.isObject3D && o.type === "Object3D" && o.parent === scene && !o.children.length));
+    const stat = new THREE.Group(); scene.add(stat); bake(roots, stat);
   }
   // Grafik-Programme vorab im Hintergrund übersetzen: sonst hält das erste Bild die Seite mehrere Sekunden an
   // (genau während Mischen und Austeilen). Karten, Ziehstapel-Glanz und Kartenschatten kommen dafür kurz mit hinein.
   const warm = new THREE.Group(), wt = cardMesh(backTex); wt.children[0].material = [drawTopMat, edgeMat];
   // Sessel (Samt) gleich mit: sie kommen erst beim Austeilen in die Szene und hielten dort sonst über eine Sekunde an
-  warm.add(chair(), cardMesh(backTex), wt, new THREE.Mesh(cardShadowGeo, cardShadowMat), flyCard(), new THREE.Mesh(card2Geo, [cardMat(backTex), edgeMat, cardMat(backTex)]),
+  warm.add(chair(), new THREE.InstancedMesh(cardGeo, fanMats, 1), cardMesh(backTex), wt, new THREE.Mesh(cardShadowGeo, cardShadowMat), flyCard(), new THREE.Mesh(card2Geo, [cardMat(backTex), edgeMat, cardMat(backTex)]),
     new THREE.Mesh(rippleGeo, new THREE.MeshBasicMaterial({ map: rippleTex, transparent: true, depthWrite: false, toneMapped: false })));
   warm.position.set(0, -50, 0); scene.add(warm);
   try { await renderer.compileAsync(scene, camera); } catch { }
@@ -795,8 +881,12 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
       ptr.rotation.z += (ptrTo.rot - ptr.rotation.z) * k; }
     drawTopMat.emissiveIntensity = drawGlow ? .18 + .17 * Math.sin(t / 220) : 0;
     const now = performance.now(); clock += Math.min(50, Math.max(0, now - clockAt)); clockAt = now;
-    if (shadowDue && now - shadowAt >= 90) { renderer.shadowMap.needsUpdate = true; shadowDue = false; shadowAt = now; }
+    // Schatten neu zu rechnen ist ein ganzer Extra-Durchgang: während Karten fliegen seltener (fliegende Karten werfen keinen)
+    if (shadowDue && now - shadowAt >= (tweens.size ? 280 : 90)) { renderer.shadowMap.needsUpdate = true; shadowDue = false; shadowAt = now; }
+    const moving = tweens.size > 0 || renderer.shadowMap.needsUpdate;
     for (const tw of tweens) { tw.t0 ??= clock; const k = Math.min(1, (clock - tw.t0) / tw.ms); tw.step(k); if (k >= 1) { tweens.delete(tw); tw.res(); } }
+    // Ruhe (nur Ring und Zeiger bewegen sich langsam): jedes zweite Bild reicht – halbiert die Last zwischen den Zügen
+    if (!moving && (skip = !skip)) return;
     renderer.render(scene, camera);
   });
 

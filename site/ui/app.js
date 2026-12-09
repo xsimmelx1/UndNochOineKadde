@@ -6,7 +6,7 @@ import { newGame, apply, team, handPoints } from "../engine/game.js";
 import { randomHex, commitment, gameSeed } from "../engine/rng.js";
 import { buildDeck, KIND_NAMES, KIND_HELP, cardPoints } from "../engine/cards.js";
 import { cardSvg, LOGO_SVG, PAL, installDefs } from "./cardart.js";
-import { startTable, stopTable, rulesHtml, tableState, tableClock } from "./table.js";
+import { startTable, stopTable, rulesHtml, tableState, tableClock, warmCards } from "./table.js";
 import * as store from "./store.js";
 import * as fx from "./fx.js";
 import * as modal from "./modal.js";
@@ -91,7 +91,7 @@ function whenText(t) {
   return (d.toDateString() === tomorrow.toDateString() ? "morgen " : d.toLocaleDateString("de-DE", { day: "numeric", month: "numeric" }) + " ") + tm;
 }
 function lobby() {
-  topbar();
+  topbar(); warmCards();
   const L = lvl(), sup = supplyState(P.wallet), day = dailyState(P.wallet);
   const modes = Object.entries(MODES).map(([k, m]) => {
     const [g, cards] = MODE_ART[k], lock = L.level < m.level;
@@ -440,7 +440,7 @@ function settings() {
     <input type="file" id="file" accept="application/json,.json" hidden>
     <h3>Datenschutz</h3><p>UNOK sammelt keine Daten, hat keine Werbung und kein Tracking. Es gibt kein Konto. Der Spielstand bleibt im Speicher dieses Browsers bzw. dieser App.</p>
     <h3>Lizenzen</h3><p>Eigener Code und eigene Grafik. Schrift „Fredoka“ unter SIL Open Font License 1.1. Klänge: Aufnahmen von Kenney (kenney.nl) unter CC0.</p><p><button class="btn ghost small" data-lic>Lizenztexte anzeigen</button></p>
-    <p class="note">UNOK – UndNochOineKadde · Version 0.16.0</p>`);
+    <p class="note">UNOK – UndNochOineKadde · Version 0.16.1</p>`);
   s.querySelector("[data-lic]").onclick = async () => {
     let txt = "";
     for (const f of ["assets/LIZENZEN.txt", "assets/fonts/OFL.txt"]) { try { txt += (await (await fetch(f)).text()) + "\n\n"; } catch { /* offline ohne Cache */ } }

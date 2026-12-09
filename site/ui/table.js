@@ -2,7 +2,7 @@
 import { newGame, apply, legal, view, canPlay, playable, snapshot, team } from "../engine/game.js";
 import { decide, wantsCall, wantsCatch, wantsJump } from "../engine/bots.js";
 import { makeRng } from "../engine/rng.js";
-import { COLOR_NAMES, KIND_NAMES, KIND_HELP, isWild, drawValue, cardLabel, cardPoints } from "../engine/cards.js";
+import { COLOR_NAMES, KIND_NAMES, KIND_HELP, isWild, drawValue, cardLabel, cardPoints, buildDeck } from "../engine/cards.js";
 import { cardSvg, BACK_SVG, PAL, shapeSvg, LOGO_SVG } from "./cardart.js";
 import * as fx from "./fx.js";
 import { play as snd } from "./sound.js";
@@ -147,7 +147,7 @@ function buildDom() {
     </div>`).join("");
   scr.innerHTML = `<div class="table th-${themeOf()}${glWanted() ? " gl" : ""}${opts.settings?.turnTime ? " timed" : ""}" style="--turn-s:${opts.settings?.turnTime || 10}s"><div class="stage3d" aria-hidden="true"></div>
     <div class="rotate-hint" role="status"><div><svg viewBox="0 0 24 24" width="56" height="56" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="7" width="19" height="10" rx="2"/><path d="M18.5 11v2"/></svg><p>Bitte dreh dein Gerät quer.<br><small>Das Spiel ist so lange angehalten.</small></p></div></div>
-    <div class="scene" aria-hidden="true"><i></i><i></i><i></i><i></i></div><div class="felt"></div><div class="tabletop" aria-hidden="true"><i></i></div><div class="tintglow"></div><div class="vig" aria-hidden="true"></div><div class="stackvig" aria-hidden="true"><i></i></div>
+    <div class="scene" aria-hidden="true"><i></i><i></i><i></i><i></i></div><div class="felt"></div><div class="tabletop" aria-hidden="true"><i></i></div><div class="tintglow"></div><div class="vig" aria-hidden="true"></div>
     <div class="tbar">
       ${s.cfg.matchTime ? `<div class="clock" id="clock" role="timer" aria-label="Restzeit der Partie"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9.5 2.5h5"/></svg><span></span></div>` : ""}
       <span class="grow"></span>
@@ -202,6 +202,13 @@ const themeOf = () => THEMES.includes(T.opts.settings?.theme) ? T.opts.settings.
 // Tisch, Ablage, Ziehstapel, Mitspieler-Karten, Richtungsring und Zeiger zeichnet die Szene. Die HTML-Elemente bleiben
 // als unsichtbare Anker (Klickfläche, Ziel der Flüge, Sprechblasen) und werden auf die projizierten Punkte gelegt.
 // Ohne WebGL (oder mit localStorage „fk:gl“ = "0") bleibt der flache CSS-Tisch.
+// In der Lobby (nichts animiert) die Kartenbilder für den 3D-Tisch vorbereiten – sonst rastert der Tisch sie
+// mitten im Spiel und hält dabei kurz an. Bricht ab, sobald ein Tisch aufgeht, und macht beim nächsten Mal weiter.
+let warming = false, warmed = false;
+export function warmCards() {
+  if (warming || warmed || T || !glWanted()) return; warming = true;
+  setTimeout(() => import("./scene3d.js").then(m => m.warmFaces(buildDeck("doppel", ["clear"]), () => !!T)).then(done => { warmed = !!done; }).catch(() => { }).finally(() => { warming = false; }), 1200);
+}
 function glWanted() {
   try {
     const want = localStorage.getItem("fk:gl");
@@ -223,6 +230,7 @@ async function initGl() {
     const S = await m.createScene($(".stage3d"), { theme: themeOf(), onSlow: localStorage.getItem("fk:gl") === "1" ? null : () => dropGl(t), onResize: () => requestAnimationFrame(placeGl) });   // erzwungen (Test): nie zurückfallen
     if (T !== t) { S.dispose(); return; }
     t.gl = S; t.glAngle = m.SEAT_ANGLE; t.glSeat = {}; t.glTop = null; t.glDraw = null;
+    if (localStorage.getItem("fk:gl") === "1") window.__glS = S;   // nur im erzwungenen 3D-Testbetrieb: Szene für Messungen erreichbar
     if (t.lastSnap) syncGl(t.lastSnap);
     tbl.classList.add("glready");
     const mine = new Set(t.s.hands[ME]);                             // Kartenbilder vorladen, eigene Hand zuerst
@@ -300,16 +308,6 @@ function slam(id, i, p) {
   if (r) fx.confetti({ n: 90, x: r.left + r.width / 2, y: r.top + r.height / 2 });
   if (T.gl) { T.gl.ripple(col, { ...discPose(id), i }); T.gl.flash(900, .7); T.gl.shock(col, { size: 14, ms: 900 }); T.gl.shock("#ffc23d", { size: 10, ms: 800, delay: 120 }); T.gl.shock("#ffffff", { size: 6, ms: 650, delay: 240 }); }
 }
-// Zieh-Druck: liegt ein +-Stapel an, wird der Rand dunkler und das Licht zieht sich um die Ablage zusammen –
-// je höher der Stapel, desto enger und dunkler (ab +5 pulsiert es leicht, bei +8 nur noch ein Lichtkegel auf der Ablage). Die eigene Hand bleibt hell darüber.
-function setVig(total) {
-  const v = $(".stackvig"), tb = $(".table"); if (!v || !tb) return;
-  const L = Math.min(1, total / 8), d = fx.rectOf($("#discard")), t = tb.getBoundingClientRect();
-  if (d && d.width) { v.style.setProperty("--vx", `${d.left + d.width / 2 - t.left}px`); v.style.setProperty("--vy", `${d.top + d.height / 2 - t.top}px`); }
-  v.style.opacity = L ? (.6 + .4 * L).toFixed(2) : "0";
-  v.firstChild.style.transform = `scale(${(1.5 - .65 * L).toFixed(3)})`;
-  v.classList.toggle("throb", L >= .6);
-}
 // „Letzte!“ wie im Original groß: Ruf springt in der Tischmitte auf und fliegt zum Rufer, dort Funken und Ring
 function callFx(p) {
   const r = seatRect(p), mid = fx.rectOf($("#discard"));
@@ -329,7 +327,6 @@ function renderSnap(sn) {
   if (!T) return;
   const { s } = T;
   T.lastSnap = sn;
-  setVig(T.s.finished ? 0 : Math.max(sn.stack || 0, T.vigHit || 0));
   for (let p = 1; p < T.n; p++) {
     const el = $(`.seat[data-seat="${p}"]`); if (!el) continue;
     const k = sn.hands[p].length;
@@ -385,7 +382,8 @@ function renderSnap(sn) {
   $("#colortag").innerHTML = `${shapeSvg(sn.color, 9, `transform="translate(12 12)" fill="${col.b}"`).replace("<g", `<svg viewBox="0 0 24 24"><g`)}</svg>${COLOR_NAMES[sn.color]}`;
   $(".dirring").classList.toggle("ccw", sn.dir < 0);
   turnPointer(sn);
-  const sb = $("#stackbadge"); sb.hidden = !sn.stack; sb.textContent = "+" + sn.stack;
+  // +-Stapel: die Zahl wird mit jeder draufgelegten Zieh-Karte größer (bis etwa doppelt so groß)
+  const sb = $("#stackbadge"); sb.hidden = !sn.stack; sb.textContent = "+" + sn.stack; sb.style.setProperty("--grow", (1 + Math.min(18, sn.stack || 0) * .055).toFixed(3));
   const ex = [];
   if (sn.trick) ex.push(`<span>Falle ×${sn.trick}</span>`);
   if (sn.fuses.length) ex.push(`<span>Zündschnur ${sn.fuses.map(f => "💣" + f).join(" ")}</span>`);
@@ -397,8 +395,9 @@ function renderSnap(sn) {
 
 // Zeiger auf dem (flach liegenden) Ring zeigt auf den, der dran ist (kürzester Drehweg)
 function turnPointer(sn) {
-  const ptr = $(".turnptr"), ar = fx.rectOf($(".arena")); if (!ptr || !ar) return;
-  if (T.gl) { ptr.hidden = true; return; }
+  const ptr = $(".turnptr"); if (!ptr) return;
+  if (T.gl) { ptr.hidden = true; return; }                       // 3D-Tisch hat einen eigenen Zeiger – hier nichts messen (erzwänge Layout)
+  const ar = fx.rectOf($(".arena")); if (!ar) return;
   const rr = fx.rectOf($(".dirring")), tr = seatRect(sn.cur);
   if (!rr || !tr || !sn.top.length || T.s.finished || sn.out[sn.cur]) { ptr.hidden = true; return; }
   const cx = rr.left + rr.width / 2, cy = rr.top + rr.height / 2, rx = rr.width * 0.43, ry = rr.height * 0.43;
@@ -898,7 +897,7 @@ function landFx(id, i = 0, sn = null) {
   const col = isWild(c) ? "#ffffff" : (PAL[c.c] || PAL[0]).b, action = c.k !== "n", plus = drawValue(c), total = plus ? (sn?.stack || 0) + plus : 0;
   // Aktionskarten: Druckwelle über den Tisch und Funken
   if (action) fx.burst(fx.rectOf(D), col, 10 + Math.min(10, total), 1.3 + Math.min(.8, total * .06));
-  if (plus) { fx.quake($(".table"), Math.min(9, 1 + total * .9), 320 + Math.min(240, total * 25)); T.vigHit = total; setVig(total); }
+  if (plus) fx.quake($(".table"), Math.min(9, 1 + total * .9), 320 + Math.min(240, total * 25));
   if (T.gl) { T.gl.ripple(col, { ...discPose(id), i }); if (action) T.gl.shock(col, { size: plus ? Math.min(13, 6 + total) : 7 }); return; }
   fx.ring(col, fx.rectOf(D), { flat: true, size: action ? 2.8 : 1.9 });
   if (action) fx.wave(col, fx.rectOf(D));
@@ -963,7 +962,10 @@ async function animate(e) {
       T.discFrom.set(e.id, e.p === ME ? 180 : SEAT_DEG[seatPos(e.p)] ?? 0);
       if (e.e === "jump") fx.bubble("Reingeworfen!", seatRect(e.p), "gold");   // fliegt und klingt wie normales Legen
       const el = e.p === ME ? T.handEls.get(e.id) : null, S = T.gl, at = Math.max(0, sn.top.lastIndexOf(e.id));
-      const from = el ? fx.rectOf(el) : cardRectAt(seatRect(e.p), 0.5);
+      // Partner (offene Karten): die Karte startet genau dort in seinem Fächer, offen, und verschwindet dort beim Abflug
+      const pel = !el && isPartner(e.p) ? document.querySelector(`.seat[data-seat="${e.p}"] .fan [data-id="${e.id}"]`) : null;
+      const from = el ? fx.rectOf(el) : pel ? fx.rectOf(pel) : cardRectAt(seatRect(e.p), 0.5);
+      const leave = () => pel && pel.animate([{ opacity: 1 }, { opacity: 0 }], { duration: fx.dur(110), fill: "forwards" }).finished.then(() => pel.remove(), () => pel.remove());
       if (el && !S) el.style.visibility = "hidden";
       // letzte Karte der Hand: holt hoch aus, fliegt langsamer und schlägt mit voller Wucht ein
       const last = !sn.hands[e.p].length, ms = (el ? 330 : 370) * (last ? 1.45 : 1);
@@ -974,11 +976,11 @@ async function animate(e) {
         const fan = e.p !== ME && T.glSeat[e.p] > 0, pos = seatPos(e.p);
         if (fan) { const show = Math.min(sn.hands[e.p].length, 12); T.glSeat[e.p] = show; S.setSeat(pos, T.glAngle[pos] ?? 0, show); }
         let src = from; if (el) { await liftOut(el); if (!T) return; src = fx.rectOf(el); }
-        await S.fly(el ? { rect: src } : fan ? { seat: pos } : { rect: from, back: true }, { disc: { ...discPose(e.id), i: at } }, T.s.cards[e.id], fx.dur(ms), { keep: true, lift: last ? (el ? 1.15 : 1.6) : 1, onHit: impact, onStart: () => fadeOut(el) });
+        await S.fly(el ? { rect: src } : fan ? { seat: pos } : pel ? { rect: from } : { rect: from, back: true }, { disc: { ...discPose(e.id), i: at } }, T.s.cards[e.id], fx.dur(ms), { keep: true, lift: last ? (el ? 1.15 : 1.6) : 1, onHit: impact, onStart: () => { fadeOut(el); leave(); } });
       }
       // eigene Karte: kommt groß zur Kamera und klappt dann flach auf den Stapel
       else { setTimeout(impact, fx.dur(ms * .72));                   // flacher Tisch: Karte setzt bei gut 70 % der Flugzeit auf
-        if (el) await fx.fly(faceHtml(e.id), from, discTarget(e.id), { ms, rot: discPose(e.id).rot, arc: last ? -110 : -46, pop: last ? 1.6 : 1.35, lay: fx.TILT });
+        if (el || pel) { leave(); await fx.fly(faceHtml(e.id), from, discTarget(e.id), { ms, rot: discPose(e.id).rot, arc: last ? -110 : -46, pop: last ? 1.6 : 1.35, lay: fx.TILT }); }
         else await fx.fly(BACK_SVG, from, discTarget(e.id), { ms, rot: discPose(e.id).rot, rot0: -30, arc: last ? -120 : -60, flipTo: faceHtml(e.id), pop: last ? 1.5 : 1.25, lay: fx.TILT }); }
       if (!T) return;
       impact(); if (last) await fx.wait(420);
@@ -1091,7 +1093,6 @@ async function animate(e) {
     case "end": renderSnap(sn); toggleEmotes(false); if (e.ranking[0] !== ME) botSay(e.ranking[0], BOT_SAY.win, 0.5); await reveal(e, sn); break;
   }
   // Zieh-Druck hält vom Legen der +-Karte bis zum Treffer (Farbwahl, Stapeln und Zugwechsel dazwischen lassen ihn stehen)
-  if (!["play", "jump", "stack", "color", "turn", "challenge"].includes(e.e)) T.vigHit = 0;
   renderSnap(sn);
   if (e.e === "offer" || e.e === "pickturn" || e.e === "pick") renderOffer();
   if (e.e === "start" || e.e === "end") { const o = $("#offer"); if (o) o.innerHTML = ""; }
