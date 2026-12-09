@@ -1,5 +1,5 @@
 // Der Spieltisch: verbindet Engine, Bots, Animationen und Eingaben. Sitz 0 ist immer der Mensch.
-import { newGame, apply, legal, view, canPlay, playable, snapshot, team, STACK_RANK } from "../engine/game.js";
+import { newGame, apply, legal, view, canPlay, playable, snapshot, team } from "../engine/game.js";
 import { decide, wantsCall, wantsCatch, wantsJump } from "../engine/bots.js";
 import { makeRng } from "../engine/rng.js";
 import { COLOR_NAMES, KIND_NAMES, KIND_HELP, isWild, drawValue, cardLabel, cardPoints, buildDeck } from "../engine/cards.js";
@@ -706,23 +706,12 @@ function timeUp() {
 }
 
 // ---------- Eingaben ----------
-// Zieh-Karte passt beim Stapeln nicht: kurz sagen, warum (sonst wirkt es wie ein Fehler)
-const DRAW_NAME = { d2: "+2", w4: "+4", wr4: "Wende +4", w6: "+6", wr6: "Wende +6" };
-function stackWhy(id) {
-  const sk = T.s.stack, r = STACK_RANK[T.s.cards[id].k];
-  if (!sk || !r || sk.rebound || !T.s.cfg.rules?.stack || T.s.cur !== ME) return;
-  const el = T.handEls.get(id);
-  const ok = Object.keys(DRAW_NAME).filter(k => STACK_RANK[k] >= sk.rank).map(k => DRAW_NAME[k]);
-  const txt = r < sk.rank ? `Zu klein – hier passt nur ${ok.join(", ").replace(/, ([^,]*)$/, " oder $1")}`
-    : T.s.hands[ME].some(id => { const q = STACK_RANK[T.s.cards[id].k]; return q && q >= sk.rank && q < r; }) ? "Erst die kleinere Zieh-Karte legen" : null;
-  if (txt && el) fx.bubble(txt, fx.rectOf(el), "", 1600);
-}
 function tapCard(id, swipe = false) {
   if (!T || T.busy || T.paused) return;
   if (!swipe && T.swipeAt && performance.now() - T.swipeAt < 450) return;      // Klick nach dem Wischen nicht doppelt zählen
   const st = uiState(), c = T.s.cards[id];
   if (st.jump.has(id) && !st.myTurn) return act({ t: "jump", p: ME, id });     // Reinwerfen bleibt sofort (Wettlauf mit den Bots)
-  if (!st.play.has(id)) { fx.shake(T.handEls.get(id)); stackWhy(id); return; }
+  if (!st.play.has(id)) { fx.shake(T.handEls.get(id)); return; }
   // Ein Tipp legt die Karte. Nur bei sehr voller Hand (Karten schmaler als 0,3 Kartenbreite, Fehlgriff leicht)
   // hebt der erste Tipp an und der zweite legt. Farbwahl-Karten öffnen gleich das Farbrad (dort mit × abbrechen).
   if (!swipe && !isWild(c) && T.sel !== id && T.crowded) { T.sel = id; snd("deal"); renderHand(T.s.hands[ME]); return; }
@@ -1205,7 +1194,7 @@ function chipDelta(p, v) {
 // Regeln dieser Partie als Text (für Info-Dialog)
 export function rulesHtml(s) {
   const r = s.cfg.rules || {}, kinds = [...new Set(s.cards.map(c => c.k))].filter(k => k !== "n");
-  const on = [r.stack && "Stapeln (gleich hoch oder höher, kleinere Zieh-Karte zuerst, kein +2 auf +4)", r.sevenZero && "0-7-Tausch", r.force && "Zwangsspiel", r.jumpIn && "Reinwerfen", r.draft && "Startauswahl", r.survival && "Überleben (ab 16 Karten raus, Countdown ab Zug 40)"].filter(Boolean);
+  const on = [r.stack && "Stapeln (jede Zieh-Karte auf jede)", r.sevenZero && "0-7-Tausch", r.force && "Zwangsspiel", r.jumpIn && "Reinwerfen", r.draft && "Startauswahl", r.survival && "Überleben (ab 16 Karten raus, Countdown ab Zug 40)"].filter(Boolean);
   const mt = s.cfg.matchTime, clock = mt ? `<p>Partie-Uhr ${Math.floor(mt / 60)}:${String(mt % 60).padStart(2, "0")}: Ist die Zeit um, werden alle Hände aufgedeckt. Es gewinnt, wer die wenigsten Punkte hat (Zahl = Augenwert, farbige Aktion 20, schwarze Karte 50). In der letzten Minute ist die Zugzeit höchstens 6 s.</p>` : "";
   return `<h3>Regeln</h3><p>${on.length ? on.join(" · ") : "Klassische Regeln ohne Hausregeln."}</p>${clock}${s.cfg.teams ? "<p>Team: Die Karten deines Partners liegen offen. Das gilt für beide Teams – auch die Bots sehen die Karten ihres Partners.</p>" : ""}<p>${s.cards.length} Karten. „Letzte!“ rufen, sobald du nur noch eine Karte hast – sonst kann man dich 3 Sekunden lang erwischen (+2).</p>
   <h3>Sonderkarten</h3>${kinds.map(k => { const c = s.cards.find(x => x.k === k); return `<div class="cardrow"><div class="c">${cardSvg(c)}</div><div><b>${KIND_NAMES[k]}</b>${KIND_HELP[k] || ""}</div></div>`; }).join("")}`;

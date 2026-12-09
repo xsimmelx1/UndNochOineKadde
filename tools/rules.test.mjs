@@ -114,12 +114,12 @@ test("+4 ohne Prüfung: Opfer zieht 4 und setzt aus", () => {
   assert.equal(s.hands[1].length, 5); assert.equal(s.cur, 2);
 });
 
-test("Stapeln: +2 auf +2, +4 auf +2 nur ohne eigenes +2, +2 auf +4 nie", () => {
+test("Stapeln: +2 auf +2, +4 auf +2 auch mit eigenem +2, +2 auf +4 ebenfalls", () => {
   const s = setup({ rules: { stack: true }, hands: [[K("d2", 0), N(0, 1)], [K("d2", 1), K("w4"), N(3, 3)], [K("d2", 2), N(2, 2)], [N(3, 4)]], top: N(0, 5) });
   apply(s, { t: "play", p: 0, id: s.hands[0][0] });
   const [d2b, w4b] = s.hands[1];
   assert.ok(canPlay(s, 1, s.cards[d2b]));
-  assert.ok(!canPlay(s, 1, s.cards[w4b]), "+4 auf +2 verboten, wenn man ein +2 hat");
+  assert.ok(canPlay(s, 1, s.cards[w4b]), "+4 auf +2 erlaubt, auch wenn man ein +2 hat");
   apply(s, { t: "play", p: 1, id: d2b });
   assert.equal(s.stack.amount, 4);
   apply(s, { t: "play", p: 2, id: s.hands[2][0] });
@@ -128,7 +128,7 @@ test("Stapeln: +2 auf +2, +4 auf +2 nur ohne eigenes +2, +2 auf +4 nie", () => {
 
   const t = setup({ rules: { stack: true }, hands: [[K("w4"), N(0, 1)], [K("d2", 1), N(3, 3)], [N(2, 2)], [N(3, 4)]], top: N(0, 5) });
   apply(t, { t: "play", p: 0, id: t.hands[0][0], color: 1 });
-  assert.ok(!canPlay(t, 1, t.cards[t.hands[1][0]]), "+2 auf +4 verboten");
+  assert.ok(canPlay(t, 1, t.cards[t.hands[1][0]]), "+2 auf +4 erlaubt");
 });
 
 test("Stapeln: +4 auf +2 erlaubt, wenn kein +2 auf der Hand", () => {
@@ -224,11 +224,11 @@ test("Konter: Leger mit eigenem Konter darf zurückkontern, sonst nur ziehen", (
   assert.equal(s.dir, 1); assert.equal(s.hands[1].length, 1 + 2); assert.equal(s.cur, 2);
 });
 
-test("Stapeln nach Rang: Wende +4 auf +4 ja, +4 auf Wende +4 nein, kleinere Zieh-Karte zuerst", () => {
+test("Stapeln in jeder Höhe: Wende +4 und +6 auf +4, +4 auf Wende +4", () => {
   const s = setup({ deck: "doppel", extras: ["wr4", "w6"], rules: { stack: true }, hands: [[K("w4"), N(0, 1)], [K("wr4"), K("w6"), N(3, 3)], [K("w4"), N(2, 2)], [N(3, 4)]], top: N(0, 5) });
   apply(s, { t: "play", p: 0, id: s.hands[0][0], color: 3 });
   const plays = legal(s, 1).filter(a => a.t === "play").map(a => s.cards[a.id].k);
-  assert.deepEqual(plays, ["wr4"]);                                  // +6 erst, wenn keine Wende +4 mehr da ist
+  assert.deepEqual(plays, ["wr4", "w6"]);                            // freie Wahl
   apply(s, { t: "play", p: 1, id: s.hands[1][0], color: 3 });
   assert.equal(s.cur, 0);                                            // Wende +4 dreht: zurück zu Spieler 0
   assert.equal(canPlay(s, 0, s.cards[s.hands[0][0]]), false);        // dort liegt nur noch eine Zahl
@@ -236,7 +236,7 @@ test("Stapeln nach Rang: Wende +4 auf +4 ja, +4 auf Wende +4 nein, kleinere Zieh
   apply(s2, { t: "play", p: 0, id: s2.hands[0][0], color: 3 });
   assert.equal(s2.cur, 3); assert.equal(canPlay(s2, 3, s2.cards[s2.hands[3][0]]), false);
   s2.hands[3].push(s2.hands[1].shift());                             // +4 in die Hand des Opfers
-  assert.equal(canPlay(s2, 3, s2.cards[s2.hands[3][1]]), false);     // +4 ist kleiner als Wende +4
+  assert.equal(canPlay(s2, 3, s2.cards[s2.hands[3][1]]), true);      // +4 auf Wende +4 erlaubt
 });
 
 test("Ruf nur mit 2 Karten, von denen eine passt", () => {
@@ -434,11 +434,18 @@ test("Reinwerfen: Ruf des übersprungenen Spielers verfällt", () => {
   assert.equal(s.armed[0], false);
 });
 
-test("Stapeln: wer ein +2 hat, darf auf +2 auch kein +6 legen", () => {
+test("Stapeln: auf +2 darf auch ein +6, obwohl ein +2 auf der Hand ist", () => {
   const s = setup({ deck: "doppel", extras: ["w6"], rules: { stack: true }, hands: [[K("d2", 0), N(0, 1)], [K("d2", 1), K("w6"), N(3, 3)], [N(3, 2)], [N(3, 4)]], top: N(0, 5) });
   apply(s, { t: "play", p: 0, id: s.hands[0][0] });
   const plays = legal(s, 1).filter(a => a.t === "play").map(a => s.cards[a.id].k);
-  assert.deepEqual(plays, ["d2"]);
+  assert.deepEqual(plays, ["d2", "w6"]);
+});
+test("Stapeln: +4 auf +6 (Wunsch aus dem Spiel)", () => {
+  const s = setup({ deck: "doppel", extras: ["w6"], rules: { stack: true }, hands: [[K("w6"), N(0, 1)], [K("w4"), N(3, 3)], [N(3, 2)], [N(3, 4)]], top: N(0, 5) });
+  apply(s, { t: "play", p: 0, id: s.hands[0][0], color: 2 });
+  assert.ok(canPlay(s, 1, s.cards[s.hands[1][0]]));
+  apply(s, { t: "play", p: 1, id: s.hands[1][0], color: 2 });
+  assert.equal(s.stack.amount, 10);
 });
 
 test("Aufgeben im Überleben: Letzter, auch hinter Ausgeschiedenen", () => {

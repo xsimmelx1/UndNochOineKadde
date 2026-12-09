@@ -111,17 +111,13 @@ function checkKnockout(s, ev, p) {
 }
 
 // ---------- Legalität ----------
-// Rangfolge der Zieh-Karten beim Stapeln (wie im Original): +2 < +4 < Wende +4 < +6 < Wende +6
+// Zieh-Karten, die gestapelt werden dürfen (Rang nur noch zur Einordnung, jede darf auf jede)
 export const STACK_RANK = { d2: 1, w4: 2, wr4: 3, w6: 4, wr6: 5 };
 function stackAllowed(s, p, c) {
   const st = s.stack; if (!st) return false;
   if (c.k === "punch") return true;
   if (st.rebound || !R(s).stack) return false;                 // zurückgeprallter Stapel: nur Konter oder ziehen
-  const r = STACK_RANK[c.k]; if (!r) return false;
-  if (r < st.rank) return false;                               // nur gleich oder höher
-  // Wer eine niedrigere passende Zieh-Karte hat, muss zuerst die legen (z. B. +2 auf +2 statt +4)
-  if (s.hands[p].some(id => { const q = STACK_RANK[s.cards[id].k]; return q && q >= st.rank && q < r; })) return false;
-  return true;
+  return !!STACK_RANK[c.k];                                    // jede Zieh-Karte auf jede, in beliebiger Höhe (Wunsch: auch +4 auf +6)
 }
 export function canPlay(s, p, c) {
   if (s.finished || s.out[p]) return false;
