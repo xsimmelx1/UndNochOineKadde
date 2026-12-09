@@ -20,6 +20,4 @@ Klänge in assets/sfx/ (zugeschnitten, Lautstärke angeglichen, als MP3 umgewand
       chip1–3 ← chips-stack-2/5, chips-collide-2
     „Interface Sounds“ (1.0)     https://opengameart.org/content/interface-sounds
       last ← question_003, caught ← error_005, clock ← tick_002
-    „85 short music jingles“     https://opengameart.org/content/85-short-music-jingles
-      win ← jingles_PIZZA02, lose ← jingles_PIZZA01, level ← jingles_PIZZA15
   Lizenz: Creative Commons Zero (CC0 1.0) – http://creativecommons.org/publicdomain/zero/1.0/

@@ -1066,7 +1066,7 @@ async function animate(e) {
     case "pop": snd("boom"); fx.shake(seatEl(e.p)); fx.burst(seatRect(e.p), "#ff6b3d", 18, 1.6); fx.bubble(`Bumm! +${2 * e.n}`, seatRect(e.p), "red", 1300); await fx.wait(450); break;
     case "countdown": renderSnap(sn); break;
     case "forced": fx.bubble("Countdown: alle ziehen", dr(), "red"); await fx.wait(400); break;
-    case "out": renderSnap(sn); fx.bubble("Raus!", seatRect(e.p), "red", 1400); snd("lose"); await fx.wait(500); break;
+    case "out": renderSnap(sn); fx.bubble("Raus!", seatRect(e.p), "red", 1400); await fx.wait(500); break;
     case "bonus": fx.bubble("Nochmal dran!", seatRect(e.p), "gold"); await fx.wait(350); break;
     case "punch": snd("hit"); fx.bubble("Konter!", seatRect(e.p), "gold"); await fx.wait(300); break;
     case "swap": case "rotate": case "give": {
@@ -1123,7 +1123,7 @@ async function reveal(e, sn) {
   const S = T.gl, w = e.winner;
   if (w >= 0) {
     const r = seatRect(w);
-    snd(w === ME ? "win" : "last"); if (!T.slammed) S?.flash();
+    if (w === ME) snd("win"); if (!T.slammed) S?.flash();
     fx.stamp(`<b>${w === ME ? "Geschafft!" : "Fertig!"}</b>`, r, { cls: "gold", size: 120, ms: 1100 }); fx.burst(r, "#ffc23d", 18, 1.3); fx.pulse(seatEl(w), 1.15);
     await fx.wait(750); if (!T) return;
   }
@@ -1194,7 +1194,7 @@ function chipDelta(p, v) {
 // Regeln dieser Partie als Text (für Info-Dialog)
 export function rulesHtml(s) {
   const r = s.cfg.rules || {}, kinds = [...new Set(s.cards.map(c => c.k))].filter(k => k !== "n");
-  const on = [r.stack && "Stapeln (jede Zieh-Karte auf jede)", r.sevenZero && "0-7-Tausch", r.force && "Zwangsspiel", r.jumpIn && "Reinwerfen", r.draft && "Startauswahl", r.survival && "Überleben (ab 16 Karten raus, Countdown ab Zug 40)"].filter(Boolean);
+  const on = [r.stack && "Stapeln (jede Zieh-Karte auf jede, +2 nur in passender Farbe)", r.sevenZero && "0-7-Tausch", r.force && "Zwangsspiel", r.jumpIn && "Reinwerfen", r.draft && "Startauswahl", r.survival && "Überleben (ab 16 Karten raus, Countdown ab Zug 40)"].filter(Boolean);
   const mt = s.cfg.matchTime, clock = mt ? `<p>Partie-Uhr ${Math.floor(mt / 60)}:${String(mt % 60).padStart(2, "0")}: Ist die Zeit um, werden alle Hände aufgedeckt. Es gewinnt, wer die wenigsten Punkte hat (Zahl = Augenwert, farbige Aktion 20, schwarze Karte 50). In der letzten Minute ist die Zugzeit höchstens 6 s.</p>` : "";
   return `<h3>Regeln</h3><p>${on.length ? on.join(" · ") : "Klassische Regeln ohne Hausregeln."}</p>${clock}${s.cfg.teams ? "<p>Team: Die Karten deines Partners liegen offen. Das gilt für beide Teams – auch die Bots sehen die Karten ihres Partners.</p>" : ""}<p>${s.cards.length} Karten. „Letzte!“ rufen, sobald du nur noch eine Karte hast – sonst kann man dich 3 Sekunden lang erwischen (+2).</p>
   <h3>Sonderkarten</h3>${kinds.map(k => { const c = s.cards.find(x => x.k === k); return `<div class="cardrow"><div class="c">${cardSvg(c)}</div><div><b>${KIND_NAMES[k]}</b>${KIND_HELP[k] || ""}</div></div>`; }).join("")}`;

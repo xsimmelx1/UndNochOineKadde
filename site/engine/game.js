@@ -117,7 +117,10 @@ function stackAllowed(s, p, c) {
   const st = s.stack; if (!st) return false;
   if (c.k === "punch") return true;
   if (st.rebound || !R(s).stack) return false;                 // zurückgeprallter Stapel: nur Konter oder ziehen
-  return !!STACK_RANK[c.k];                                    // jede Zieh-Karte auf jede, in beliebiger Höhe (Wunsch: auch +4 auf +6)
+  if (!STACK_RANK[c.k]) return false;                         // jede Zieh-Karte auf jede, in beliebiger Höhe (auch +4 auf +6) …
+  if (isWild(c)) return true;
+  const t = topCard(s);                                        // … aber ein farbiges +2 nur auf ein +2 oder in der geltenden Farbe
+  return t.k === c.k || c.c === s.color;
 }
 export function canPlay(s, p, c) {
   if (s.finished || s.out[p]) return false;

@@ -1,6 +1,6 @@
 // Spielmodi als Daten. Jeder Modus = Deck + Zusatzkarten + Regeln + Sitzordnung.
 export const HOUSE_RULES = [
-  { key: "stack", name: "Stapeln", help: "Auf eine Zieh-Karte darfst du jede andere Zieh-Karte legen – egal ob höher oder niedriger (+2, +4, Wende +4, +6, Wende +6). Die Zahlen werden zusammengezählt. Wer nicht stapelt, zieht alles und setzt aus." },
+  { key: "stack", name: "Stapeln", help: "Auf eine Zieh-Karte darfst du jede andere Zieh-Karte legen – egal ob höher oder niedriger (+2, +4, Wende +4, +6, Wende +6). Ein farbiges +2 passt aber nur auf ein +2 oder in der gewünschten Farbe (grünes +2 nicht auf ein +4 mit Wunsch Blau). Die Zahlen werden zusammengezählt. Wer nicht stapelt, zieht alles und setzt aus." },
   { key: "sevenZero", name: "0-7-Tausch", help: "Bei einer 0 geben alle ihre Hand an den Nächsten weiter. Bei einer 7 tauschst du die Hand mit einem Spieler deiner Wahl." },
   { key: "force", name: "Zwangsspiel", help: "Ziehst du eine passende Karte, wird sie sofort gelegt." },
   { key: "clear", name: "Farbräumer", help: "16 Farbräumer im Deck: Damit legst du alle Karten dieser Farbe auf einmal ab.", extra: "clear" },

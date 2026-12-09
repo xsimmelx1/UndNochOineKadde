@@ -114,7 +114,7 @@ test("+4 ohne Prüfung: Opfer zieht 4 und setzt aus", () => {
   assert.equal(s.hands[1].length, 5); assert.equal(s.cur, 2);
 });
 
-test("Stapeln: +2 auf +2, +4 auf +2 auch mit eigenem +2, +2 auf +4 ebenfalls", () => {
+test("Stapeln: +2 auf +2, +4 auf +2 auch mit eigenem +2, +2 auf +4 nur in der Wunschfarbe", () => {
   const s = setup({ rules: { stack: true }, hands: [[K("d2", 0), N(0, 1)], [K("d2", 1), K("w4"), N(3, 3)], [K("d2", 2), N(2, 2)], [N(3, 4)]], top: N(0, 5) });
   apply(s, { t: "play", p: 0, id: s.hands[0][0] });
   const [d2b, w4b] = s.hands[1];
@@ -126,9 +126,10 @@ test("Stapeln: +2 auf +2, +4 auf +2 auch mit eigenem +2, +2 auf +4 ebenfalls", (
   apply(s, { t: "draw", p: 3 });
   assert.equal(s.hands[3].length, 7); assert.equal(s.cur, 0);
 
-  const t = setup({ rules: { stack: true }, hands: [[K("w4"), N(0, 1)], [K("d2", 1), N(3, 3)], [N(2, 2)], [N(3, 4)]], top: N(0, 5) });
+  const t = setup({ rules: { stack: true }, hands: [[K("w4"), N(0, 1)], [K("d2", 1), K("d2", 2), N(3, 3)], [N(2, 2)], [N(3, 4)]], top: N(0, 5) });
   apply(t, { t: "play", p: 0, id: t.hands[0][0], color: 1 });
-  assert.ok(canPlay(t, 1, t.cards[t.hands[1][0]]), "+2 auf +4 erlaubt");
+  assert.ok(canPlay(t, 1, t.cards[t.hands[1][0]]), "+2 in der Wunschfarbe auf +4 erlaubt");
+  assert.ok(!canPlay(t, 1, t.cards[t.hands[1][1]]), "+2 in anderer Farbe auf +4 verboten");
 });
 
 test("Stapeln: +4 auf +2 erlaubt, wenn kein +2 auf der Hand", () => {

@@ -15,7 +15,7 @@ function ac() {
 export function unlock() { ac(); }
 
 const FILES = ["card1", "card2", "card3", "slide1", "slide2", "slide3", "slide4", "shove", "riffle", "chip1", "chip2", "chip3",
-  "clock", "last", "caught", "win", "lose", "level"];
+  "clock", "last", "caught"];
 const buf = {};
 function load() {
   for (const f of FILES) fetch(`assets/sfx/${f}.mp3`).then(r => r.ok ? r.arrayBuffer() : Promise.reject()).then(a => new Promise((res, rej) => ctx.decodeAudioData(a, res, rej)))
@@ -90,9 +90,10 @@ const REC = {
   color: c => sample(c, "chip1", { gain: .35 }) | sample(c, "chip2", { gain: .3, rate: 1.1, t0: .07 }),
   last: c => sample(c, "last", { gain: .35 }),
   caught: c => sample(c, "caught", { gain: .35 }),
-  win: c => sample(c, "win", { gain: .4 }),
-  lose: c => sample(c, "lose", { gain: .35 }),
-  level: c => sample(c, "level", { gain: .4 }),
+  // Ende ohne Melodie/Piepen: Sieg und Stufe = Chips, die auf den Tisch prasseln; Niederlage = still
+  win: c => sample(c, "chip1", { gain: .45 }) | sample(c, "chip2", { gain: .4, rate: 1.05, t0: .11 }) | sample(c, "chip3", { gain: .35, rate: .95, t0: .24 }),
+  lose: () => true,
+  level: c => sample(c, "chip3", { gain: .4 }) | sample(c, "chip1", { gain: .35, rate: 1.1, t0: .1 }),
   // Ziehkarten: geschobener Stapel; letzte Karte: tiefer, wuchtiger Klatscher – ohne künstliche Töne
   hit: c => sample(c, "shove", { gain: .45, rate: .9 }) | sample(c, "card1", { gain: .5, rate: .75 }),
   boom: c => sample(c, "card1", { gain: .9, rate: .7 }) | sample(c, "shove", { gain: .45, rate: .75 }),
