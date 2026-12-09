@@ -686,6 +686,10 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
       const m = cardMesh(backTex); m.position.y = CH / 2; pivot.add(m);
       hand.add(pivot);
     }
+    // Neigung und Auffächern drücken die unteren Ecken unter die Tischplatte: ganze Hand so weit anheben, dass nichts im Tisch steckt
+    g.updateMatrixWorld(true);
+    const lo = new THREE.Box3().setFromObject(hand).min.y;
+    if (lo < 0.04) hand.position.y += 0.04 - lo;
   }
 
   // Zeiger: weißes Dreieck außen am Ring, zeigt auf den Spieler am Zug (id "me" = unten)

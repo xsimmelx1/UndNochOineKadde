@@ -19,7 +19,6 @@ Klänge in assets/sfx/ (zugeschnitten, Lautstärke angeglichen, als MP3 umgewand
       card1–3 ← card-place-1/3/4, slide1–4 ← card-slide-1/2/4/5, shove ← card-shove-1, riffle ← card-shuffle,
       chip1–3 ← chips-stack-2/5, chips-collide-2
     „Interface Sounds“ (1.0)     https://opengameart.org/content/interface-sounds
-      turn ← glass_001, click ← select_001, skip ← error_003, reverse ← minimize_005, color ← confirmation_002,
       last ← question_003, caught ← error_005, clock ← tick_002
     „85 short music jingles“     https://opengameart.org/content/85-short-music-jingles
       win ← jingles_PIZZA02, lose ← jingles_PIZZA01, level ← jingles_PIZZA15

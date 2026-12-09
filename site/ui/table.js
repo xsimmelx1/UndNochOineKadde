@@ -44,7 +44,7 @@ function fadeOut(el) {
 }
 function liftOut(el) {
   const up = -el.getBoundingClientRect().height * LIFT;
-  return el.animate([{ transform: "translateY(0)" }, { transform: `translateY(${up}px)` }], { duration: fx.dur(130), easing: "ease-out", composite: "add", fill: "forwards" }).finished.catch(() => { });
+  return el.animate([{ transform: "translateY(0)" }, { transform: `translateY(${up}px)` }], { duration: fx.dur(90), easing: "ease-out", composite: "add", fill: "forwards" }).finished.catch(() => { });
 }
 function discPose(id) {
   const from = T?.discFrom.get(id), j1 = (((id * 53) % 23) - 11) / 11, j2 = (((id * 29) % 17) - 8) / 8, j3 = (((id * 37) % 49) - 24) / 24;
@@ -70,7 +70,7 @@ const SAY_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-widt
 
 let T = null;   // aktueller Tisch
 
-// opts: { cfg, seed, title, sub, levels[], names[], resumeLog, settings, onAction(s), onEnd(s), onInfo() }
+// opts: { cfg, seed, title, sub, levels[], names[], resumeLog, settings, onAction(s), onEnd(s), onInfo(), payout(s) → Abrechnung { gain, delta } je Sitz }
 export function startTable(opts) {
   stopTable();
   const cfg = { ...opts.cfg, snap: true };
@@ -309,6 +309,13 @@ function setVig(total) {
   v.firstChild.style.transform = `scale(${(1.5 - .65 * L).toFixed(3)})`;
   v.classList.toggle("throb", L >= .6);
 }
+// „Letzte!“ wie im Original groß: Ruf springt in der Tischmitte auf und fliegt zum Rufer, dort Funken und Ring
+function callFx(p) {
+  const r = seatRect(p), mid = fx.rectOf($("#discard"));
+  snd("last"); fx.pulse(seatEl(p), 1.25);
+  fx.stamp(`<b>Letzte!</b>`, mid || r, { cls: "call", size: p === ME ? 190 : 150, spin: 20, to: r, ms: 1150 });
+  setTimeout(() => { if (!T) return; fx.burst(r, "#ffc23d", 18, 1.6); fx.burst(r, "#ff4d5e", 10, 1.2); fx.ring("#ffd34d", r, { size: 2.4, ms: 600 }); }, fx.dur(700));
+}
 // Platz kurz grau und durchgestrichen (wurde übersprungen)
 function block(p, ms = 1200) { const el = seatEl(p); if (!el) return; el.classList.add("blocked"); setTimeout(() => el.classList.remove("blocked"), fx.dur(ms)); }
 const cardW = () => ($("#discard")?.offsetWidth || 71.3) / 1.15;
@@ -424,7 +431,7 @@ function renderHand(ids) {
   box.classList.toggle("scroll", scroll);
   box.querySelector(".hand-track").style.width = scroll ? `${Math.ceil(x0 * 2 + cw + gap * (n - 1))}px` : "";
   if (!scroll) box.scrollLeft = 0;
-  handEdges();
+  handEdges(); placeCall(box, scroll ? W : x0 + cw + gap * Math.max(0, n - 1));
   const st = uiState();
   if (T.sel != null && !st.play.has(T.sel)) T.sel = null;
   const ch = cw * 1.5;
@@ -444,6 +451,15 @@ function renderHand(ids) {
   });
 }
 
+// „Letzte!“-Knopf wie im Original nah an der Hand: direkt rechts neben der letzten Karte (mit wenigen Karten also nahe der Mitte),
+// nie über den Karten und nie aus dem Bild. Nur, wenn die Hand unten frei liegt (Querformat).
+function placeCall(box, right) {
+  const bc = $("#bigcall"), par = bc?.offsetParent; if (!bc || !par) return;
+  if (getComputedStyle(box).position !== "absolute") { bc.classList.remove("near"); return; }
+  const pr = par.getBoundingClientRect(), br = box.getBoundingClientRect(), w = bc.offsetWidth;
+  const x = Math.min(pr.width - w - 12, Math.max(br.left - pr.left + right + 14, pr.width * .5));
+  bc.style.setProperty("--callx", `${Math.round(x)}px`); bc.classList.add("near");
+}
 // Wischbare Hand: Ränder blenden aus, wo noch Karten folgen
 function handEdges() {
   const box = $("#hand"); if (!box) return;
@@ -481,7 +497,7 @@ function later(ms, f) {
   job.id = setTimeout(() => { t.timers = t.timers.filter(j => j !== job); if (T !== t || t.gen !== g) return; if (t.paused) t.deferred.push({ ...job, left: 0 }); else f(); }, ms);
   t.timers.push(job);
 }
-const think = (base = 1) => fx.pace((650 + Math.random() * 650) * base);
+const think = (base = 1) => fx.pace((500 + Math.random() * 500) * base);
 
 function act(a, o = {}) {
   if (!T || T.s.finished && a.t !== "resign") return;
@@ -727,19 +743,19 @@ function controls() {
   hint.textContent = h; hint.classList.toggle("me", st.myTurn);
   // Großer runder Ruf-Knopf: immer sichtbar, nur aktiv, wenn man rufen oder erwischen kann
   const bc = $("#bigcall");
-  bc.disabled = !big; bc.dataset.a = big || ""; bc.className = "bigcall" + (big ? " on " + big : "");
+  bc.disabled = !big; bc.dataset.a = big || ""; bc.className = "bigcall" + (bc.classList.contains("near") ? " near" : "") + (big ? " on " + big : "");
   bc.querySelector("span").textContent = big === "catch" ? "Erwischt!" : "Letzte!";
   bc.setAttribute("aria-label", big === "catch" ? "Erwischt!" : "Letzte! rufen");
   bc.onclick = () => {
     if (!big) return;
-    if (big === "call") { fx.burst(seatRect(ME), "#ffc23d", 14); fx.bubble("Letzte!", seatRect(ME), "gold"); snd("last"); }
+    if (big === "call") callFx(ME);
     act({ t: big, p: ME });
   };
   box.innerHTML = b.join("");
   box.querySelectorAll("[data-a]").forEach(el => el.onclick = () => {
     const a = el.dataset.a;
     if (a === "playdrawn") { const id = s.pend.id; return isWild(s.cards[id]) ? colorPicker(id) : act({ t: "play", p: ME, id }); }
-    if (a === "call") { fx.burst(seatRect(ME), "#ffc23d", 14); fx.bubble("Letzte!", seatRect(ME), "gold"); snd("last"); }
+    if (a === "call") callFx(ME);
     act({ t: a, p: ME });
   });
   $("#drawpile").classList.toggle("can", st.myTurn && !pd && !st.play.size);
@@ -936,7 +952,7 @@ async function animate(e) {
       const from = el ? fx.rectOf(el) : cardRectAt(seatRect(e.p), 0.5);
       if (el && !S) el.style.visibility = "hidden";
       // letzte Karte der Hand: holt hoch aus, fliegt langsamer und schlägt mit voller Wucht ein
-      const last = !sn.hands[e.p].length, ms = (el ? 420 : 460) * (last ? 1.6 : 1);
+      const last = !sn.hands[e.p].length, ms = (el ? 330 : 370) * (last ? 1.45 : 1);
       // Ton und Aufprall dann, wenn die Karte sichtbar aufsetzt – nicht erst, wenn der Flug ganz ausgeglitten ist
       let landed = false; const impact = () => { if (landed || !T) return; landed = true; if (last) slam(e.id, at, e.p); else { snd("card"); landFx(e.id, at, sn); } };
       if (S) {
@@ -944,14 +960,14 @@ async function animate(e) {
         const fan = e.p !== ME && T.glSeat[e.p] > 0, pos = seatPos(e.p);
         if (fan) { const show = Math.min(sn.hands[e.p].length, 12); T.glSeat[e.p] = show; S.setSeat(pos, T.glAngle[pos] ?? 0, show); }
         let src = from; if (el) { await liftOut(el); if (!T) return; src = fx.rectOf(el); }
-        await S.fly(el ? { rect: src } : fan ? { seat: pos } : { rect: from, back: true }, { disc: { ...discPose(e.id), i: at } }, T.s.cards[e.id], fx.dur(ms), { keep: true, lift: last ? 2.6 : 1, onHit: impact, onStart: () => fadeOut(el) });
+        await S.fly(el ? { rect: src } : fan ? { seat: pos } : { rect: from, back: true }, { disc: { ...discPose(e.id), i: at } }, T.s.cards[e.id], fx.dur(ms), { keep: true, lift: last ? (el ? 1.15 : 1.6) : 1, onHit: impact, onStart: () => fadeOut(el) });
       }
       // eigene Karte: kommt groß zur Kamera und klappt dann flach auf den Stapel
       else { setTimeout(impact, fx.dur(ms * .72));                   // flacher Tisch: Karte setzt bei gut 70 % der Flugzeit auf
         if (el) await fx.fly(faceHtml(e.id), from, discTarget(e.id), { ms, rot: discPose(e.id).rot, arc: last ? -110 : -46, pop: last ? 1.6 : 1.35, lay: fx.TILT });
         else await fx.fly(BACK_SVG, from, discTarget(e.id), { ms, rot: discPose(e.id).rot, rot0: -30, arc: last ? -120 : -60, flipTo: faceHtml(e.id), pop: last ? 1.5 : 1.25, lay: fx.TILT }); }
       if (!T) return;
-      impact(); if (last) await fx.wait(500);
+      impact(); if (last) await fx.wait(420);
       break;
     }
     case "clear": {
@@ -973,7 +989,7 @@ async function animate(e) {
     case "draw": {
       const ids = e.ids.slice(0, 8), to = target(e.p);
       if (!ids.length) break;
-      ids.forEach((_, i) => setTimeout(() => T && snd("draw"), fx.dur(i * 75)));   // jede gezogene Karte einzeln
+      ids.forEach((_, i) => setTimeout(() => T && snd("draw"), fx.dur(i * 60)));   // jede gezogene Karte einzeln
       const S = T.gl, pos = seatPos(e.p);
       if (S && (e.p === ME || T.glSeat[e.p] !== undefined && !isPartner(e.p))) {
         // 3D-Tisch: zur eigenen Hand (dreht sich auf) bzw. in den Fächer, der mit jeder Karte wächst
@@ -981,18 +997,18 @@ async function animate(e) {
         // eigene Karten: Hand gleich neu auslegen, neue Karten unsichtbar, bis ihre Karte dort ankommt
         const els = e.p === ME ? (renderSnap(sn), ids.map(id => T.handEls.get(id))) : [];
         els.forEach(el => el && (el.style.visibility = "hidden"));
-        await Promise.all(ids.map((id, i) => fx.wait(i * 75).then(() => T?.gl !== S ? null : e.p === ME ? S.fly({ pile: true }, { rect: els[i] ? above(fx.rectOf(els[i])) : to }, T.s.cards[id], fx.dur(320), { onLand: () => dropIn(els[i]), hold: fx.dur(90) })
-          : S.dealTo(pos, fx.dur(320)).then(() => { if (T?.gl !== S || shown >= 12) return; T.glSeat[e.p] = ++shown; S.setSeat(pos, T.glAngle[pos] ?? 0, shown); }))));
+        await Promise.all(ids.map((id, i) => fx.wait(i * 60).then(() => T?.gl !== S ? null : e.p === ME ? S.fly({ pile: true }, { rect: els[i] ? above(fx.rectOf(els[i])) : to }, T.s.cards[id], fx.dur(290), { onLand: () => dropIn(els[i]), hold: fx.dur(60) })
+          : S.dealTo(pos, fx.dur(280)).then(() => { if (T?.gl !== S || shown >= 12) return; T.glSeat[e.p] = ++shown; S.setSeat(pos, T.glAngle[pos] ?? 0, shown); }))));
       }
-      else await Promise.all(ids.map((id, i) => fx.fly(BACK_SVG, pr(), to, { ms: 320, delay: i * 75, arc: -25, flipTo: e.p === ME || isPartner(e.p) ? faceHtml(id) : null })));
+      else await Promise.all(ids.map((id, i) => fx.fly(BACK_SVG, pr(), to, { ms: 300, delay: i * 60, arc: -25, flipTo: e.p === ME || isPartner(e.p) ? faceHtml(id) : null })));
       if (e.ids.length >= 3) fx.bubble("+" + e.ids.length, seatRect(e.p), "red");
       break;
     }
     case "color": snd("color");
       fx.stamp(`<div class="wheel" style="background:conic-gradient(${PAL.slice(0, 4).map((c, i) => `${c.b} ${i * 25}% ${(i + 1) * 25}%`).join(",")})"></div><b>${COLOR_NAMES[e.color]}!</b>`, dr(), { color: PAL[e.color].b, size: 140, spin: 540, ms: 1100 });
-      await fx.wait(380); if (!T) return; fx.wave(PAL[e.color].b, dr()); renderSnap(sn); fx.pulse($(".colorring"), 1.12); fx.burst(dr(), PAL[e.color].b, 22, 1.8);
+      await fx.wait(300); if (!T) return; fx.wave(PAL[e.color].b, dr()); renderSnap(sn); fx.pulse($(".colorring"), 1.12); fx.burst(dr(), PAL[e.color].b, 22, 1.8);
       T.gl?.shock(PAL[e.color].b, { size: 12, ms: 800 }); T.gl?.shock(PAL[e.color].b, { size: 7, ms: 700, delay: 140 }); fx.edgeFlash(PAL[e.color].b, 800, .45);
-      await fx.wait(300); break;
+      await fx.wait(220); break;
     case "reverse": {
       snd("reverse"); renderSnap(sn);                               // Pfeile klappen in die neue Richtung um
       // Ring dreht eine schnelle Extrarunde in die neue Richtung, Funken wirbeln um die Ablage
@@ -1001,13 +1017,13 @@ async function animate(e) {
       else if (dir && !matchMedia("(prefers-reduced-motion: reduce)").matches) dir.animate([{ opacity: 0.45, rotate: "0deg" }, { opacity: 1, offset: .3 }, { opacity: 0.45, rotate: `${sn.dir < 0 ? -360 : 360}deg` }], { duration: fx.dur(950), easing: "cubic-bezier(.2,.7,.3,1)" });
       fx.stamp(ICON.rev + "<b>Richtung!</b>", dr(), { color: col, size: 150, spin: 360, ms: 1050 });
       fx.burst(dr(), col, 20, 2.2); setTimeout(() => fx.burst(dr(), "#fff", 12, 1.4), fx.dur(220));
-      await fx.wait(650); break;
+      await fx.wait(480); break;
     }
     case "skip": snd("skip");
       // trifft sofort: Platz wird grau („gesperrt“), Zeichen springt direkt dort auf; trifft es dich, glühen die Bildränder rot
       block(e.p, 1400); fx.stamp(ICON.skip + `<b>${e.n === 2 ? "2× Aussetzen" : "Aussetzen"}</b>`, seatRect(e.p), { cls: "red", size: 92, ms: 1300 });
       fx.ring("#ff4d5e", seatRect(e.p), { size: 2.4, ms: 560 }); if (e.p === ME) fx.edgeFlash("#ff3040", 700, .8);
-      fx.shake(seatEl(e.p)); await fx.wait(700); break;
+      fx.shake(seatEl(e.p)); await fx.wait(520); break;
     case "hit": { snd("hit");
       // Feuerball „+n“ fliegt zum Platz und schlägt dort ein: Tisch bebt (je mehr Karten, desto stärker), Funken, Ring
       const big = e.n >= 4;
@@ -1035,7 +1051,7 @@ async function animate(e) {
     }
     case "caught": snd("caught"); fx.burst(seatRect(e.p), "#ff5a6a", 12); fx.bubble("Erwischt! +2", seatRect(e.p), "red", 1300); fx.shake(seatEl(e.p)); await fx.wait(350);
       if (e.p === ME) botSay(e.by, BOT_SAY.catcher, 0.5); else botSay(e.p, BOT_SAY.caught, 0.4); break;
-    case "called": case "call": if (e.p !== ME) { fx.burst(seatRect(e.p), "#ffc23d", 14); fx.bubble("Letzte!", seatRect(e.p), "gold"); snd("last"); } await fx.wait(250); break;
+    case "called": case "call": if (e.p !== ME) callFx(e.p); await fx.wait(e.p !== ME ? 450 : 250); break;
     case "challenge": await challengeShow(e); if (e.ok) botSay(e.off, BOT_SAY.challenged, 0.4); break;
     case "offer": renderSnap(sn); break;
     case "pick": {
@@ -1112,25 +1128,40 @@ async function reveal(e, sn) {
   }
   await Promise.all(spreads); if (!T) return;
   syncGl(sn);
-  chipRain(e, sn);
+  chipRain(e);
   await Promise.race([new Promise(r => setTimeout(r, fx.pace(e.reason === "time" || e.reason === "deck" ? 2900 : 2200))), new Promise(r => { tbl.addEventListener("click", r, { once: true }); })]);
 }
 // Chips fliegen von jedem anderen Platz zum Sieger (Menge nach Handpunkten) und stapeln sich dort
-async function chipRain(e, sn) {
-  const w = e.ranking[0], to = seatRect(w); if (!to) return;
+// Chips fliegen genau so, wie abgerechnet wird: von jedem, der zahlt, anteilig zu jedem, der bekommt
+// (am Vierertisch auch zu Platz 2); an jedem Platz steht danach der Betrag. Ohne Einsatz fliegen keine Chips.
+async function chipRain(e) {
+  let st = null; try { st = T.opts.payout?.(T.s); } catch { st = null; }
+  const g = st?.gain; if (!g || !g.some(x => x)) return;
+  const shown = st.delta;                                         // Beträge wie auf der Ergebnisseite (nach Tischgebühr)
   await fx.wait(450); if (!T) return;
+  const payers = g.map((v, p) => v < 0 ? p : -1).filter(p => p >= 0), takers = g.map((v, p) => v > 0 ? p : -1).filter(p => p >= 0);
+  const big = Math.max(...g.map(Math.abs)), got = takers.map(() => 0), want = takers.map(p => g[p]);
+  payers.forEach(p => chipDelta(p, shown[p]));
   const jobs = []; let k = 0, last = 0;
-  for (let p = 0; p < T.n; p++) {
-    if (p === w || (T.s.cfg.teams && isPartnerOf(p, w))) continue;
+  for (const p of payers) {
     const from = seatRect(p); if (!from) continue;
-    const m = Math.max(2, Math.min(7, 2 + Math.round((e.points[p] || 0) / 30)));
-    for (let i = 0; i < m; i++, k++) jobs.push(fx.chip(from, to, { delay: k * 55 + p * 40 }).then(() => { const t = performance.now(); if (t - last > 70) { last = t; snd("chip"); } }));
+    const m = Math.max(2, Math.min(8, Math.round(8 * -g[p] / big)));
+    for (let i = 0; i < m; i++, k++) {
+      // nächster Chip an den, dessen Anteil am wenigsten erfüllt ist
+      let j = 0; takers.forEach((_, x) => { if (got[x] / want[x] < got[j] / want[j]) j = x; }); got[j] += -g[p] / m;
+      const to = seatRect(takers[j]); if (!to) continue;
+      jobs.push(fx.chip(from, to, { delay: k * 55 + p * 30 }).then(() => { const t = performance.now(); if (t - last > 90) { last = t; snd("chip"); } }));
+    }
   }
   await Promise.all(jobs); if (!T) return;
-  fx.pulse(seatEl(w), 1.12); fx.burst(to, "#ffc23d", 16, 1.2);
-  if (w === ME) snd("win");
+  for (const p of takers) { fx.pulse(seatEl(p), 1.12); fx.burst(seatRect(p), "#ffc23d", 14, 1.1); chipDelta(p, shown[p]); }
 }
-function isPartnerOf(p, q) { return !!T.s.cfg.teams && p !== q && team(T.s, p) === team(T.s, q);
+// Betrag am Platz: steigt kurz auf und bleibt dann stehen
+function chipDelta(p, v) {
+  const seat = p === ME ? $("#meinfo") : $(`.seat[data-seat="${p}"]`); if (!seat) return;
+  const d = document.createElement("div"); d.className = "chipdelta " + (v >= 0 ? "pos" : "neg");
+  d.innerHTML = `<i></i>${v >= 0 ? "+" : "−"}${Math.abs(v).toLocaleString("de-DE")}`;
+  seat.appendChild(d); fx.popIn(d);
 }
 
 // Regeln dieser Partie als Text (für Info-Dialog)

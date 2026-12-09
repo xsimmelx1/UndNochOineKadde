@@ -15,7 +15,7 @@ function ac() {
 export function unlock() { ac(); }
 
 const FILES = ["card1", "card2", "card3", "slide1", "slide2", "slide3", "slide4", "shove", "riffle", "chip1", "chip2", "chip3",
-  "turn", "click", "clock", "skip", "reverse", "color", "last", "caught", "win", "lose", "level"];
+  "clock", "last", "caught", "win", "lose", "level"];
 const buf = {};
 function load() {
   for (const f of FILES) fetch(`assets/sfx/${f}.mp3`).then(r => r.ok ? r.arrayBuffer() : Promise.reject()).then(a => new Promise((res, rej) => ctx.decodeAudioData(a, res, rej)))
@@ -75,27 +75,28 @@ const SYN = {                                                        // Ersatz, 
 // (Rascheln Karte für Karte im Takt der Animation, siehe tick), Chips = Chips; Signale: Aussetzen = Absage, Richtung =
 // Schwung, Farbe = Bestätigung, Letzte Karte = Frage-Ton, Erwischt = Summer, Sieg/Niederlage/Stufe = kurze Melodien
 const REC = {
-  card: c => sample(c, pick("card1", "card2", "card3"), { gain: .95, rate: vary() }),
-  deal: c => { const t = c.currentTime; if (t - lastDeal < .045) return true; lastDeal = t; return sample(c, pick("slide1", "slide4"), { gain: .45, rate: vary(.08) }); },
-  draw: c => sample(c, pick("slide2", "slide3"), { gain: .7, rate: vary() }),
-  shuffle: c => sample(c, "shove", { gain: .8, rate: vary(.04) }),
-  tick: c => { const b = buf.riffle; if (!b) return false; return sample(c, "riffle", { gain: .9, rate: vary(.05), off: .15 + Math.random() * Math.max(0, b.duration - .4), dur: .07, fade: .012 }); },
-  square: c => sample(c, "card3", { gain: .6, rate: 1.15 }),
-  chip: c => sample(c, pick("chip1", "chip2", "chip3"), { gain: .6, rate: vary(.08) }),
-  turn: c => sample(c, "turn", { gain: .45 }),
-  click: c => sample(c, "click", { gain: .5 }),
-  clock: c => sample(c, "clock", { gain: .7 }),                     // Uhr-Tick in den letzten Sekunden
-  skip: c => sample(c, "skip", { gain: .55 }),
-  reverse: c => sample(c, "reverse", { gain: .55 }),
-  color: c => sample(c, "color", { gain: .5 }),
-  last: c => sample(c, "last", { gain: .55 }),
-  caught: c => sample(c, "caught", { gain: .6 }),
-  win: c => sample(c, "win", { gain: .6 }),
-  lose: c => sample(c, "lose", { gain: .55 }),
-  level: c => sample(c, "level", { gain: .6 }),
-  // Treffer und Einschlag: tiefer Schlag (erzeugt) und dazu Karten, die geschoben bzw. hart aufgelegt werden
-  hit: c => { SYN.hit(c); return sample(c, "shove", { gain: .7, rate: .9 }); },
-  boom: c => { SYN.boom(c); return sample(c, "card1", { gain: 1, rate: .8 }); },
+  // Nur echte Tisch-Geräusche (Karten, Chips) – leise und nicht bei jeder Kleinigkeit; Melodien nur für Sieg/Niederlage/Stufe
+  card: c => sample(c, pick("card1", "card2", "card3"), { gain: .7, rate: vary() }),
+  deal: c => { const t = c.currentTime; if (t - lastDeal < .09) return true; lastDeal = t; return sample(c, pick("slide1", "slide4"), { gain: .28, rate: vary(.08) }); },
+  draw: c => sample(c, pick("slide2", "slide3"), { gain: .45, rate: vary() }),
+  shuffle: c => sample(c, "shove", { gain: .5, rate: vary(.04) }),
+  tick: c => { const b = buf.riffle; if (!b) return false; return sample(c, "riffle", { gain: .5, rate: vary(.05), off: .15 + Math.random() * Math.max(0, b.duration - .4), dur: .07, fade: .012 }); },
+  square: c => sample(c, "card3", { gain: .4, rate: 1.15 }),
+  chip: c => sample(c, pick("chip1", "chip2", "chip3"), { gain: .4, rate: vary(.08) }),
+  turn: c => sample(c, pick("chip1", "chip2"), { gain: .22, rate: 1.1 }),          // leises Chip-Klicken statt Glocke
+  click: c => sample(c, "chip3", { gain: .2, rate: 1.25 }),
+  clock: c => sample(c, "clock", { gain: .4 }),                                     // Uhr-Tick in den letzten Sekunden
+  skip: c => sample(c, "card1", { gain: .8, rate: .8 }),                            // Karte wird hart aufgeklatscht
+  reverse: c => { sample(c, "slide2", { gain: .5, rate: .85 }); return sample(c, "slide3", { gain: .4, rate: 1.1, t0: .12 }); },
+  color: c => { sample(c, "chip1", { gain: .35 }); return sample(c, "chip2", { gain: .3, rate: 1.1, t0: .07 }); },
+  last: c => sample(c, "last", { gain: .35 }),
+  caught: c => sample(c, "caught", { gain: .35 }),
+  win: c => sample(c, "win", { gain: .4 }),
+  lose: c => sample(c, "lose", { gain: .35 }),
+  level: c => sample(c, "level", { gain: .4 }),
+  // Ziehkarten: geschobener Stapel; letzte Karte: tiefer, wuchtiger Klatscher – ohne künstliche Töne
+  hit: c => { sample(c, "shove", { gain: .45, rate: .9 }); return sample(c, "card1", { gain: .5, rate: .75 }); },
+  boom: c => { sample(c, "card1", { gain: .9, rate: .7 }); return sample(c, "shove", { gain: .45, rate: .75 }); },
 };
 export function play(name) {
   const c = ac(); if (!c) return;
