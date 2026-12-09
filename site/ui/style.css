@@ -940,6 +940,7 @@ body.tablemode::after { display: none; }
 .table.gl .scene, .table.gl .felt, .table.gl .tabletop, .table.gl .tintglow, .table.gl .dirring, .table.gl .colorring, .table.gl .turnptr, .table.gl .floor { display: none !important; }
 .table.gl .vig { display: block; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(120% 100% at 50% 55%, rgba(0,0,0,0) 55%, rgba(0,0,0,.38) 100%); }
 .table.gl .seat:not(.partner):not(.revealed) .fan { display: none; }
+.table.gl .seat.laid .fan { display: none; }                 /* Ende: Hand liegt als 3D-Karten offen auf dem Tisch */
 .table.gl .mid { transform: translate(-50%, -50%) !important; }
 .table.gl #discard .c { opacity: 0; }
 .table.gl .arena > .drawpile { transform: none !important; rotate: none !important; margin: 0 !important; right: auto !important; animation: none !important; filter: none !important; }

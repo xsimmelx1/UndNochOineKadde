@@ -226,7 +226,10 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.VSMShadowMap;
   // Schatten kosten in jedem Bild zwei weitere Durchgänge über die ganze Szene: nur neu rechnen, wenn sich am Tisch etwas ändert
   renderer.shadowMap.autoUpdate = false;
-  const reshadow = () => { renderer.shadowMap.needsUpdate = true; };
+  // Mehrere Änderungen kurz hintereinander (Austeilen: jeder Fächer wächst Karte für Karte) teilen sich eine Neuberechnung,
+  // höchstens etwa zehnmal pro Sekunde – sonst kostet jede Karte ein langes Bild
+  let shadowDue = false, shadowAt = 0;
+  const reshadow = () => { shadowDue = true; };
   host.appendChild(renderer.domElement);
   renderer.domElement.style.cssText = "position:absolute;inset:0;width:100%;height:100%;display:block";
 
@@ -424,8 +427,10 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
   let drawGlow = false, drawTh = .1;
 
   // Kleine Zeitsteuerung für Bewegungen in der Szene (läuft im Zeichen-Takt, Versprechen endet am Ziel)
-  const tweens = new Set();
-  const tween = (ms, step) => new Promise(res => { if (ms <= 1) { step(1); res(); return; } tweens.add({ t0: performance.now(), ms, step, res }); });
+  // Szenenuhr: läuft mit dem Bildtakt, ein hängendes Bild (Grafik wird übersetzt, Seite baut um) zählt höchstens 50 ms –
+  // so springt eine Karte nach einem Hänger nicht ein Stück weiter, sondern fliegt ruhig weiter. Start erst mit dem ersten Bild.
+  const tweens = new Set(); let clock = 0, clockAt = performance.now();
+  const tween = (ms, step) => new Promise(res => { if (ms <= 1) { step(1); res(); return; } tweens.add({ t0: null, ms, step, res }); });
   const easeIO = k => k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
   const flyCard = () => { const c = cardMesh(backTex); c.children[0].castShadow = c.children[0].receiveShadow = false; return c; };
 
@@ -447,7 +452,7 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
   }
 
   // Austeilen: eine Karte fliegt im Bogen vom Stapel in den Fächer eines Mitspielers und richtet sich dabei auf
-  const V = () => new THREE.Vector3(), Q = () => new THREE.Quaternion();
+  const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), Q = () => new THREE.Quaternion();
   function dealTo(id, ms = 420) {
     const hand = groups.seats.get(id)?.children[0]; if (!hand) return Promise.resolve();
     groups.draw.updateMatrixWorld(); hand.updateMatrixWorld();
@@ -466,32 +471,39 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
   const FLIP = Q().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI), LAY = Q().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
   const discY = i => CT / 2 + .001 + i * (CT + .0015);
   function poseOf(o) {
+    if (o.pose) return o.pose;
     if (o.pile) { groups.draw.updateMatrixWorld(); return { p: groups.draw.localToWorld(V().set(0, drawTh + CT, 0)), q: groups.draw.getWorldQuaternion(Q()).multiply(LAY).multiply(FLIP), s: groups.draw.scale.x }; }
     const hand = o.seat && groups.seats.get(o.seat)?.children[0];
     if (hand) { hand.updateMatrixWorld(true); return { p: hand.localToWorld(V().set(0, CH / 2, 0)), q: hand.getWorldQuaternion(Q()).multiply(FLIP), s: hand.getWorldScale(V()).x }; }
     if (o.disc) { const d = groups.discard, { ox, oy, rot, i } = o.disc; d.updateMatrixWorld();
       return { p: d.localToWorld(V().set(ox * CW, discY(i), oy * CH)), q: d.getWorldQuaternion(Q()).multiply(Q().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -rot * Math.PI / 180)).multiply(LAY), s: d.scale.x }; }
-    // Punkt auf dem Sehstrahl gut über der Tischplatte (halber Weg), Größe so, dass die Karte dort so groß wie das Rechteck erscheint
+    // Punkt auf dem Sehstrahl knapp eine Handbreit über der Tischplatte, Größe so, dass die Karte dort so groß wie das Rechteck erscheint.
+    // Nicht höher: näher an der Lampe würde sie überstrahlt (blass, wie durchsichtig) und müsste im Flug stark schrumpfen.
     const r = o.rect, el = renderer.domElement.getBoundingClientRect();
     const dir = V().set((r.left + r.width / 2 - el.left) / el.width * 2 - 1, 1 - (r.top + r.height / 2 - el.top) / el.height * 2, .5).unproject(camera).sub(camera.position).normalize();
-    const toTable = dir.y < -.01 ? (camera.position.y - .3) / -dir.y : 12, dist = Math.max(1.2, toTable * .5);
+    const dist = Math.max(1.2, dir.y < -.01 ? (camera.position.y - .9) / -dir.y : 12);
     const fwd = camera.getWorldDirection(V()), s = Math.max(8, r.height) * 2 * dist * dir.dot(fwd) * Math.tan(camera.fov * Math.PI / 360) / (CH * el.height);
     const q = camera.quaternion.clone(); if (o.back) q.multiply(FLIP);
     return { p: camera.position.clone().addScaledVector(dir, dist), q, s };
   }
   // Flug einer Karte von Lage zu Lage im flachen Bogen; sie dreht sich dabei auf kürzestem Weg um (z. B. verdeckt → offen).
   // keep: bleibt am Ziel auf der Ablage liegen, bis die Ablage neu gelegt wird – genau dort, wo sie danach auch liegt
-  async function fly(from, to, card, ms = 440, { keep = false } = {}) {
+  // onStart: die Karte ist ab dem nächsten Bild in der Szene (dann erst die Karte im Bildschirm ausblenden, sonst blitzt eine Lücke);
+  // onLand: am Ziel; hold: bleibt danach noch so lange liegen (die Karte in der Hand blendet darüber ein)
+  async function fly(from, to, card, ms = 440, { keep = false, into = null, onStart, onLand, hold = 0 } = {}) {
     const face = card ? await faceTex(card) : backTex;
     const a = poseOf(from), b = poseOf(to);
-    const c = new THREE.Mesh(card2Geo, [cardMat(face), edgeMat, cardMat(backTex)]); scene.add(c);
+    const c = new THREE.Mesh(card2Geo, [cardMat(face), edgeMat, cardMat(backTex)]); scene.add(c); onStart?.();
     const up = .35 + a.p.distanceTo(b.p) * .05;
     const step = k => { const e = 1 - Math.pow(1 - k, 3);
       c.position.lerpVectors(a.p, b.p, e); c.position.y += Math.sin(Math.PI * e) * up;
       c.quaternion.slerpQuaternions(a.q, b.q, Math.min(1, e * 1.12)); c.scale.setScalar(a.s + (b.s - a.s) * e); };
     step(0);
     await tween(ms, step);
-    if (keep && to.disc) { groups.discard.attach(c); c.receiveShadow = true; reshadow(); } else scene.remove(c);
+    onLand?.(); if (hold) await tween(hold, () => { });
+    if (keep && to.disc) { groups.discard.attach(c); c.receiveShadow = true; reshadow(); }
+    else if (into) { into.attach(c); c.receiveShadow = c.castShadow = true; reshadow(); }
+    else scene.remove(c);
   }
 
   // Landen auf der Ablage: ein leuchtender Kartenrahmen geht flach auf dem Tisch um die Karte herum auf und verblasst
@@ -504,6 +516,30 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
     return tween(ms, k => { const e = 1 - Math.pow(1 - k, 2); r.scale.setScalar(s * (1 + e * .55)); m.opacity = .95 * (1 - k); })
       .then(() => { scene.remove(r); m.dispose(); });
   }
+
+  // Ende der Partie: die Karten eines Mitspielers fliegen aus seinem Fächer und liegen offen vor ihm auf dem Tisch,
+  // als leicht überlappende Reihe quer zur Blickrichtung zur Mitte (seitlich also schräg). onStart: Fächer ausblenden.
+  const spreadG = new THREE.Group(); scene.add(spreadG);
+  async function spread(id, cards, { ms = 420, gap = 55, onStart } = {}) {
+    const from = poseOf({ seat: id }); if (!cards.length || !groups.seats.get(id)) return;
+    // dicht vor dem Fächer (die Mitte mit der Ablage bleibt frei); Karten nur halb so schräg wie die Reihe, damit sie lesbar bleiben
+    const n = cards.length, s = 1.3, mid = V(0, 0, MID_Z), fan = V(from.p.x, 0, from.p.z);
+    const c = fan.clone().lerp(mid, .2), rad = mid.clone().sub(fan).normalize(), row = V(-rad.z, 0, rad.x);
+    // Reihe läuft im Bild von links nach rechts bzw. (seitlich) von hinten nach vorn: die spätere Karte liegt oben,
+    // so bleibt von jeder Karte die Ecke mit dem Wert sichtbar
+    if (Math.abs(row.z) > Math.abs(row.x) ? row.z < 0 : row.x < 0) row.negate();
+    const ang = Math.atan2(-row.z, row.x), q = Q().setFromAxisAngle(V(0, 1, 0), ang * .45).multiply(LAY);
+    const step = Math.min(CW * s * .5, 2.6 / Math.max(1, n - 1)), th = CT * s;
+    onStart?.();
+    await Promise.all(cards.map((card, i) => {
+      const p = c.clone().addScaledVector(row, (i - (n - 1) / 2) * step); p.y = th / 2 + .003 + i * (th + .0015);
+      return new Promise(r => setTimeout(r, i * gap)).then(() => fly({ pose: from }, { pose: { p, q, s } }, card, ms, { into: spreadG }));
+    }));
+  }
+  // Kurzes Aufleuchten der ganzen Szene (letzte Karte liegt)
+  const exposure = renderer.toneMappingExposure;
+  const flash = (ms = 700, amp = .45) => tween(ms, k => { renderer.toneMappingExposure = exposure * (1 + amp * Math.sin(Math.PI * k) * (1 - k * .3)); })
+    .then(() => { renderer.toneMappingExposure = exposure; });
 
   function setDraw(n) {
     groups.draw.clear(); reshadow();
@@ -708,9 +744,16 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
   // Grafik-Programme vorab im Hintergrund übersetzen: sonst hält das erste Bild die Seite mehrere Sekunden an
   // (genau während Mischen und Austeilen). Karten, Ziehstapel-Glanz und Kartenschatten kommen dafür kurz mit hinein.
   const warm = new THREE.Group(), wt = cardMesh(backTex); wt.children[0].material = [drawTopMat, edgeMat];
-  warm.add(cardMesh(backTex), wt, new THREE.Mesh(cardShadowGeo, cardShadowMat)); warm.position.set(0, -50, 0); scene.add(warm);
+  // Sessel (Samt) gleich mit: sie kommen erst beim Austeilen in die Szene und hielten dort sonst über eine Sekunde an
+  warm.add(chair(), cardMesh(backTex), wt, new THREE.Mesh(cardShadowGeo, cardShadowMat), flyCard(), new THREE.Mesh(card2Geo, [cardMat(backTex), edgeMat, cardMat(backTex)]),
+    new THREE.Mesh(rippleGeo, new THREE.MeshBasicMaterial({ map: rippleTex, transparent: true, depthWrite: false, toneMapped: false })));
+  warm.position.set(0, -50, 0); scene.add(warm);
   try { await renderer.compileAsync(scene, camera); } catch { }
-  scene.remove(warm);
+  // Erstes Bild gleich hier: dabei entstehen die Schatten-Programme (lassen sich nicht vorab übersetzen) –
+  // besser jetzt, solange noch die Startanzeige läuft, als im ersten Bild des Mischens. Die Vorab-Teile liegen
+  // dafür kurz unter der Tischplatte (im Schattenbereich, aber verdeckt), danach werden die Schatten neu gerechnet.
+  warm.position.set(0, -1.6, MID_Z); renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera);
+  scene.remove(warm); reshadow();
   renderer.setAnimationLoop(t => {
     watch(t - last);
     if (stage > 1) return;
@@ -718,7 +761,9 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
     if (ptrTo) { const k = Math.min(1, dt * 8); ptr.position.x += (ptrTo.x - ptr.position.x) * k; ptr.position.z += (ptrTo.z - ptr.position.z) * k; ptr.position.y = .1 + Math.abs(Math.sin(t / 260)) * .08;
       ptr.rotation.z += (ptrTo.rot - ptr.rotation.z) * k; }
     drawTopMat.emissiveIntensity = drawGlow ? .18 + .17 * Math.sin(t / 220) : 0;
-    for (const tw of tweens) { const k = Math.min(1, (performance.now() - tw.t0) / tw.ms); tw.step(k); if (k >= 1) { tweens.delete(tw); tw.res(); } }
+    const now = performance.now(); clock += Math.min(50, Math.max(0, now - clockAt)); clockAt = now;
+    if (shadowDue && now - shadowAt >= 90) { renderer.shadowMap.needsUpdate = true; shadowDue = false; shadowAt = now; }
+    for (const tw of tweens) { tw.t0 ??= clock; const k = Math.min(1, (clock - tw.t0) / tw.ms); tw.step(k); if (k >= 1) { tweens.delete(tw); tw.res(); } }
     renderer.render(scene, camera);
   });
 
@@ -743,6 +788,6 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
     const a = project(new THREE.Vector3(-hw, y, MID_Z)), b = project(new THREE.Vector3(hw, y, MID_Z)); r.w = b.x - a.x;
     return r;
   }
-  return { shuffle, dealTo, fly, ripple, setDraw, setDrawGlow, setDiscard, setSeat, setDir, setRing, setTurn, project, seatPoint, drawRect, discardRect, discardPoint: () => new THREE.Vector3(0, 0, MID_Z), drawPoint: () => groups.draw.position.clone(), resize, renderer, scene, camera,
+  return { shuffle, dealTo, fly, ripple, spread, flash, clearSpread: () => { spreadG.clear(); reshadow(); }, setDraw, setDrawGlow, setDiscard, setSeat, setDir, setRing, setTurn, project, seatPoint, drawRect, discardRect, discardPoint: () => new THREE.Vector3(0, 0, MID_Z), drawPoint: () => groups.draw.position.clone(), resize, renderer, scene, camera,
     dispose() { renderer.setAnimationLoop(null); ro.disconnect(); renderer.dispose(); renderer.domElement.remove(); } };
 }

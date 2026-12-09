@@ -70,7 +70,7 @@ export async function open({w = 844, h = 390, port = 9333, gpu = false, dpr = 1}
   };
   // Handkarte spielen: erstes Antippen hebt sie an, zweites spielt sie
   const playPick = async (jsPick, opts) => {
-    if (!await tapPick(jsPick, { wait: 280 })) return false;
+    if (!await tapPick(jsPick, { wait: 80 })) return false;            // die meisten Karten liegen schon nach einem Tipp, nur +2 hebt sich erst an
     if (!await q(`!!document.querySelector("[data-tapme].sel")`)) return true;   // nicht spielbar (wackelt nur) oder schon weg
     return tap("[data-tapme]", opts);
   };
