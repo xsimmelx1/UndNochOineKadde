@@ -208,7 +208,7 @@ textarea.field { display: block; font-family: ui-monospace, Consolas, monospace;
   background: radial-gradient(circle at 35% 30%, rgba(255,255,255,.35), transparent 60%), var(--st, #6c4cff); box-shadow: 0 6px 0 rgba(0,0,0,.28), 0 0 0 4px rgba(255,255,255,.85), 0 0 28px var(--st, #6c4cff); }
 .seat.blocked .avatar { filter: grayscale(1) brightness(.75); transition: filter .15s; }
 .seat .avatar { transition: filter .4s; }
-.edgeflash { position: fixed; inset: 0; z-index: 45; pointer-events: none; box-shadow: inset 0 0 90px 24px var(--ef), inset 0 0 18px 4px var(--ef); }
+.edgeflash { position: fixed; inset: 0; z-index: 45; pointer-events: none; will-change: opacity; background: radial-gradient(130% 120% at 50% 50%, transparent 58%, color-mix(in srgb, var(--ef) 55%, transparent) 86%, var(--ef) 100%); }
 .stamp.red { --st: #e23a45; } .stamp.gold { --st: #f2a900; } .stamp.green { --st: #17a868; }
 .stamp svg { width: 46%; height: 46%; } .stamp b { font-size: 12px; letter-spacing: .3px; white-space: nowrap; text-shadow: 0 1px 2px rgba(0,0,0,.4); }
 .stamp .num { font-size: 1.15em; line-height: 1; text-shadow: 0 3px 0 rgba(0,0,0,.3); }

@@ -1,4 +1,5 @@
-// Viele Karten sammeln (immer ziehen, behalten) und prüfen: Kartenzahl sichtbar, jede Karte zeigt ihre Ecke, Hand wischbar.
+// Viele Karten sammeln (immer ziehen, behalten) und prüfen: Kartenzahl sichtbar, jede Karte zeigt ihre Ecke, bis 24 Karten
+// alles ohne Wischen im Bild, darüber wischbar (z. B. node tools/handtest.mjs out 844 390 34).
 // Aufruf (Server muss laufen): node tools/handtest.mjs [outdir] [breite] [höhe] [kartenzahl]
 import { open, goto, sleep } from "./cdp.mjs";
 const out = process.argv[2] || process.env.TEMP + "/claude", W = +(process.argv[3] || 844), H = +(process.argv[4] || 390), target = +(process.argv[5] || 24);
@@ -29,13 +30,15 @@ try {
   await sleep(1500);
   const info = await b.q(`(() => { try { const box = document.querySelector("#hand"), cs = [...box.querySelectorAll(".c")].sort((a, c) => a.dataset.x - c.dataset.x);
     const vis = cs.map((c, i) => { const r = c.getBoundingClientRect(), nx = cs[i + 1]?.getBoundingClientRect(); return Math.round((nx ? nx.left : r.right) - r.left); });
-    return { n: cs.length, cnt: document.querySelector("#meinfo .cnt").textContent, scroll: box.classList.contains("scroll"), sw: box.scrollWidth, cw: box.clientWidth, minVis: Math.min(...vis), cardW: Math.round(cs[0].getBoundingClientRect().width), r: box.classList.contains("more-r") }; } catch (e) { return { err: String(e) }; } })()`);
+    return { n: cs.length, cnt: document.querySelector("#meinfo .cnt").textContent, scroll: box.classList.contains("scroll"), sw: box.scrollWidth, cw: box.clientWidth, minVis: Math.min(...vis), cardW: Math.round(cs[0].getBoundingClientRect().width), r: box.classList.contains("more-r"), l: box.classList.contains("more-l"), sl: Math.round(box.scrollLeft) }; } catch (e) { return { err: String(e) }; } })()`);
   console.log(JSON.stringify(info)); if (!info) { await b.shot(`${out}/hand-fehler.png`); throw new Error("kein Ergebnis"); }
   check(info.cnt === String(info.n), `Kartenzahl am eigenen Bild stimmt (${info.cnt} / ${info.n})`);
-  check(info.minVis >= info.cardW * 0.4, `jede Karte zeigt mindestens 40 % (${info.minVis}px von ${info.cardW}px)`);
+  // Karten rücken zusammen statt zu scrollen; die Ecke mit dem Wert (0,2 Kartenbreite, mind. 12px) bleibt immer frei
+  check(info.minVis >= Math.max(12, info.cardW * 0.2) - 1, `jede Karte zeigt ihre Ecke (${info.minVis}px von ${info.cardW}px)`);
+  if (info.n <= 24) check(!info.scroll, `bis 24 Karten passt die ganze Hand ohne Wischen ins Bild (${info.n} Karten)`);
   await b.shot(`${out}/hand-${W}-a.png`);
   if (info.scroll) {
-    check(info.r, "rechter Rand blendet aus (mehr Karten)");
+    check(info.r || info.l, `ein Rand blendet aus (dort liegen weitere Karten; Hand steht bei ${info.sl}px)`);   // steht die spielbare Karte rechts, ist die Hand schon ans Ende gerollt
     // Wischen mit dem Finger
     const r = await b.q(`(() => { const r = document.querySelector("#hand").getBoundingClientRect(); return { x: r.left + r.width * .8, y: r.bottom - 30 }; })()`);
     await b.cmd("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: r.x, y: r.y }] });

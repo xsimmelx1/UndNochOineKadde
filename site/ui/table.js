@@ -218,6 +218,9 @@ async function initGl() {
     t.gl = S; t.glAngle = m.SEAT_ANGLE; t.glSeat = {}; t.glTop = null; t.glDraw = null;
     if (t.lastSnap) syncGl(t.lastSnap);
     tbl.classList.add("glready");
+    const mine = new Set(t.s.hands[ME]);                             // Kartenbilder vorladen, eigene Hand zuerst
+    S.preload([...t.s.hands[ME].map(id => t.s.cards[id]), ...t.s.cards.filter((c, id) => !mine.has(id))],
+      () => T !== t || t.gl !== S ? null : !t.busy && !t.paused && t.ready && uiState().myTurn);
     // erst fertig melden, wenn die ersten Bilder gezeichnet sind (das erste lädt noch Texturen auf die Grafikkarte)
     await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))));
   } catch (err) {
@@ -281,6 +284,15 @@ const esc = t => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "
 const isPartner = p => !!T.s.cfg.teams && p !== ME && team(T.s, p) === team(T.s, ME);
 const seatEl = p => p === ME ? $("#meinfo .avatar") : $(`.seat[data-seat="${p}"] .avatar`);
 const seatRect = p => fx.rectOf(seatEl(p));
+// Letzte Karte schlägt ein: starkes Beben, Blitz, mehrere Druckwellen, Funkenregen und Konfetti von der Ablage
+function slam(id, i, p) {
+  const c = T.s.cards[id], col = isWild(c) ? "#ffc23d" : (PAL[c.c] || PAL[0]).b, r = fx.rectOf($("#discard")), tbl = $(".table");
+  T.slammed = true; snd("boom"); snd("card");
+  fx.quake(tbl, 13, 800); fx.pulse(seatEl(p), 1.2);
+  fx.burst(r, col, 28, 2.6); fx.burst(r, "#ffc23d", 20, 1.8); fx.ring(col, r, { size: 4, ms: 800, flat: true }); fx.wave(col, r); fx.edgeFlash("#ffd34d", 900, .7);
+  if (r) fx.confetti({ n: 90, x: r.left + r.width / 2, y: r.top + r.height / 2 });
+  if (T.gl) { T.gl.ripple(col, { ...discPose(id), i }); T.gl.flash(900, .7); T.gl.shock(col, { size: 14, ms: 900 }); T.gl.shock("#ffc23d", { size: 10, ms: 800, delay: 120 }); T.gl.shock("#ffffff", { size: 6, ms: 650, delay: 240 }); }
+}
 // Platz kurz grau und durchgestrichen (wurde übersprungen)
 function block(p, ms = 1200) { const el = seatEl(p); if (!el) return; el.classList.add("blocked"); setTimeout(() => el.classList.remove("blocked"), fx.dur(ms)); }
 const cardW = () => ($("#discard")?.offsetWidth || 71.3) / 1.15;
@@ -309,7 +321,8 @@ function renderSnap(sn) {
     while (fan.childElementCount > show) fan.lastElementChild.remove();
     const spread = show > 1 ? Math.min(partner ? 8 : 10, (partner ? 56 : 64) / (show - 1)) : 0;
     const side = !partner && LAND?.matches ? (el.classList.contains("pos-left") ? -1 : el.classList.contains("pos-right") ? 1 : 0) : 0;
-    const len = Math.min(1, (show - 1) / 7);                       // wenige Karten → kürzeres Band
+    const len = Math.min(1, (show - 1) / 7) * (side ? .62 : 1);    // wenige Karten → kürzeres Band; seitlich nie bis vor zur Hand
+    const rstep = show > 1 ? Math.min(30, 170 / (show - 1)) : 0;   // Reihe gegenüber: mehr Karten rücken enger zusammen
     const row = !side && !partner && LAND?.matches;                // quer gegenüber: gerade Reihe
     [...fan.children].forEach((c, i) => {
       const t = show > 1 ? i / (show - 1) * len : 0;
@@ -319,7 +332,7 @@ function renderSnap(sn) {
       c.style.transformOrigin = row ? "50% 100%" : "";
       c.style.zIndex = side < 0 ? show - i : "";
       c.style.transform = side ? `translate(${(side * (t * 200 - 110)).toFixed(1)}%, ${(t * 160).toFixed(1)}%) matrix(0.548, ${(side * 0.244).toFixed(3)}, ${(side * 0.259).toFixed(3)}, 0.966, 0, 0) scale(${(1.25 + t * 0.4).toFixed(3)})`
-        : row ? `translateX(${((i - (show - 1) / 2) * 30).toFixed(1)}%) rotate(${((i - (show - 1) / 2) * 1.2).toFixed(1)}deg)`
+        : row ? `translateX(${((i - (show - 1) / 2) * rstep).toFixed(1)}%) rotate(${((i - (show - 1) / 2) * 1.2).toFixed(1)}deg)`
         : `rotate(${((i - (show - 1) / 2) * spread).toFixed(1)}deg)`;
       if (partner && c.dataset.id !== String(ids[i])) { c.dataset.id = ids[i]; c.innerHTML = faceHtml(ids[i]); }
     });
@@ -384,9 +397,11 @@ function renderHand(ids) {
   const keep = new Set(sorted);
   for (const [id, el] of T.handEls) if (!keep.has(id)) { el.remove(); T.handEls.delete(id); }
   const W = box.clientWidth, cw = cardW() * HAND_K, n = sorted.length, pad = 8 + cw * 0.28;   // äußere Karten sind gedreht und ragen über
-  const fit = n > 1 ? (W - 2 * pad - cw) / (n - 1) : 0, minGap = cw * 0.42;               // 0,42 Kartenbreite: Ecke mit Wert und Form bleibt sichtbar
+  // Karten rücken enger zusammen, statt aus dem Bild zu laufen; erst unter 0,2 Kartenbreite (Ecke mit dem Wert gerade noch frei) scrollt die Hand
+  const fit = n > 1 ? (W - 2 * pad - cw) / (n - 1) : 0, minGap = Math.max(12, cw * 0.2);
   const scroll = n > 1 && fit < minGap;
   const gap = n > 1 ? (scroll ? minGap : Math.min(cw * 0.5, fit)) : 0;
+  T.crowded = n > 1 && gap < cw * 0.3;                             // so schmal, dass man sich leicht vertippt: dann erst anheben
   const x0 = scroll ? 12 : (W - (cw + gap * (n - 1))) / 2;
   box.classList.toggle("scroll", scroll);
   box.querySelector(".hand-track").style.width = scroll ? `${Math.ceil(x0 * 2 + cw + gap * (n - 1))}px` : "";
@@ -647,9 +662,9 @@ function tapCard(id, swipe = false) {
   const st = uiState(), c = T.s.cards[id];
   if (st.jump.has(id) && !st.myTurn) return act({ t: "jump", p: ME, id });     // Reinwerfen bleibt sofort (Wettlauf mit den Bots)
   if (!st.play.has(id)) { fx.shake(T.handEls.get(id)); return; }
-  // Ein Tipp legt die Karte. Nur wenn die Hand so voll ist, dass sie scrollt (Karten schmal, Fehlgriff leicht),
+  // Ein Tipp legt die Karte. Nur bei sehr voller Hand (Karten schmaler als 0,3 Kartenbreite, Fehlgriff leicht)
   // hebt der erste Tipp an und der zweite legt. Farbwahl-Karten öffnen gleich das Farbrad (dort mit × abbrechen).
-  if (!swipe && !isWild(c) && T.sel !== id && $("#hand")?.classList.contains("scroll")) { T.sel = id; snd("deal"); renderHand(T.s.hands[ME]); return; }
+  if (!swipe && !isWild(c) && T.sel !== id && T.crowded) { T.sel = id; snd("deal"); renderHand(T.s.hands[ME]); return; }
   T.sel = null;
   if (isWild(c)) { renderHand(T.s.hands[ME]); return colorPicker(id); }
   act({ t: "play", p: ME, id });
@@ -825,13 +840,15 @@ async function intro() {
   el.remove();
 }
 // Karte ist auf der Ablage gelandet: Ring in Kartenfarbe, Ablage federt kurz
-function landFx(id, i = 0) {
+// Aufprall auf der Ablage. Beben nur bei Zieh-Karten (+2, +4 …), umso stärker, je höher der Stapel damit steigt
+function landFx(id, i = 0, sn = null) {
   if (!T) return;                                                 // Tisch wurde während des Flugs geschlossen
   const D = $("#discard"), c = T.s.cards[id];
-  const col = isWild(c) ? "#ffffff" : (PAL[c.c] || PAL[0]).b, action = c.k !== "n";
-  // Aktionskarten schlagen ein: Druckwelle über den Tisch, Funken, der ganze Tisch bebt kurz
-  if (action) { fx.quake($(".table"), drawValue(c) >= 4 ? 8 : 5); fx.burst(fx.rectOf(D), col, 16, 1.5); }
-  if (T.gl) { T.gl.ripple(col, { ...discPose(id), i }); if (action) T.gl.shock(col, { size: drawValue(c) >= 4 ? 11 : 8 }); return; }
+  const col = isWild(c) ? "#ffffff" : (PAL[c.c] || PAL[0]).b, action = c.k !== "n", plus = drawValue(c), total = plus ? (sn?.stack || 0) + plus : 0;
+  // Aktionskarten: Druckwelle über den Tisch und Funken
+  if (action) fx.burst(fx.rectOf(D), col, 10 + Math.min(10, total), 1.3 + Math.min(.8, total * .06));
+  if (plus) fx.quake($(".table"), Math.min(9, 1 + total * .9), 320 + Math.min(240, total * 25));
+  if (T.gl) { T.gl.ripple(col, { ...discPose(id), i }); if (action) T.gl.shock(col, { size: plus ? Math.min(13, 6 + total) : 7 }); return; }
   fx.ring(col, fx.rectOf(D), { flat: true, size: action ? 2.8 : 1.9 });
   if (action) fx.wave(col, fx.rectOf(D));
   fx.pulse(D, action ? 1.14 : 1.07);
@@ -841,6 +858,9 @@ async function animate(e) {
   const dr = () => fx.rectOf(D), pr = () => T?.gl ? T.gl.drawRect() : fx.rectOf(P.querySelector(".c"));   // 3D: Karte startet in Stapelgröße
   const handTarget = () => { const r = fx.rectOf($("#hand")); return r && cardRectAt(new DOMRect(r.left + r.width / 2 - 1, r.top + r.height / 2 - 1, 2, 2), 1.22); };
   const target = p => p === ME ? handTarget() : cardRectAt(seatRect(p), 0.5);
+  // 3D-Tisch noch im Aufbau (z. B. gleich nach dem Fortsetzen): kurz warten, sonst liefe der Zug am flachen Tisch
+  // und die fertige Szene zeigte danach den Stand von vorher (Austeilen wartet selbst, erst nach der Startanzeige)
+  if (e.e !== "deal" && T.glP && !T.gl) { await Promise.race([T.glP, new Promise(r => setTimeout(r, 4000))]); if (!T) return; }
   switch (e.e) {
     case "deal": {
       const empty = { ...sn, hands: sn.hands.map(() => []), top: [] };
@@ -884,29 +904,42 @@ async function animate(e) {
       snd("card"); if (T) T.clockOn = !!T.s.cfg.matchTime; break;
     case "play": case "jump": {
       T.discFrom.set(e.id, e.p === ME ? 180 : SEAT_DEG[seatPos(e.p)] ?? 0);
-      if (e.e === "jump") { fx.bubble("Reingeworfen!", seatRect(e.p), "gold"); break; }
+      if (e.e === "jump") fx.bubble("Reingeworfen!", seatRect(e.p), "gold");   // fliegt und klingt wie normales Legen
       const el = e.p === ME ? T.handEls.get(e.id) : null, S = T.gl, at = Math.max(0, sn.top.lastIndexOf(e.id));
       const from = el ? fx.rectOf(el) : cardRectAt(seatRect(e.p), 0.5);
       if (el && !S) el.style.visibility = "hidden";
+      // letzte Karte der Hand: holt hoch aus, fliegt langsamer und schlägt mit voller Wucht ein
+      const last = !sn.hands[e.p].length, ms = (el ? 420 : 460) * (last ? 1.6 : 1);
+      // Ton und Aufprall dann, wenn die Karte sichtbar aufsetzt – nicht erst, wenn der Flug ganz ausgeglitten ist
+      let landed = false; const impact = () => { if (landed || !T) return; landed = true; if (last) slam(e.id, at, e.p); else { snd("card"); landFx(e.id, at, sn); } };
       if (S) {
         // 3D-Tisch: die Karte fliegt in der Szene aus der Hand bzw. dem Fächer genau an ihren späteren Platz auf der Ablage
         const fan = e.p !== ME && T.glSeat[e.p] > 0, pos = seatPos(e.p);
         if (fan) { const show = Math.min(sn.hands[e.p].length, 12); T.glSeat[e.p] = show; S.setSeat(pos, T.glAngle[pos] ?? 0, show); }
         let src = from; if (el) { await liftOut(el); if (!T) return; src = fx.rectOf(el); }
-        await S.fly(el ? { rect: src } : fan ? { seat: pos } : { rect: from, back: true }, { disc: { ...discPose(e.id), i: at } }, T.s.cards[e.id], fx.dur(el ? 420 : 460), { keep: true, onStart: () => { if (el) el.style.visibility = "hidden"; } });
+        await S.fly(el ? { rect: src } : fan ? { seat: pos } : { rect: from, back: true }, { disc: { ...discPose(e.id), i: at } }, T.s.cards[e.id], fx.dur(ms), { keep: true, lift: last ? 2.6 : 1, onHit: impact, onStart: () => { if (el) el.style.visibility = "hidden"; } });
       }
       // eigene Karte: kommt groß zur Kamera und klappt dann flach auf den Stapel
-      else if (el) await fx.fly(faceHtml(e.id), from, discTarget(e.id), { ms: 420, rot: discPose(e.id).rot, arc: -46, pop: 1.35, lay: fx.TILT });
-      else await fx.fly(BACK_SVG, from, discTarget(e.id), { ms: 460, rot: discPose(e.id).rot, rot0: -30, arc: -60, flipTo: faceHtml(e.id), pop: 1.25, lay: fx.TILT });
+      else { setTimeout(impact, fx.dur(ms * .72));                   // flacher Tisch: Karte setzt bei gut 70 % der Flugzeit auf
+        if (el) await fx.fly(faceHtml(e.id), from, discTarget(e.id), { ms, rot: discPose(e.id).rot, arc: last ? -110 : -46, pop: last ? 1.6 : 1.35, lay: fx.TILT });
+        else await fx.fly(BACK_SVG, from, discTarget(e.id), { ms, rot: discPose(e.id).rot, rot0: -30, arc: last ? -120 : -60, flipTo: faceHtml(e.id), pop: last ? 1.5 : 1.25, lay: fx.TILT }); }
       if (!T) return;
-      snd("card"); landFx(e.id, at);
+      impact(); if (last) await fx.wait(500);
       break;
     }
     case "clear": {
       e.ids.forEach(id => T.discFrom.set(id, e.p === ME ? 180 : SEAT_DEG[seatPos(e.p)] ?? 0));
+      // Karten fliegen einzeln (im 3D-Tisch in der Szene, aus Hand bzw. Fächer) auf die Ablage, jede mit Ton beim Aufsetzen
+      const S = T.gl, ids = e.ids.slice(0, 10), at = Math.max(0, sn.top.length - 1), pos = seatPos(e.p);
+      const src = cardRectAt(seatRect(e.p), 0.5), fan = S && e.p !== ME && T.glSeat[e.p] > 0, els = ids.map(id => e.p === ME ? T.handEls.get(id) : null);
+      await Promise.all(ids.map((id, i) => fx.wait(i * 90).then(() => {
+        if (!T) return; const el = els[i], from = el ? fx.rectOf(el) : src, hide = () => { if (el) el.style.visibility = "hidden"; };
+        if (S && T.gl === S) return S.fly(el ? { rect: from } : fan ? { seat: pos } : { rect: from, back: true }, { disc: { ...discPose(id), i: at } }, T.s.cards[id], fx.dur(340), { onStart: hide, onHit: () => T && snd("card") });
+        hide(); setTimeout(() => T && snd("card"), fx.dur(340 * .72));
+        return fx.fly(faceHtml(id), from, discTarget(id), { ms: 340, rot: discPose(id).rot, lay: fx.TILT });
+      })));
+      if (!T) return;
       renderSnap(sn);
-      const src = cardRectAt(seatRect(e.p), 0.5);
-      await Promise.all(e.ids.slice(0, 10).map((id, i) => fx.fly(faceHtml(id), src, discTarget(id), { ms: 300, delay: i * 70, rot: discPose(id).rot, lay: fx.TILT })));
       fx.bubble(`${e.ids.length} Karte${e.ids.length > 1 ? "n" : ""} weg!`, dr(), "green");
       break;
     }
@@ -944,19 +977,16 @@ async function animate(e) {
       await fx.wait(650); break;
     }
     case "skip": snd("skip");
-      fx.stamp(ICON.skip, dr(), { color: (PAL[sn.color] || PAL[0]).b, size: 160, to: seatRect(e.p), ms: 900 });
-      await fx.wait(620); if (!T) return;
-      // Einschlag am Platz: roter Ring, Funken, Platz kurz grau („gesperrt“); trifft es dich, glühen die Bildränder rot
-      fx.stamp(ICON.skip + `<b>${e.n === 2 ? "2× Aussetzen" : "Aussetzen"}</b>`, seatRect(e.p), { cls: "red", size: 92, ms: 1300 });
-      fx.ring("#ff4d5e", seatRect(e.p), { size: 2.6, ms: 600 }); fx.burst(seatRect(e.p), "#ff4d5e", 16, 1.5); fx.quake($(".table"), 5);
-      block(e.p); if (e.p === ME) fx.edgeFlash("#ff3040", 700, .8);
-      fx.shake(seatEl(e.p)); await fx.wait(260); break;
+      // trifft sofort: Platz wird grau („gesperrt“), Zeichen springt direkt dort auf; trifft es dich, glühen die Bildränder rot
+      block(e.p, 1400); fx.stamp(ICON.skip + `<b>${e.n === 2 ? "2× Aussetzen" : "Aussetzen"}</b>`, seatRect(e.p), { cls: "red", size: 92, ms: 1300 });
+      fx.ring("#ff4d5e", seatRect(e.p), { size: 2.4, ms: 560 }); if (e.p === ME) fx.edgeFlash("#ff3040", 700, .8);
+      fx.shake(seatEl(e.p)); await fx.wait(700); break;
     case "hit": { snd("hit");
       // Feuerball „+n“ fliegt zum Platz und schlägt dort ein: Tisch bebt (je mehr Karten, desto stärker), Funken, Ring
       const big = e.n >= 4;
       fx.stamp(`<span class="num">+${e.n}</span>`, dr(), { cls: "hot", size: big ? 200 : 170, to: seatRect(e.p), ms: 1000 }); T.gl?.shock("#ff7a1a", { size: big ? 9 : 6, ms: 520 });
       await fx.wait(620); if (!T) return;
-      fx.quake($(".table"), big ? 11 : 7, big ? 520 : 420); fx.burst(seatRect(e.p), "#ff8a1a", big ? 22 : 16, big ? 1.9 : 1.5); fx.ring("#ffb52e", seatRect(e.p), { size: big ? 3 : 2.4, ms: 560 });
+      fx.burst(seatRect(e.p), "#ff8a1a", big ? 22 : 16, big ? 1.9 : 1.5); fx.ring("#ffb52e", seatRect(e.p), { size: big ? 3 : 2.4, ms: 560 });
       if (e.p === ME) fx.edgeFlash("#ff4a1a", big ? 900 : 700, big ? 1 : .75);
       fx.shake(seatEl(e.p)); if (big) botSay(e.p, BOT_SAY.hit); break; }
     case "stack": renderSnap(sn); snd("hit"); fx.pulse($("#stackbadge"), 1.3); await fx.wait(200); break;
@@ -1022,7 +1052,7 @@ async function reveal(e, sn) {
   const S = T.gl, w = e.winner;
   if (w >= 0) {
     const r = seatRect(w);
-    snd(w === ME ? "win" : "boom"); S?.flash();
+    snd(w === ME ? "win" : "last"); if (!T.slammed) S?.flash();
     fx.stamp(`<b>${w === ME ? "Geschafft!" : "Fertig!"}</b>`, r, { cls: "gold", size: 120, ms: 1100 }); fx.burst(r, "#ffc23d", 18, 1.3); fx.pulse(seatEl(w), 1.15);
     await fx.wait(750); if (!T) return;
   }

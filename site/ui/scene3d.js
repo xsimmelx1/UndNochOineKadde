@@ -490,16 +490,19 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
   // keep: bleibt am Ziel auf der Ablage liegen, bis die Ablage neu gelegt wird – genau dort, wo sie danach auch liegt
   // onStart: die Karte ist ab dem nächsten Bild in der Szene (dann erst die Karte im Bildschirm ausblenden, sonst blitzt eine Lücke);
   // onLand: am Ziel; hold: bleibt danach noch so lange liegen (die Karte in der Hand blendet darüber ein)
-  async function fly(from, to, card, ms = 440, { keep = false, into = null, shadow = true, onStart, onLand, hold = 0 } = {}) {
+  // onHit: sobald die Karte sichtbar aufsetzt (97 % des Wegs – das letzte Stück gleitet sie nur noch aus): Ton und Aufprall hier,
+  // sonst kommen sie hörbar zu spät; lift: Bogenhöhe als Vielfaches (letzte Karte: hoch ausholen)
+  async function fly(from, to, card, ms = 440, { keep = false, into = null, shadow = true, onStart, onLand, onHit, hold = 0, lift = 1 } = {}) {
     const face = card ? await faceTex(card) : backTex;
     const a = poseOf(from), b = poseOf(to);
     const c = new THREE.Mesh(card2Geo, [cardMat(face), edgeMat, cardMat(backTex)]); scene.add(c); onStart?.();
-    const up = .35 + a.p.distanceTo(b.p) * .05;
-    const step = k => { const e = 1 - Math.pow(1 - k, 3);
+    const up = (.35 + a.p.distanceTo(b.p) * .05) * lift; let hit = !onHit;
+    const step = k => { const e = 1 - Math.pow(1 - k, 3); if (!hit && e >= .97) { hit = true; onHit(); }
       c.position.lerpVectors(a.p, b.p, e); c.position.y += Math.sin(Math.PI * e) * up;
       c.quaternion.slerpQuaternions(a.q, b.q, Math.min(1, e * 1.12)); c.scale.setScalar(a.s + (b.s - a.s) * e); };
     step(0);
     await tween(ms, step);
+    if (!hit) onHit();
     onLand?.(); if (hold) await tween(hold, () => { });
     if (keep && to.disc) { groups.discard.attach(c); c.receiveShadow = true; reshadow(); }
     else if (into) { into.attach(c); c.receiveShadow = c.castShadow = shadow; reshadow(); }
@@ -572,6 +575,15 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
     map: canvasTex(paint(160, 220, (g, w, h) => { g.filter = "blur(9px)"; g.fillStyle = "#fff"; g.beginPath(); g.roundRect(22, 22, w - 44, h - 44, 12); g.fill(); }), renderer) });
   const cardShadowGeo = new THREE.PlaneGeometry(CW * 160 / 116, CH * 220 / 176);
   let discTok = 0;
+  // Kartenbilder vorab zeichnen und auf die Grafikkarte laden – aber nur in Ruhephasen (idle(): gerade läuft nichts,
+  // z. B. während du überlegst), je eines mit Pause. Ein Bild kostet einen spürbaren Hänger: mitten im Austeilen oder im Flug
+  // ruckelte es, beim ersten Legen einer Karte ohne Vorladen ebenso.
+  async function preload(cards, idle) {
+    const seen = new Set(), pause = ms => new Promise(r => setTimeout(r, ms));
+    for (const c of cards) { const k = `${c.k}:${c.c}:${c.v}:${c.c2 ?? ""}`; if (seen.has(k) || texCache.has(k)) continue; seen.add(k);
+      while (!idle()) { await pause(250); if (stage > 1 || idle() == null) return; }
+      await faceTex(c); await pause(150); }
+  }
   async function setDiscard(items) {
     const tok = ++discTok;
     const ms = await Promise.all(items.map(it => faceTex(it.card)));
@@ -656,7 +668,8 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
     // Seitlich dreht sich jede Karte nach vorn hin mehr zur Kamera: hinten fast hochkant und schmal, vorn fast frontal.
     const isSide = Math.abs(angle) > 40, s = isSide ? Math.sign(angle) : 0;   // s: Richtung „nach vorn“ auf der lokalen x-Achse
     const show = Math.min(n, 12), kmax = Math.max(1, (show - 1) / 2);
-    const spread = (isSide ? 2 : 3) * Math.PI / 180, step = CW * (isSide ? 0.56 : 0.46);
+    // Fächer wird nie länger als bei fünf bis sechs Karten: mehr Karten rücken nur enger zusammen (sonst reichte er quer über den Tisch)
+    const base = CW * (isSide ? 0.56 : 0.46), spread = (isSide ? 2 : 3) * Math.PI / 180, step = Math.min(base, base * 4.5 / Math.max(1, show - 1));
     // Bogen: jede Karte steht tangential auf einem Kreis (Enden weiter hinten); die rechte Karte liegt immer
     // eine Kartendicke weiter außen = obenauf. So schneiden sich die Karten nirgends.
     const dPhi = (isSide ? Math.min(4.2, 25 / Math.max(1, show - 1)) : Math.min(4.5, 30 / Math.max(1, show - 1))) * Math.PI / 180;
@@ -799,6 +812,6 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
     const a = project(new THREE.Vector3(-hw, y, MID_Z)), b = project(new THREE.Vector3(hw, y, MID_Z)); r.w = b.x - a.x;
     return r;
   }
-  return { shuffle, dealTo, fly, ripple, spread, shock, whirl, flash, fanPoint: id => groups.seats.get(id)?.children[0] ? project(poseOf({ seat: id }).p) : null, clearSpread: () => { spreadG.clear(); reshadow(); }, setDraw, setDrawGlow, setDiscard, setSeat, setDir, setRing, setTurn, project, seatPoint, drawRect, discardRect, discardPoint: () => new THREE.Vector3(0, 0, MID_Z), drawPoint: () => groups.draw.position.clone(), resize, renderer, scene, camera,
+  return { shuffle, dealTo, fly, ripple, spread, shock, whirl, flash, preload, fanPoint: id => groups.seats.get(id)?.children[0] ? project(poseOf({ seat: id }).p) : null, clearSpread: () => { spreadG.clear(); reshadow(); }, setDraw, setDrawGlow, setDiscard, setSeat, setDir, setRing, setTurn, project, seatPoint, drawRect, discardRect, discardPoint: () => new THREE.Vector3(0, 0, MID_Z), drawPoint: () => groups.draw.position.clone(), resize, renderer, scene, camera,
     dispose() { renderer.setAnimationLoop(null); ro.disconnect(); renderer.dispose(); renderer.domElement.remove(); } };
 }
