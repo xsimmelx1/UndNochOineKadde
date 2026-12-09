@@ -281,6 +281,8 @@ const esc = t => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "
 const isPartner = p => !!T.s.cfg.teams && p !== ME && team(T.s, p) === team(T.s, ME);
 const seatEl = p => p === ME ? $("#meinfo .avatar") : $(`.seat[data-seat="${p}"] .avatar`);
 const seatRect = p => fx.rectOf(seatEl(p));
+// Platz kurz grau und durchgestrichen (wurde übersprungen)
+function block(p, ms = 1200) { const el = seatEl(p); if (!el) return; el.classList.add("blocked"); setTimeout(() => el.classList.remove("blocked"), fx.dur(ms)); }
 const cardW = () => ($("#discard")?.offsetWidth || 71.3) / 1.15;
 const DK = () => (LAND?.matches ? 1.3 : 1) * 1.15;                 // Ablage-Größe: quer liegt die Mitte vergrößert auf dem Tisch (.mid scale)
 const cardRectAt = (r, k = 1) => r && fx.centerRect(r, cardW() * k, cardW() * 1.5 * k);
@@ -645,9 +647,9 @@ function tapCard(id, swipe = false) {
   const st = uiState(), c = T.s.cards[id];
   if (st.jump.has(id) && !st.myTurn) return act({ t: "jump", p: ME, id });     // Reinwerfen bleibt sofort (Wettlauf mit den Bots)
   if (!st.play.has(id)) { fx.shake(T.handEls.get(id)); return; }
-  // Anheben nur, wo ein Fehlgriff weh tut: farbige Zieh-Karten (+2) erst anheben, nochmal tippen legt sie.
-  // Farbwahl-Karten öffnen gleich das Farbrad (dort mit × abbrechen), alle anderen Karten gehen mit einem Tipp.
-  if (!swipe && !isWild(c) && drawValue(c) > 0 && T.sel !== id) { T.sel = id; snd("deal"); renderHand(T.s.hands[ME]); return; }
+  // Ein Tipp legt die Karte. Nur wenn die Hand so voll ist, dass sie scrollt (Karten schmal, Fehlgriff leicht),
+  // hebt der erste Tipp an und der zweite legt. Farbwahl-Karten öffnen gleich das Farbrad (dort mit × abbrechen).
+  if (!swipe && !isWild(c) && T.sel !== id && $("#hand")?.classList.contains("scroll")) { T.sel = id; snd("deal"); renderHand(T.s.hands[ME]); return; }
   T.sel = null;
   if (isWild(c)) { renderHand(T.s.hands[ME]); return colorPicker(id); }
   act({ t: "play", p: ME, id });
@@ -666,7 +668,7 @@ function controls() {
   const b = [];
   const name = p => p === ME ? "Du" : T.opts.names[p];
   let h = "", big = null;
-  if (s.finished) h = "Partie beendet";
+  if (s.finished) h = "";                                          // Ende zeigt der Ablauf selbst (Stempel, Punkte, Ergebnis)
   else if (s.out[ME] && !T.busy) h = "Du bist raus – die anderen spielen weiter (Menü: Partie beenden)";
   else if (T.busy) h = "";
   else if (s.lastOpen) {
@@ -826,9 +828,13 @@ async function intro() {
 function landFx(id, i = 0) {
   if (!T) return;                                                 // Tisch wurde während des Flugs geschlossen
   const D = $("#discard"), c = T.s.cards[id];
-  if (T.gl) { T.gl.ripple(isWild(c) ? "#ffffff" : (PAL[c.c] || PAL[0]).b, { ...discPose(id), i }); return; }
-  fx.ring(isWild(c) ? "#ffffff" : (PAL[c.c] || PAL[0]).b, fx.rectOf(D), { flat: true });
-  fx.pulse(D, 1.07);
+  const col = isWild(c) ? "#ffffff" : (PAL[c.c] || PAL[0]).b, action = c.k !== "n";
+  // Aktionskarten schlagen ein: Druckwelle über den Tisch, Funken, der ganze Tisch bebt kurz
+  if (action) { fx.quake($(".table"), drawValue(c) >= 4 ? 8 : 5); fx.burst(fx.rectOf(D), col, 16, 1.5); }
+  if (T.gl) { T.gl.ripple(col, { ...discPose(id), i }); if (action) T.gl.shock(col, { size: drawValue(c) >= 4 ? 11 : 8 }); return; }
+  fx.ring(col, fx.rectOf(D), { flat: true, size: action ? 2.8 : 1.9 });
+  if (action) fx.wave(col, fx.rectOf(D));
+  fx.pulse(D, action ? 1.14 : 1.07);
 }
 async function animate(e) {
   const sn = e.snap, D = $("#discard"), P = $("#drawpile");
@@ -924,19 +930,35 @@ async function animate(e) {
     }
     case "color": snd("color");
       fx.stamp(`<div class="wheel" style="background:conic-gradient(${PAL.slice(0, 4).map((c, i) => `${c.b} ${i * 25}% ${(i + 1) * 25}%`).join(",")})"></div><b>${COLOR_NAMES[e.color]}!</b>`, dr(), { color: PAL[e.color].b, size: 140, spin: 540, ms: 1100 });
-      await fx.wait(380); fx.wave(PAL[e.color].b, dr()); renderSnap(sn); fx.pulse($(".colorring"), 1.12); fx.burst(dr(), PAL[e.color].b, 14); await fx.wait(300); break;
+      await fx.wait(380); if (!T) return; fx.wave(PAL[e.color].b, dr()); renderSnap(sn); fx.pulse($(".colorring"), 1.12); fx.burst(dr(), PAL[e.color].b, 22, 1.8);
+      T.gl?.shock(PAL[e.color].b, { size: 12, ms: 800 }); T.gl?.shock(PAL[e.color].b, { size: 7, ms: 700, delay: 140 }); fx.edgeFlash(PAL[e.color].b, 800, .45);
+      await fx.wait(300); break;
     case "reverse": {
       snd("reverse"); renderSnap(sn);                               // Pfeile klappen in die neue Richtung um
-      const dir = $(".dirring"); if (dir && !matchMedia("(prefers-reduced-motion: reduce)").matches) dir.animate([{ opacity: 0.45 }, { opacity: 1 }, { opacity: 0.45 }], { duration: fx.dur(1000) });
-      fx.stamp(ICON.rev + "<b>Richtung!</b>", dr(), { color: (PAL[sn.color] || PAL[0]).b, size: 140, spin: 180 });
-      await fx.wait(550); break;
+      // Ring dreht eine schnelle Extrarunde in die neue Richtung, Funken wirbeln um die Ablage
+      const col = (PAL[sn.color] || PAL[0]).b, dir = $(".dirring");
+      if (T.gl) T.gl.whirl(fx.dur(950));
+      else if (dir && !matchMedia("(prefers-reduced-motion: reduce)").matches) dir.animate([{ opacity: 0.45, rotate: "0deg" }, { opacity: 1, offset: .3 }, { opacity: 0.45, rotate: `${sn.dir < 0 ? -360 : 360}deg` }], { duration: fx.dur(950), easing: "cubic-bezier(.2,.7,.3,1)" });
+      fx.stamp(ICON.rev + "<b>Richtung!</b>", dr(), { color: col, size: 150, spin: 360, ms: 1050 });
+      fx.burst(dr(), col, 20, 2.2); setTimeout(() => fx.burst(dr(), "#fff", 12, 1.4), fx.dur(220));
+      await fx.wait(650); break;
     }
     case "skip": snd("skip");
       fx.stamp(ICON.skip, dr(), { color: (PAL[sn.color] || PAL[0]).b, size: 160, to: seatRect(e.p), ms: 900 });
       await fx.wait(620); if (!T) return;
-      fx.stamp(ICON.skip + `<b>${e.n === 2 ? "2× Aussetzen" : "Aussetzen"}</b>`, seatRect(e.p), { cls: "red", size: 80, ms: 1300 });
+      // Einschlag am Platz: roter Ring, Funken, Platz kurz grau („gesperrt“); trifft es dich, glühen die Bildränder rot
+      fx.stamp(ICON.skip + `<b>${e.n === 2 ? "2× Aussetzen" : "Aussetzen"}</b>`, seatRect(e.p), { cls: "red", size: 92, ms: 1300 });
+      fx.ring("#ff4d5e", seatRect(e.p), { size: 2.6, ms: 600 }); fx.burst(seatRect(e.p), "#ff4d5e", 16, 1.5); fx.quake($(".table"), 5);
+      block(e.p); if (e.p === ME) fx.edgeFlash("#ff3040", 700, .8);
       fx.shake(seatEl(e.p)); await fx.wait(260); break;
-    case "hit": snd("hit"); fx.stamp(`<span class="num">+${e.n}</span>`, dr(), { cls: "hot", size: 170, to: seatRect(e.p), ms: 1000 }); await fx.wait(620); fx.shake(seatEl(e.p)); if (e.n >= 4) botSay(e.p, BOT_SAY.hit); break;
+    case "hit": { snd("hit");
+      // Feuerball „+n“ fliegt zum Platz und schlägt dort ein: Tisch bebt (je mehr Karten, desto stärker), Funken, Ring
+      const big = e.n >= 4;
+      fx.stamp(`<span class="num">+${e.n}</span>`, dr(), { cls: "hot", size: big ? 200 : 170, to: seatRect(e.p), ms: 1000 }); T.gl?.shock("#ff7a1a", { size: big ? 9 : 6, ms: 520 });
+      await fx.wait(620); if (!T) return;
+      fx.quake($(".table"), big ? 11 : 7, big ? 520 : 420); fx.burst(seatRect(e.p), "#ff8a1a", big ? 22 : 16, big ? 1.9 : 1.5); fx.ring("#ffb52e", seatRect(e.p), { size: big ? 3 : 2.4, ms: 560 });
+      if (e.p === ME) fx.edgeFlash("#ff4a1a", big ? 900 : 700, big ? 1 : .75);
+      fx.shake(seatEl(e.p)); if (big) botSay(e.p, BOT_SAY.hit); break; }
     case "stack": renderSnap(sn); snd("hit"); fx.pulse($("#stackbadge"), 1.3); await fx.wait(200); break;
     case "trick": fx.bubble(`Falle! +${e.extra}`, seatRect(e.p), "red"); await fx.wait(300); break;
     case "trickset": fx.bubble("Falle gestellt", dr(), "gold"); await fx.wait(250); break;
@@ -975,6 +997,20 @@ async function animate(e) {
 }
 
 // Partie-Ende: alle Hände aufdecken und Handpunkte zeigen (bei Zeitablauf entscheiden sie über die Plätze)
+// Bildschirm-Rechtecke der aufgedeckten Karten eines Mitspielers: eine gerade, leicht überlappende Reihe dort, wo sein Fächer war,
+// ganz im Bild, über der eigenen Hand und neben (nicht über) den Plätzen mit Namen und Punkten
+function spreadRects(at, n) {
+  const vw = innerWidth, vh = innerHeight, ch = Math.min(vh * .18, vw * .1, 80), cw = ch * 144 / 224;
+  const step = n > 1 ? Math.min(cw * .56, (Math.min(vw * .3, 280) - cw) / (n - 1)) : 0, w = cw + step * (n - 1);
+  const top = fx.rectOf($("#hand"))?.top ?? vh;
+  let x = Math.max(8, Math.min(vw - 8 - w, (at?.x ?? vw / 2) - w / 2)); const y = Math.max(8, Math.min(top - ch - 24, (at?.y ?? vh / 3) - ch / 2));
+  const seats = [...document.querySelectorAll(".table .seat")].map(el => el.getBoundingClientRect()).filter(r => r.width);
+  for (let k = 0; k < 40; k++) {                                   // Stück für Stück zur Bildmitte schieben, bis kein Platz mehr verdeckt ist
+    const hit = seats.find(r => x < r.right + 6 && x + w > r.left - 6 && y < r.bottom && y + ch > r.top); if (!hit) break;
+    x = (hit.left + hit.width / 2) > vw / 2 ? hit.left - 6 - w : hit.right + 6; x = Math.max(8, Math.min(vw - 8 - w, x));
+  }
+  return Array.from({ length: n }, (_, i) => new DOMRect(x + i * step, y, cw, ch));
+}
 async function reveal(e, sn) {
   const tbl = $(".table"); if (!tbl || e.reason === "resign") return;
   $("#autoplay").hidden = true; $("#timer").hidden = true; $("#mypts").hidden = true;
@@ -1001,7 +1037,7 @@ async function reveal(e, sn) {
       seat.classList.add("revealed");
       if (S && T.glSeat[p] > 0 && !isPartner(p)) {
         seat.classList.add("laid"); laid = true;
-        spreads.push(S.spread(pos, ids.map(id => T.s.cards[id]), { ms: fx.dur(420), gap: fx.dur(Math.max(18, 60 - ids.length * 2)), onStart: () => { T.glSeat[p] = 0; S.setSeat(pos, T.glAngle[pos] ?? 0, 0); } }));
+        spreads.push(S.spread(pos, ids.map(id => T.s.cards[id]), spreadRects(S.fanPoint(pos), ids.length), { ms: fx.dur(420), gap: fx.dur(Math.max(18, 60 - ids.length * 2)), onStart: () => { T.glSeat[p] = 0; S.setSeat(pos, T.glAngle[pos] ?? 0, 0); } }));
         snd("deal");
       } else [...fan.children].forEach((c, i) => { if (ids[i] != null && c.dataset.id !== String(ids[i])) { c.dataset.id = ids[i]; c.innerHTML = faceHtml(ids[i]); fx.popIn(c); } });
       fan.setAttribute("role", "img"); fan.setAttribute("aria-label", `Karten von ${T.opts.names[p]}: ` + ids.map(id => cardLabel(T.s.cards[id])).join(", "));

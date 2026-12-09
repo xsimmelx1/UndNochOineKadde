@@ -490,7 +490,7 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
   // keep: bleibt am Ziel auf der Ablage liegen, bis die Ablage neu gelegt wird – genau dort, wo sie danach auch liegt
   // onStart: die Karte ist ab dem nächsten Bild in der Szene (dann erst die Karte im Bildschirm ausblenden, sonst blitzt eine Lücke);
   // onLand: am Ziel; hold: bleibt danach noch so lange liegen (die Karte in der Hand blendet darüber ein)
-  async function fly(from, to, card, ms = 440, { keep = false, into = null, onStart, onLand, hold = 0 } = {}) {
+  async function fly(from, to, card, ms = 440, { keep = false, into = null, shadow = true, onStart, onLand, hold = 0 } = {}) {
     const face = card ? await faceTex(card) : backTex;
     const a = poseOf(from), b = poseOf(to);
     const c = new THREE.Mesh(card2Geo, [cardMat(face), edgeMat, cardMat(backTex)]); scene.add(c); onStart?.();
@@ -502,7 +502,7 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
     await tween(ms, step);
     onLand?.(); if (hold) await tween(hold, () => { });
     if (keep && to.disc) { groups.discard.attach(c); c.receiveShadow = true; reshadow(); }
-    else if (into) { into.attach(c); c.receiveShadow = c.castShadow = true; reshadow(); }
+    else if (into) { into.attach(c); c.receiveShadow = c.castShadow = shadow; reshadow(); }
     else scene.remove(c);
   }
 
@@ -517,24 +517,35 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
       .then(() => { scene.remove(r); m.dispose(); });
   }
 
-  // Ende der Partie: die Karten eines Mitspielers fliegen aus seinem Fächer und liegen offen vor ihm auf dem Tisch,
-  // als leicht überlappende Reihe quer zur Blickrichtung zur Mitte (seitlich also schräg). onStart: Fächer ausblenden.
+  // Ende der Partie: die Karten eines Mitspielers fliegen aus seinem Fächer und stehen offen vor ihm, der Kamera zugewandt
+  // (flach auf dem Tisch wären sie je nach Platz schräg und perspektivisch verzerrt). rects: Bildschirm-Rechteck je Karte,
+  // von links nach rechts; jede spätere Karte liegt ein Stück näher zur Kamera (überlappt sauber, die Ecke mit dem Wert bleibt frei).
   const spreadG = new THREE.Group(); scene.add(spreadG);
-  async function spread(id, cards, { ms = 420, gap = 55, onStart } = {}) {
+  async function spread(id, cards, rects, { ms = 420, gap = 55, onStart } = {}) {
     const from = poseOf({ seat: id }); if (!cards.length || !groups.seats.get(id)) return;
-    // dicht vor dem Fächer (die Mitte mit der Ablage bleibt frei); Karten nur halb so schräg wie die Reihe, damit sie lesbar bleiben
-    const n = cards.length, s = 1.3, mid = V(0, 0, MID_Z), fan = V(from.p.x, 0, from.p.z);
-    const c = fan.clone().lerp(mid, .2), rad = mid.clone().sub(fan).normalize(), row = V(-rad.z, 0, rad.x);
-    // Reihe läuft im Bild von links nach rechts bzw. (seitlich) von hinten nach vorn: die spätere Karte liegt oben,
-    // so bleibt von jeder Karte die Ecke mit dem Wert sichtbar
-    if (Math.abs(row.z) > Math.abs(row.x) ? row.z < 0 : row.x < 0) row.negate();
-    const ang = Math.atan2(-row.z, row.x), q = Q().setFromAxisAngle(V(0, 1, 0), ang * .45).multiply(LAY);
-    const step = Math.min(CW * s * .5, 2.6 / Math.max(1, n - 1)), th = CT * s;
     onStart?.();
     await Promise.all(cards.map((card, i) => {
-      const p = c.clone().addScaledVector(row, (i - (n - 1) / 2) * step); p.y = th / 2 + .003 + i * (th + .0015);
-      return new Promise(r => setTimeout(r, i * gap)).then(() => fly({ pose: from }, { pose: { p, q, s } }, card, ms, { into: spreadG }));
+      const b = poseOf({ rect: rects[i] }), d = b.p.distanceTo(camera.position), k = (d - i * .012) / d;
+      b.p.lerp(camera.position, 1 - k); b.s *= k;
+      return new Promise(r => setTimeout(r, i * gap)).then(() => fly({ pose: from }, { pose: b }, card, ms, { into: spreadG, shadow: false }));
     }));
+  }
+  // Aktionskarten: Druckwelle als leuchtender Kreis, der von der Ablage über den ganzen Tisch läuft
+  const shockTex = canvasTex(paint(256, 256, (g, w) => { g.strokeStyle = "#fff"; g.lineWidth = 14; g.shadowColor = "#fff"; g.shadowBlur = 22;
+    g.beginPath(); g.arc(w / 2, w / 2, w / 2 - 30, 0, Math.PI * 2); g.stroke(); }), renderer);
+  const shockGeo = new THREE.PlaneGeometry(1, 1);
+  function shock(color, { size = 9, ms = 650, delay = 0 } = {}) {
+    const m = new THREE.MeshBasicMaterial({ map: shockTex, color, transparent: true, depthWrite: false, toneMapped: false, opacity: 0 });
+    const r = new THREE.Mesh(shockGeo, m); r.rotation.x = -Math.PI / 2; r.position.set(0, .02, MID_Z); scene.add(r);
+    return tween(delay, () => { }).then(() => tween(ms, k => { const e = 1 - Math.pow(1 - k, 2.4); r.scale.setScalar(1 + e * size); m.opacity = Math.min(1, k * 6) * (1 - k); }))
+      .then(() => { scene.remove(r); m.dispose(); });
+  }
+  // Richtungswechsel: der Ring dreht sich eine schnelle Extrarunde (in der neuen Richtung) und leuchtet dabei auf
+  function whirl(ms = 900) {
+    let prev = 0;
+    return tween(ms, k => { const e = 1 - Math.pow(1 - k, 3), a = e * Math.PI * 2; ringHolder.rotation.z -= (ring.userData.dir || 1) * (a - prev); prev = a;
+      ringMat.opacity = .95; tintMat.opacity = .35 + .5 * Math.sin(Math.PI * k); tint.scale.setScalar(1 + .5 * Math.sin(Math.PI * k)); })
+      .then(() => { tintMat.opacity = .35; tint.scale.setScalar(1); });
   }
   // Kurzes Aufleuchten der ganzen Szene (letzte Karte liegt)
   const exposure = renderer.toneMappingExposure;
@@ -788,6 +799,6 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
     const a = project(new THREE.Vector3(-hw, y, MID_Z)), b = project(new THREE.Vector3(hw, y, MID_Z)); r.w = b.x - a.x;
     return r;
   }
-  return { shuffle, dealTo, fly, ripple, spread, flash, clearSpread: () => { spreadG.clear(); reshadow(); }, setDraw, setDrawGlow, setDiscard, setSeat, setDir, setRing, setTurn, project, seatPoint, drawRect, discardRect, discardPoint: () => new THREE.Vector3(0, 0, MID_Z), drawPoint: () => groups.draw.position.clone(), resize, renderer, scene, camera,
+  return { shuffle, dealTo, fly, ripple, spread, shock, whirl, flash, fanPoint: id => groups.seats.get(id)?.children[0] ? project(poseOf({ seat: id }).p) : null, clearSpread: () => { spreadG.clear(); reshadow(); }, setDraw, setDrawGlow, setDiscard, setSeat, setDir, setRing, setTurn, project, seatPoint, drawRect, discardRect, discardPoint: () => new THREE.Vector3(0, 0, MID_Z), drawPoint: () => groups.draw.position.clone(), resize, renderer, scene, camera,
     dispose() { renderer.setAnimationLoop(null); ro.disconnect(); renderer.dispose(); renderer.domElement.remove(); } };
 }

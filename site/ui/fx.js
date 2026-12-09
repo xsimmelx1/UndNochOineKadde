@@ -100,6 +100,21 @@ export function shake(el) {
   el.animate([{ transform: "translateX(0)" }, { transform: "translateX(-6px)" }, { transform: "translateX(6px)" }, { transform: "translateX(-4px)" }, { transform: "translateX(0)" }], { duration: dur(360), composite: "add" });
 }
 
+// Erschütterung des ganzen Tischs (Szene, Plätze und Hand bewegen sich gemeinsam, nichts verrutscht gegeneinander);
+// leicht vergrößert, damit an den Rändern kein Hintergrund aufblitzt
+export function quake(el, amp = 6, ms = 420) {
+  if (!el || reduced()) return;
+  const k = 1 + amp / 300, f = [[0, 0], [-1, .6], [.9, -.8], [-.7, .5], [.5, -.4], [-.25, .2], [0, 0]];
+  el.animate(f.map(([x, y], i) => ({ transform: `translate(${x * amp}px, ${y * amp}px) scale(${i && i < f.length - 1 ? k : 1})` })), { duration: dur(ms), easing: "ease-out", composite: "add" });
+}
+// Farbiger Schein an den Bildrändern (Treffer auf dich, Farbwahl)
+export function edgeFlash(color, ms = 700, strength = 1) {
+  if (reduced()) return;
+  const el = document.createElement("div"); el.className = "edgeflash"; el.style.setProperty("--ef", color);
+  document.body.appendChild(el);
+  done(el.animate([{ opacity: 0 }, { opacity: strength, offset: .18 }, { opacity: 0 }], { duration: dur(ms), easing: "ease-out" })).then(() => el.remove(), () => el.remove());
+}
+
 // Großes Effekt-Symbol (Aussetzen, Richtungswechsel, +4 …): springt auf und fliegt optional zum Ziel
 export function stamp(html, r, { cls = "", ms = 950, to = null, size = 110, spin = 0, color = null } = {}) {
   if (!r) return Promise.resolve();
