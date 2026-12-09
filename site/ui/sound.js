@@ -59,7 +59,6 @@ const SYN = {                                                        // Ersatz, 
   deal: c => noise(c, 0.05, { f: 4200, q: 1.2, gain: 0.25 }),
   shuffle: c => { for (let i = 0; i < 9; i++) noise(c, 0.05, { f: 2500 + Math.random() * 1500, gain: 0.22, t0: i * 0.045 }); },
   click: c => tone(c, 660, 0.06, { type: "triangle", gain: 0.15 }),
-  turn: c => { tone(c, 880, 0.12, { gain: 0.12 }); tone(c, 1320, 0.16, { gain: 0.1, t0: 0.08 }); },
   color: c => { [523, 659, 784].forEach((f, i) => tone(c, f, 0.18, { type: "triangle", gain: 0.12, t0: i * 0.05 })); },
   hit: c => { tone(c, 220, 0.25, { type: "square", gain: 0.08, slide: 0.5 }); noise(c, 0.2, { f: 400, gain: 0.3, type: "lowpass" }); },
   skip: c => tone(c, 440, 0.2, { type: "sawtooth", gain: 0.07, slide: 0.6 }),
@@ -84,7 +83,6 @@ const REC = {
   tick: c => { const b = buf.riffle; if (!b) return false; const t = c.currentTime; if (gap(t, lastTick, .02)) return true; lastTick = t; return sample(c, "riffle", { gain: .5, rate: vary(.05), off: .15 + Math.random() * Math.max(0, b.duration - .4), dur: .07, fade: .012 }); },
   square: c => sample(c, "card3", { gain: .4, rate: 1.15 }),
   chip: c => sample(c, pick("chip1", "chip2", "chip3"), { gain: .4, rate: vary(.08) }),
-  turn: c => sample(c, pick("chip1", "chip2"), { gain: .22, rate: 1.1 }),          // leises Chip-Klicken statt Glocke
   click: c => sample(c, "chip3", { gain: .2, rate: 1.25 }),
   clock: c => sample(c, "clock", { gain: .4 }),                                     // Uhr-Tick in den letzten Sekunden
   skip: c => sample(c, "card1", { gain: .8, rate: .8 }),                            // Karte wird hart aufgeklatscht
@@ -101,5 +99,6 @@ const REC = {
 };
 export function play(name) {
   const c = ac(); if (!c) return;
-  try { if (!REC[name]?.(c)) SYN[name]?.(c); } catch { /* Ton ist Zierde */ }
+  // künstliche Ersatztöne nur, wenn es für das Ereignis gar keine Aufnahme gibt – nie als Piepen, solange eine Aufnahme noch lädt
+  try { if (REC[name]) REC[name](c); else SYN[name]?.(c); } catch { /* Ton ist Zierde */ }
 }

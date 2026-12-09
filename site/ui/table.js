@@ -1,5 +1,5 @@
 // Der Spieltisch: verbindet Engine, Bots, Animationen und Eingaben. Sitz 0 ist immer der Mensch.
-import { newGame, apply, legal, view, canPlay, playable, snapshot, team } from "../engine/game.js";
+import { newGame, apply, legal, view, canPlay, playable, snapshot, team, STACK_RANK } from "../engine/game.js";
 import { decide, wantsCall, wantsCatch, wantsJump } from "../engine/bots.js";
 import { makeRng } from "../engine/rng.js";
 import { COLOR_NAMES, KIND_NAMES, KIND_HELP, isWild, drawValue, cardLabel, cardPoints, buildDeck } from "../engine/cards.js";
@@ -299,11 +299,11 @@ const esc = t => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "
 const isPartner = p => !!T.s.cfg.teams && p !== ME && team(T.s, p) === team(T.s, ME);
 const seatEl = p => p === ME ? $("#meinfo .avatar") : $(`.seat[data-seat="${p}"] .avatar`);
 const seatRect = p => fx.rectOf(seatEl(p));
-// Letzte Karte schlägt ein: starkes Beben, Blitz, mehrere Druckwellen, Funkenregen und Konfetti von der Ablage
+// Letzte Karte schlägt ein: Blitz, mehrere Druckwellen, Funkenregen und Konfetti von der Ablage
 function slam(id, i, p) {
-  const c = T.s.cards[id], col = isWild(c) ? "#ffc23d" : (PAL[c.c] || PAL[0]).b, r = fx.rectOf($("#discard")), tbl = $(".table");
+  const c = T.s.cards[id], col = isWild(c) ? "#ffc23d" : (PAL[c.c] || PAL[0]).b, r = fx.rectOf($("#discard"));
   T.slammed = true; snd("boom"); snd("card");
-  fx.quake(tbl, 13, 800); fx.pulse(seatEl(p), 1.2);
+  fx.pulse(seatEl(p), 1.2);
   fx.burst(r, col, 28, 2.6); fx.burst(r, "#ffc23d", 20, 1.8); fx.ring(col, r, { size: 4, ms: 800, flat: true }); fx.wave(col, r); fx.edgeFlash("#ffd34d", 900, .7);
   if (r) fx.confetti({ n: 90, x: r.left + r.width / 2, y: r.top + r.height / 2 });
   if (T.gl) { T.gl.ripple(col, { ...discPose(id), i }); T.gl.flash(900, .7); T.gl.shock(col, { size: 14, ms: 900 }); T.gl.shock("#ffc23d", { size: 10, ms: 800, delay: 120 }); T.gl.shock("#ffffff", { size: 6, ms: 650, delay: 240 }); }
@@ -383,7 +383,7 @@ function renderSnap(sn) {
   $(".dirring").classList.toggle("ccw", sn.dir < 0);
   turnPointer(sn);
   // +-Stapel: die Zahl wird mit jeder draufgelegten Zieh-Karte größer (bis etwa doppelt so groß)
-  const sb = $("#stackbadge"); sb.hidden = !sn.stack; sb.textContent = "+" + sn.stack; sb.style.setProperty("--grow", (1 + Math.min(18, sn.stack || 0) * .055).toFixed(3));
+  const sb = $("#stackbadge"); sb.hidden = !sn.stack; sb.textContent = "+" + sn.stack; sb.style.setProperty("--grow", (1 + Math.min(16, sn.stack || 0) * .028).toFixed(3));
   const ex = [];
   if (sn.trick) ex.push(`<span>Falle ×${sn.trick}</span>`);
   if (sn.fuses.length) ex.push(`<span>Zündschnur ${sn.fuses.map(f => "💣" + f).join(" ")}</span>`);
@@ -587,7 +587,7 @@ function humanTurn() {
   // Derselbe Zug (z. B. nach „Letzte!“) läuft mit der Restzeit weiter, statt neu zu starten
   const key = `${s.turn}:${s.cur}:${pd?.type || ""}:${s.log.filter(a => a.p === ME && a.t !== "call").length}`;
   const fresh = key !== T.turnKey;
-  if (fresh) { snd("turn"); showPlayable(); fx.hop([...document.querySelectorAll("#hand .c.ok")]); }
+  if (fresh) { showPlayable(); fx.hop([...document.querySelectorAll("#hand .c.ok")]); }
   // +4 bekommen: Frage „Hatte X noch eine Karte der Farbe?“ (wie im Original); „Karte drauflegen“ schließt sie
   if (pd?.type === "stack" && pd.canChallenge && T.askDone !== key && !modal.isOpen()) challengeAsk(pd, key);
   // Passt keine Karte, zieht das Spiel nach kurzer Pause selbst (wie im Original)
@@ -706,12 +706,23 @@ function timeUp() {
 }
 
 // ---------- Eingaben ----------
+// Zieh-Karte passt beim Stapeln nicht: kurz sagen, warum (sonst wirkt es wie ein Fehler)
+const DRAW_NAME = { d2: "+2", w4: "+4", wr4: "Wende +4", w6: "+6", wr6: "Wende +6" };
+function stackWhy(id) {
+  const sk = T.s.stack, r = STACK_RANK[T.s.cards[id].k];
+  if (!sk || !r || sk.rebound || !T.s.cfg.rules?.stack || T.s.cur !== ME) return;
+  const el = T.handEls.get(id);
+  const ok = Object.keys(DRAW_NAME).filter(k => STACK_RANK[k] >= sk.rank).map(k => DRAW_NAME[k]);
+  const txt = r < sk.rank ? `Zu klein – hier passt nur ${ok.join(", ").replace(/, ([^,]*)$/, " oder $1")}`
+    : T.s.hands[ME].some(id => { const q = STACK_RANK[T.s.cards[id].k]; return q && q >= sk.rank && q < r; }) ? "Erst die kleinere Zieh-Karte legen" : null;
+  if (txt && el) fx.bubble(txt, fx.rectOf(el), "", 1600);
+}
 function tapCard(id, swipe = false) {
   if (!T || T.busy || T.paused) return;
   if (!swipe && T.swipeAt && performance.now() - T.swipeAt < 450) return;      // Klick nach dem Wischen nicht doppelt zählen
   const st = uiState(), c = T.s.cards[id];
   if (st.jump.has(id) && !st.myTurn) return act({ t: "jump", p: ME, id });     // Reinwerfen bleibt sofort (Wettlauf mit den Bots)
-  if (!st.play.has(id)) { fx.shake(T.handEls.get(id)); return; }
+  if (!st.play.has(id)) { fx.shake(T.handEls.get(id)); stackWhy(id); return; }
   // Ein Tipp legt die Karte. Nur bei sehr voller Hand (Karten schmaler als 0,3 Kartenbreite, Fehlgriff leicht)
   // hebt der erste Tipp an und der zweite legt. Farbwahl-Karten öffnen gleich das Farbrad (dort mit × abbrechen).
   if (!swipe && !isWild(c) && T.sel !== id && T.crowded) { T.sel = id; snd("deal"); renderHand(T.s.hands[ME]); return; }
@@ -890,14 +901,13 @@ async function intro() {
   el.remove();
 }
 // Karte ist auf der Ablage gelandet: Ring in Kartenfarbe, Ablage federt kurz
-// Aufprall auf der Ablage. Beben nur bei Zieh-Karten (+2, +4 …), umso stärker, je höher der Stapel damit steigt
+// Aufprall auf der Ablage: Funken und Druckwelle (kein Beben des ganzen Tischs – das wirkte wie Ruckeln)
 function landFx(id, i = 0, sn = null) {
   if (!T) return;                                                 // Tisch wurde während des Flugs geschlossen
   const D = $("#discard"), c = T.s.cards[id];
   const col = isWild(c) ? "#ffffff" : (PAL[c.c] || PAL[0]).b, action = c.k !== "n", plus = drawValue(c), total = plus ? (sn?.stack || 0) + plus : 0;
   // Aktionskarten: Druckwelle über den Tisch und Funken
   if (action) fx.burst(fx.rectOf(D), col, 10 + Math.min(10, total), 1.3 + Math.min(.8, total * .06));
-  if (plus) fx.quake($(".table"), Math.min(9, 1 + total * .9), 320 + Math.min(240, total * 25));
   if (T.gl) { T.gl.ripple(col, { ...discPose(id), i }); if (action) T.gl.shock(col, { size: plus ? Math.min(13, 6 + total) : 7 }); return; }
   fx.ring(col, fx.rectOf(D), { flat: true, size: action ? 2.8 : 1.9 });
   if (action) fx.wave(col, fx.rectOf(D));
@@ -1064,7 +1074,7 @@ async function animate(e) {
     case "trick": fx.bubble(`Falle! +${e.extra}`, seatRect(e.p), "red"); await fx.wait(300); break;
     case "trickset": fx.bubble("Falle gestellt", dr(), "gold"); await fx.wait(250); break;
     case "fuse": fx.bubble("Zündschnur brennt", dr(), "gold"); await fx.wait(250); break;
-    case "pop": snd("boom"); fx.shake($(".table")); fx.burst(seatRect(e.p), "#ff6b3d", 18, 1.6); fx.bubble(`Bumm! +${2 * e.n}`, seatRect(e.p), "red", 1300); await fx.wait(450); break;
+    case "pop": snd("boom"); fx.shake(seatEl(e.p)); fx.burst(seatRect(e.p), "#ff6b3d", 18, 1.6); fx.bubble(`Bumm! +${2 * e.n}`, seatRect(e.p), "red", 1300); await fx.wait(450); break;
     case "countdown": renderSnap(sn); break;
     case "forced": fx.bubble("Countdown: alle ziehen", dr(), "red"); await fx.wait(400); break;
     case "out": renderSnap(sn); fx.bubble("Raus!", seatRect(e.p), "red", 1400); snd("lose"); await fx.wait(500); break;

@@ -365,7 +365,8 @@ table.t td.r, table.t th.r { text-align: right; }
   .dirring { top: var(--my); width: calc(var(--ch) * 2.1); height: calc(var(--ch) * 2.1); margin: calc(var(--ch) * -1.05) 0 0 calc(var(--ch) * -1.05); }
   .colorring { top: var(--my); width: calc(var(--ch) * 1.7); height: calc(var(--ch) * 1.7); margin: calc(var(--ch) * -.85) 0 0 calc(var(--ch) * -.85); }
   .colortag { top: calc(var(--my) + var(--ch) * .66); font-size: 12px; }
-  .stackbadge { top: var(--my); left: calc(50% + var(--cw) * .62); transform: translateY(-50%); font-size: 22px; transform-origin: 0 50%; }
+  /* als Plakette auf der rechten oberen Ecke der Ablage: wächst frei, ohne die Knöpfe daneben zu verdecken */
+  .stackbadge { top: calc(var(--my) - var(--ch) * .48); left: calc(50% + var(--cw) * .42); transform: translate(-50%, -50%); font-size: 22px; transform-origin: 50% 50%; }
   .extras { top: calc(var(--my) + var(--ch) * .7); left: auto; right: calc(50% + var(--ch) * .9); transform: none; flex-direction: column; align-items: flex-end; }
   .hint { position: absolute; left: 50%; top: calc(var(--my) - var(--ch) * 1.02); transform: translate(-50%, -50%); z-index: 5; min-height: 0; font-size: 13px; white-space: nowrap; padding: 2px 12px; border-radius: 99px; background: rgba(10,6,30,.55); }
   .hint:empty { visibility: hidden; }
