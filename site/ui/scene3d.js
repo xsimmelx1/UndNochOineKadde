@@ -76,7 +76,7 @@ function bake(roots, into) {
 // Kartenbilder: eine SVG-Karte zu rastern kostet 50–400 ms am Stück (auf dem Handy mehr) – das Spiel stünde so lange still.
 // Darum wird jedes Bild nur einmal je Gerät gerastert und als PNG im Cache-Speicher abgelegt; danach dekodiert der
 // Browser es im Hintergrund (createImageBitmap), der Hauptfaden kopiert es nur noch (~1 ms).
-const FACES = "fk-faces-1", faceCache = new Map();
+const FACES = "fk-faces-2", faceCache = new Map();   // Nummer erhöhen, wenn sich die Kartenzeichnung ändert (alter Speicher wird dann gelöscht)
 const hashStr = s => { let h = 5381, g = 52711; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); h = (h * 33) ^ c; g = (g * 31) ^ c; } return (h >>> 0).toString(36) + (g >>> 0).toString(36) + s.length.toString(36); };
 async function faceCanvas(svg) {
   const key = `faces/${hashStr(svg)}.png`;
@@ -112,6 +112,12 @@ export async function warmFaces(cards, busy = () => false) {
 function paint(w, h, fn) { const c = document.createElement("canvas"); c.width = w; c.height = h; fn(c.getContext("2d"), w, h); return c; }
 const rnd = (s => () => (s = (s * 16807) % 2147483647) / 2147483647)(7);
 function noise(g, w, h, n, a, col) { for (let i = 0; i < n; i++) { g.fillStyle = col(rnd()); g.globalAlpha = a * rnd(); g.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 2, 1 + rnd() * 2); } g.globalAlpha = 1; }
+// Filz: viele kurze, ungeordnete Fasern in hell und dunkel
+function felt(g, w, h, hi, lo) {
+  g.lineWidth = 1; g.lineCap = "round";
+  for (let k = 0; k < 14000; k++) { const x = rnd() * w, y = rnd() * h, a = rnd() * 7, l = 2 + rnd() * 4;
+    g.strokeStyle = k % 2 ? hi : lo; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke(); }
+}
 const SURF = {
   wiese: () => paint(1024, 1024, (g, w, h) => {
     const planks = 11, pw = w / planks;
@@ -123,16 +129,30 @@ const SURF = {
       g.fillStyle = "rgba(60,30,10,.45)"; g.fillRect(i * pw, 0, 2.5, h);
     }
     noise(g, w, h, 9000, .08, v => v > .5 ? "#fff" : "#000");
+    // Details: Astlöcher mit Jahresringen, feine Poren, ein paar Kratzer und ein blasser Glasrand (benutzter Tisch)
+    for (let k = 0; k < 7; k++) {
+      const x = rnd() * w, y = rnd() * h, rx = 6 + rnd() * 10, ry = rx * (2.2 + rnd() * 1.5);
+      for (let j = 5; j >= 0; j--) { g.strokeStyle = `rgba(70,35,12,${.12 + (5 - j) * .03})`; g.lineWidth = 1.4; g.beginPath(); g.ellipse(x, y, rx * (1 + j * .55), ry * (1 + j * .35), 0, 0, 7); g.stroke(); }
+      g.fillStyle = "rgba(60,28,8,.45)"; g.beginPath(); g.ellipse(x, y, rx * .6, ry * .5, 0, 0, 7); g.fill();
+    }
+    for (let k = 0; k < 2200; k++) { g.fillStyle = "rgba(50,22,6,.22)"; g.fillRect(rnd() * w, rnd() * h, 1, 3 + rnd() * 5); }
+    g.lineCap = "round";
+    for (let k = 0; k < 16; k++) { const x = rnd() * w, y = rnd() * h, a = rnd() * 7, l = 20 + rnd() * 60;
+      g.strokeStyle = `rgba(255,236,205,${.1 + rnd() * .12})`; g.lineWidth = .8; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + Math.cos(a + .3) * l / 2, y + Math.sin(a + .3) * l / 2, x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke(); }
+    g.strokeStyle = "rgba(80,40,12,.13)"; g.lineWidth = 5; g.beginPath(); g.arc(w * .78, h * .3, 34, .4, 5.9); g.stroke();
+    g.lineWidth = 2; g.beginPath(); g.arc(w * .78, h * .3, 30, 1, 5); g.stroke();
     const r = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2); r.addColorStop(0, "rgba(255,240,210,.25)"); r.addColorStop(1, "rgba(60,30,10,.25)"); g.fillStyle = r; g.fillRect(0, 0, w, h);
   }),
   arena: () => paint(1024, 1024, (g, w, h) => {
     const r = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2); r.addColorStop(0, "#4a9bff"); r.addColorStop(.7, "#2466d0"); r.addColorStop(1, "#173f8f");
     g.fillStyle = r; g.fillRect(0, 0, w, h); noise(g, w, h, 40000, .12, v => v > .5 ? "#bfe0ff" : "#0b2a66");
+    felt(g, w, h, "rgba(200,230,255,.09)", "rgba(5,20,60,.12)");
     g.strokeStyle = "rgba(255,255,255,.55)"; g.lineWidth = 6; g.beginPath(); g.arc(w / 2, h / 2, w * .46, 0, 7); g.stroke();
   }),
   nacht: () => paint(1024, 1024, (g, w, h) => {
     const r = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2); r.addColorStop(0, "#3a9a66"); r.addColorStop(.7, "#1f6a44"); r.addColorStop(1, "#124029");
     g.fillStyle = r; g.fillRect(0, 0, w, h); noise(g, w, h, 40000, .12, v => v > .5 ? "#b8f0cc" : "#06301a");
+    felt(g, w, h, "rgba(190,255,215,.09)", "rgba(0,30,12,.12)");
   }),
 };
 const GROUND = {
@@ -270,6 +290,12 @@ function makeEnv(renderer, L) {
 function emblem(canvas, theme) {
   const g = canvas.getContext("2d"), w = canvas.width, cx = w / 2, cy = (1 - (Math.abs(MID_Z) / R + 1) / 2) * w;
   const ink = theme === "wiese" || theme === "stube" ? "rgba(70,35,10,.22)" : "rgba(255,255,255,.16)";
+  // Einlege-Arbeit nahe der Kante: helles Band mit zwei feinen dunklen Linien (Holz) bzw. feine Goldlinie (Filz)
+  const wood = theme === "wiese" || theme === "stube";
+  if (wood) {
+    g.strokeStyle = "rgba(255,228,180,.35)"; g.lineWidth = w * .012; g.beginPath(); g.arc(w / 2, w / 2, w * .465, 0, 7); g.stroke();
+    g.strokeStyle = "rgba(60,25,6,.45)"; g.lineWidth = w * .0022; for (const rr of [.4585, .4715]) { g.beginPath(); g.arc(w / 2, w / 2, w * rr, 0, 7); g.stroke(); }
+  } else if (theme === "nacht") { g.strokeStyle = "rgba(232,196,110,.5)"; g.lineWidth = w * .003; g.beginPath(); g.arc(w / 2, w / 2, w * .465, 0, 7); g.stroke(); }
   g.strokeStyle = ink; g.lineWidth = w * .006; g.beginPath(); g.arc(cx, cy, w * .2, 0, 7); g.stroke();
   g.lineWidth = w * .003; g.beginPath(); g.arc(cx, cy, w * .215, 0, 7); g.stroke();
   g.lineCap = "round"; g.lineJoin = "round"; g.lineWidth = w * .022;
@@ -463,6 +489,15 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
   const rim = new THREE.Mesh(new THREE.LatheGeometry(prof, 200), rimMat); rim.castShadow = true; rim.receiveShadow = true; scene.add(rim);
   const col = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.6, -FLOOR - 1.2, 48, 1, true), rimMat); col.position.y = (FLOOR - 1.2) / 2; scene.add(col);
   contact(scene, 0, FLOOR + .1, -.2, 2 * R + 5, 2 * R + 4, .55);   // Tisch verschattet den Boden darunter
+  // Ziernieten auf dem Wulst des Rands (Messing; in der Arena kleine leuchtende Punkte) – eine vervielfältigte Form
+  {
+    const n = 150, stud = new THREE.InstancedMesh(new THREE.SphereGeometry(.05, 10, 6), theme === "arena"
+      ? new THREE.MeshStandardMaterial({ color: 0x9ad8ff, emissive: 0x5ab8ff, emissiveIntensity: 1.2, roughness: .4 })
+      : new THREE.MeshStandardMaterial({ color: 0xd6ad55, metalness: .85, roughness: .28 }), n);
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(1, .55, 1);
+    for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2; m.compose(new THREE.Vector3(Math.sin(a) * (R + .5), .385, Math.cos(a) * (R + .5)), q, sc); stud.setMatrixAt(i, m); }
+    stud.computeBoundingSphere(); scene.add(stud);
+  }
 
   // Richtungsring wie am flachen Tisch: ein einziges Bild flach auf der Platte – zwei dünne Bögen mit Pfeilspitzen
   // (gleiche Form wie das SVG im HTML-Tisch), leichter Schein und dunkle Kante im selben Bild, Farbe über das Material.
@@ -726,6 +761,43 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
     return c;
   }
 
+  // Chips vor jedem Mitspieler: zwei, drei Stapel und ein paar lose Chips. Je Farbe eine vervielfältigte Form für alle Plätze,
+  // neu gebaut nur, wenn ein Platz dazukommt. Kante mit hellen Feldern, oben ein Ring aus Strichen (eigene Zeichnung).
+  const CHIP_R = .19, CHIP_H = .05, chipGeo = new THREE.CylinderGeometry(CHIP_R, CHIP_R, CHIP_H, 28);
+  const chipMats = [["#d92f3a", "#ffffff"], ["#2563e0", "#ffffff"], ["#1d1b22", "#ffc23d"], ["#f2efe8", "#d92f3a"]].map(([c, m]) => {
+    const side = canvasTex(paint(256, 16, (g, w, h) => { g.fillStyle = c; g.fillRect(0, 0, w, h); g.fillStyle = m; for (let i = 0; i < 8; i++) g.fillRect(i * w / 8 + 6, 0, w / 16, h); }), renderer);
+    const cap = canvasTex(paint(128, 128, (g, w) => { g.fillStyle = c; g.fillRect(0, 0, w, w); g.strokeStyle = m; g.lineWidth = 9;
+      for (let i = 0; i < 8; i++) { g.beginPath(); g.arc(w / 2, w / 2, w * .42, i * Math.PI / 4 + .12, i * Math.PI / 4 + .52); g.stroke(); }
+      g.lineWidth = 2.5; g.beginPath(); g.arc(w / 2, w / 2, w * .3, 0, 7); g.stroke();
+      g.fillStyle = "rgba(255,255,255,.14)"; g.beginPath(); g.arc(w / 2, w / 2, w * .28, 0, 7); g.fill(); }), renderer);
+    const ms = new THREE.MeshStandardMaterial({ map: side, roughness: .45 }), mc = new THREE.MeshStandardMaterial({ map: cap, roughness: .4 });
+    return [ms, mc, mc];
+  });
+  const chipSpots = chipMats.map(() => []), chipMeshes = [];
+  function addChips(angle) {
+    // freie Stellen: seitlich vor dem Fächer zur Tischmitte hin, gegenüber rechts neben dem Fächer, schräg gegenüber vor dem Fächer
+    const side = Math.abs(angle) > 40, a = (side ? angle * 1.19 : angle === 0 ? 46.7 : angle) * Math.PI / 180, rc = side ? 3.16 : angle === 0 ? 4.8 : 3.0;
+    const cx = Math.sin(a) * rc, cz = -Math.cos(a) * rc, tx = Math.cos(a), tz = Math.sin(a);      // Mitte und Richtung entlang des Rands
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), one = new THREE.Vector3(1, 1, 1);
+    [[-.42, 0, 7], [0, 1, 10], [.4, 2, 5], [.05, 3, 3]].forEach(([o, col, cnt], k) => {
+      const bx = cx + tx * o + (k === 3 ? -tz * .4 : 0), bz = cz + tz * o + (k === 3 ? tx * .4 : 0);
+      for (let i = 0; i < cnt; i++) {
+        q.setFromEuler(e.set(0, rnd() * 6.3, 0));
+        m.compose(new THREE.Vector3(bx + (rnd() - .5) * .025, CHIP_H / 2 + .002 + i * CHIP_H, bz + (rnd() - .5) * .025), q, one);
+        chipSpots[col].push(m.clone());
+      }
+    });
+    // zwei lose Chips daneben, leicht schräg aneinander gelehnt
+    [[.75, .15, .5], [.85, -.12, 0]].forEach(([o, n, tilt], k) => {
+      q.setFromEuler(e.set(tilt * .25, rnd() * 6.3, 0));
+      m.compose(new THREE.Vector3(cx + tx * o - tz * n, CHIP_H / 2 + .004 + tilt * .05, cz + tz * o + tx * n), q, one); chipSpots[k].push(m.clone());
+    });
+    chipMeshes.forEach(x => { scene.remove(x); x.dispose(); }); chipMeshes.length = 0;
+    chipSpots.forEach((list, c) => { if (!list.length) return;
+      const im = new THREE.InstancedMesh(chipGeo, chipMats[c], list.length); im.castShadow = im.receiveShadow = true;
+      list.forEach((mm, i) => im.setMatrixAt(i, mm)); im.computeBoundingSphere(); scene.add(im); chipMeshes.push(im); });
+  }
+
   // Mitspieler: Karten stehend vor dem Platz, leicht nach hinten gelehnt, zum Spieler gedreht (wir sehen die Rückseiten)
   function setSeat(id, angle, n) {
     reshadow();
@@ -735,6 +807,7 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
       // Sessel steht hinter dem Platz, seitlich etwas weiter hinten (im Bild oben in den Ecken)
       const side = Math.abs(angle) > 40, a = angle * Math.PI / 180 * (side ? .97 : 1), ch = chairProto().clone(), cr = R + (side ? 3.9 : 4.2);
       ch.position.set(Math.sin(a) * cr, FLOOR, -Math.cos(a) * cr); ch.rotation.y = -a; ch.scale.setScalar(1.0); ch.updateMatrix(); scene.add(ch); groups.chairs.set(id, ch);
+      addChips(angle);
     }
     g.traverse(o => o.isInstancedMesh && o.dispose()); g.clear();      // Puffer des alten Fächers freigeben
     const a = angle * Math.PI / 180, rad = RS * (Math.abs(angle) > 40 ? 0.84 : 0.7), HS = 1.65;
@@ -831,12 +904,15 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
     ring.scale.x = dir < 0 ? -1 : 1; ring.userData.dir = dir;      // gegen den Uhrzeigersinn: gespiegelt, Drehung läuft mit
   }
 
+  // Beben (letzte Karte): die Kamera zittert kurz und klingt ab – Teil jedes gezeichneten Bilds, daher ohne Ruckeln
+  const camBase = new THREE.Vector3(), shakeOff = new THREE.Vector3(); let shake = null;
+  function quake(amp = .14, ms = 800) { if (!shake) camBase.copy(camera.position); shake = { t0: null, amp, ms }; }
   function resize() {
     const w = host.clientWidth, h = host.clientHeight; if (!w || !h) return;
     renderer.setSize(w, h, false); camera.aspect = w / h;
     // schmalere Bildschirme: Kamera weiter weg, damit der Tisch in die Breite passt
     const k = Math.max(0.85, Math.min(1.35, 2.17 / camera.aspect));
-    camera.position.copy(camPos).sub(camAt).multiplyScalar(k).add(camAt); camera.lookAt(camAt);
+    camera.position.copy(camPos).sub(camAt).multiplyScalar(k).add(camAt); camera.lookAt(camAt); camBase.copy(camera.position);
     camera.updateProjectionMatrix();
     renderer.shadowMap.needsUpdate = true;                         // neue Zeichenfläche: Schatten einmal neu
     onResize?.();                                                  // HTML-Anker neu auf die Szene legen
@@ -883,7 +959,11 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
     const now = performance.now(); clock += Math.min(50, Math.max(0, now - clockAt)); clockAt = now;
     // Schatten neu zu rechnen ist ein ganzer Extra-Durchgang: während Karten fliegen seltener (fliegende Karten werfen keinen)
     if (shadowDue && now - shadowAt >= (tweens.size ? 280 : 90)) { renderer.shadowMap.needsUpdate = true; shadowDue = false; shadowAt = now; }
-    const moving = tweens.size > 0 || renderer.shadowMap.needsUpdate;
+    if (shake) { shake.t0 ??= clock; const k = (clock - shake.t0) / shake.ms;
+      if (k >= 1) { camera.position.copy(camBase); shake = null; }
+      else { const f = shake.amp * (1 - k) * (1 - k), c = clock;
+        camera.position.copy(camBase).add(shakeOff.set(Math.sin(c * .071) * f, Math.sin(c * .089 + 1) * f * .6, Math.cos(c * .063) * f * .45)); } }
+    const moving = tweens.size > 0 || renderer.shadowMap.needsUpdate || !!shake;
     for (const tw of tweens) { tw.t0 ??= clock; const k = Math.min(1, (clock - tw.t0) / tw.ms); tw.step(k); if (k >= 1) { tweens.delete(tw); tw.res(); } }
     // Ruhe (nur Ring und Zeiger bewegen sich langsam): jedes zweite Bild reicht – halbiert die Last zwischen den Zügen
     if (!moving && (skip = !skip)) return;
@@ -911,6 +991,6 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
     const a = project(new THREE.Vector3(-hw, y, MID_Z)), b = project(new THREE.Vector3(hw, y, MID_Z)); r.w = b.x - a.x;
     return r;
   }
-  return { shuffle, dealTo, fly, ripple, spread, shock, whirl, flash, preload, fanPoint: id => groups.seats.get(id)?.children[0] ? project(poseOf({ seat: id }).p) : null, clearSpread: () => { spreadG.clear(); reshadow(); }, setDraw, setDrawGlow, setDiscard, setSeat, setDir, setRing, setTurn, project, seatPoint, drawRect, discardRect, discardPoint: () => new THREE.Vector3(0, 0, MID_Z), drawPoint: () => groups.draw.position.clone(), resize, renderer, scene, camera,
+  return { shuffle, dealTo, fly, ripple, spread, shock, whirl, flash, quake, preload, fanPoint: id => groups.seats.get(id)?.children[0] ? project(poseOf({ seat: id }).p) : null, clearSpread: () => { spreadG.clear(); reshadow(); }, setDraw, setDrawGlow, setDiscard, setSeat, setDir, setRing, setTurn, project, seatPoint, drawRect, discardRect, discardPoint: () => new THREE.Vector3(0, 0, MID_Z), drawPoint: () => groups.draw.position.clone(), resize, renderer, scene, camera,
     dispose() { renderer.setAnimationLoop(null); finishAll(); ro.disconnect(); renderer.dispose(); renderer.domElement.remove(); } };
 }

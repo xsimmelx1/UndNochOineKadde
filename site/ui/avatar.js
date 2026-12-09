@@ -51,11 +51,13 @@ ${back ? `<g ${OL}>${HAIR_BACK[back](hair)}</g>` : ""}
 <ellipse cx="32" cy="30" rx="14" ry="15.5" fill="${skin}"/></g><ellipse cx="32" cy="30" rx="14" ry="15.5" fill="url(#${id}s)"/>
 <g ${OL}>${HAIR_FRONT[front](hair, shirt)}</g><path d="M22 20q6-6 14-5" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" opacity="${front === "cap" ? 0 : 0.35}"/>
 <path d="M23 26.5q3-1.6 6 0M35 26.5q3-1.6 6 0" fill="none" stroke="${front === "cap" ? "#3a2a20" : hair}" stroke-width="1.8" stroke-linecap="round" opacity=".9"/>
-${eye}
+<g class="eyes">${eye}</g>
 <path d="M31 33.5q1 2.2 2.4 1" fill="none" stroke="#000" stroke-opacity=".25" stroke-width="1.4" stroke-linecap="round"/>
 <circle cx="22.5" cy="36.5" r="2.6" fill="#ff7a8a" opacity=".35"/><circle cx="41.5" cy="36.5" r="2.6" fill="#ff7a8a" opacity=".35"/>
 ${freckles ? `<g fill="#8a4a2a" opacity=".45"><circle cx="23" cy="34.5" r=".7"/><circle cx="25" cy="35.8" r=".7"/><circle cx="41" cy="34.5" r=".7"/><circle cx="39" cy="35.8" r=".7"/></g>` : ""}
-${mth}
+<g class="mth">${mth}</g>
+<g class="m-ouch"><ellipse cx="32" cy="40.5" rx="3" ry="3.6" fill="#7a2e22"/><ellipse cx="32" cy="42" rx="1.8" ry="1.4" fill="#e86a7a"/></g>
+<g class="m-joy"><path d="M26 37h12q-1 7.5-6 7.5T26 37z" fill="#7a2e22"/><path d="M27 37h10v2H27z" fill="#fff"/><path d="M29.5 43q2.5-2 5 0" fill="#e86a7a"/></g>
 ${glasses ? `<g fill="none" stroke="#1b1b2e" stroke-width="1.6"><circle cx="26" cy="31" r="4.6"/><circle cx="38" cy="31" r="4.6"/><path d="M30.6 31h2.8M21.4 30l-3-1M42.6 30l3-1"/></g>` : ""}
 </svg>`;
 }

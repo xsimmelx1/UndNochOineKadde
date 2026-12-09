@@ -1,5 +1,5 @@
 // Animationen: Kartenflug, Sprechblasen, Farbwelle, Konfetti, Hochzählen. Nur transform/opacity, 60 fps-tauglich.
-const reduced = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+export const reduced = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 let speed = 1;
 export const setSpeed = s => { speed = s === "schnell" ? 0.55 : 1; };
 export const dur = ms => reduced() ? 1 : Math.round(ms * speed);
@@ -100,6 +100,15 @@ export function shake(el) {
   el.animate([{ transform: "translateX(0)" }, { transform: "translateX(-6px)" }, { transform: "translateX(6px)" }, { transform: "translateX(-4px)" }, { transform: "translateX(0)" }], { duration: dur(360), composite: "add" });
 }
 
+// Beben des flachen Tischs: reine Verschiebung (ohne Aufaddieren), damit sie auf der Grafikkarte läuft und nicht ruckelt
+export function quake(el, amp = 8, ms = 600) {
+  if (!el || reduced()) return;
+  const f = [[0, 0], [-1, .5], [.85, -.7], [-.6, .45], [.4, -.3], [-.2, .15], [0, 0]];
+  el.style.willChange = "transform";
+  const k = 1 + amp / 250;                                         // leicht vergrößert: am Rand blitzt kein Hintergrund auf
+  done(el.animate(f.map(([x, y], i) => ({ transform: `translate3d(${(x * amp).toFixed(1)}px, ${(y * amp).toFixed(1)}px, 0) scale(${i && i < f.length - 1 ? k : 1})` })), { duration: dur(ms), easing: "ease-out" }))
+    .then(() => { el.style.willChange = ""; }, () => { el.style.willChange = ""; });
+}
 // Farbiger Schein an den Bildrändern (Treffer auf dich, Farbwahl)
 export function edgeFlash(color, ms = 700, strength = 1) {
   if (reduced()) return;

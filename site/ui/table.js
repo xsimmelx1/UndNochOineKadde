@@ -1,6 +1,6 @@
 // Der Spieltisch: verbindet Engine, Bots, Animationen und Eingaben. Sitz 0 ist immer der Mensch.
 import { newGame, apply, legal, view, canPlay, playable, snapshot, team } from "../engine/game.js";
-import { decide, wantsCall, wantsCatch, wantsJump } from "../engine/bots.js";
+import { decide, wantsCall, wantsCatch, wantsJump, wantsRage } from "../engine/bots.js";
 import { makeRng } from "../engine/rng.js";
 import { COLOR_NAMES, KIND_NAMES, KIND_HELP, isWild, drawValue, cardLabel, cardPoints, buildDeck } from "../engine/cards.js";
 import { cardSvg, BACK_SVG, PAL, shapeSvg, LOGO_SVG } from "./cardart.js";
@@ -61,7 +61,7 @@ const PHRASES = ["Gut gespielt!", "Glück gehabt!", "Schnell!", "Danke!", "Uff!"
 const EMOJI = ["😀", "😂", "😮", "😢", "😡", "👍", "🔥", "🙏"];
 const BOT_SAY = {
   hit: ["Autsch!", "Na warte!", "Ernsthaft?", "😡", "😢"], caught: ["Mist!", "Oh nein!", "😮", "Vergessen…"],
-  catcher: ["Erwischt!", "Hab dich!", "😂"], win: ["Gut gespielt!", "Gewonnen!", "🔥", "😀"], challenged: ["Ertappt…", "😮", "Uff!"],
+  catcher: ["Erwischt!", "Hab dich!", "😂"], rage: ["DA!", "Nimm das!", "😤", "Grrr!", "Verdient!"], ragehit: ["Hey!", "Aua!", "Spinnst du?", "😠"], win: ["Gut gespielt!", "Gewonnen!", "🔥", "😀"], challenged: ["Ertappt…", "😮", "Uff!"],
 };
 const REPLY = { "Gut gespielt!": ["Danke!", "👍", "Du auch!"], "Danke!": ["👍", "Gern!"], "Glück gehabt!": ["Können!", "😂", "Abwarten!"],
   "Schnell!": ["Ich denk noch!", "🙏", "Ja ja…"], "Gleich hab ich dich!": ["Abwarten!", "😂", "Träum weiter!"] };
@@ -91,6 +91,7 @@ export function startTable(opts) {
   buildDom();
   if (cfg.matchTime) startClock();
   if (ev.length) run(ev); else { renderSnap(snapshot(s)); T.ready = true; advance(); }
+  if (!T.blinking) setTimeout(() => T && !T.blinking && blinkLoop(T), 2500);
   autoPause();
   return T;
 }
@@ -183,11 +184,39 @@ function buildDom() {
   $("#drawpile").onclick = () => tapDraw();
   const hb = $("#hand");
   hb.addEventListener("scroll", handEdges, { passive: true });
-  hb.addEventListener("pointerdown", e => { const c = e.target.closest(".c"); T.drag = c ? { el: c, id: +c.dataset.id, x: e.clientX, y: e.clientY } : null; });
-  hb.addEventListener("pointermove", e => { const d = T?.drag; if (!d) return; const dy = Math.min(0, e.clientY - d.y); if (Math.abs(dy) > Math.abs(e.clientX - d.x)) d.el.style.translate = `0 ${Math.max(dy, -cardW() * 1.2)}px`; });
-  const dragEnd = e => { const d = T?.drag; if (!d) return; T.drag = null; d.el.style.translate = "";
+  // Karte greifen und werfen: nach oben ziehen löst sie aus der Hand, danach folgt sie dem Finger frei (seitlich wischen
+  // scrollt weiter die Hand). Loslassen weit genug oben oder mit Schwung nach oben → sie fliegt von dort auf den Stapel;
+  // sonst (oder wenn sie nicht passt) gleitet sie zurück an ihren Platz.
+  hb.addEventListener("pointerdown", e => { const c = e.target.closest(".c"); T.drag = c ? { el: c, id: +c.dataset.id, x: e.clientX, y: e.clientY, pid: e.pointerId, live: false, pts: [[e.clientX, e.clientY, e.timeStamp]] } : null; });
+  hb.addEventListener("pointermove", e => {
+    const d = T?.drag; if (!d) return;
     const dx = e.clientX - d.x, dy = e.clientY - d.y;
-    if (e.type === "pointerup" && dy < -36 && -dy > Math.abs(dx) * 1.3) { T.swipeAt = performance.now(); tapCard(d.id, true); } };
+    if (!d.live) { if (dy > -10 || Math.abs(dy) < Math.abs(dx) * .8) return;
+      d.live = true; d.el.classList.add("held"); hb.classList.add("grab"); try { hb.setPointerCapture(d.pid); } catch { } }
+    d.pts.push([e.clientX, e.clientY, e.timeStamp]); if (d.pts.length > 6) d.pts.shift();
+    const [ox, , ot] = d.pts[0], vx = (e.clientX - ox) / Math.max(8, e.timeStamp - ot);
+    d.el.style.translate = `${dx}px ${dy}px`; d.el.style.rotate = `${Math.max(-18, Math.min(18, vx * 9)).toFixed(1)}deg`;
+  });
+  const settle = el => { el.classList.remove("held"); el.classList.add("back"); el.style.translate = el.style.rotate = "";
+    setTimeout(() => el.classList.remove("back"), 260); };
+  const dragEnd = e => {
+    const d = T?.drag; if (!d) return; T.drag = null;
+    if (!d.live) return;
+    setTimeout(() => hb.classList.remove("grab"), 300);
+    const dy = e.clientY - d.y, [, oy, ot] = d.pts[0], vy = (e.clientY - oy) / Math.max(8, e.timeStamp - ot);
+    const st = uiState(), fits = st.play.has(d.id) && !T.busy && !T.paused && !isWild(T.s.cards[d.id]);
+    const thrown = e.type === "pointerup" && (dy < -cardW() * 1.1 || (vy < -.45 && dy < -24));
+    T.swipeAt = performance.now();
+    const q = e.type === "pointerup" ? rageTarget(d, e) : null;
+    if (q != null) {                                         // Wutmodus: Wurf ins Gesicht statt auf den Stapel
+      T.rageFrom = fx.rectOf(d.el); d.el.classList.remove("held"); d.el.style.visibility = "hidden"; d.el.style.translate = d.el.style.rotate = "";
+      return act({ t: "rage", p: ME, q, id: d.id });
+    }
+    if (thrown && fits) { d.el.classList.remove("held"); tapCard(d.id, true);
+      setTimeout(() => { if (d.el.isConnected && d.el.style.visibility !== "hidden") settle(d.el); }, 1500); return; }
+    settle(d.el);
+    if (thrown) tapCard(d.id, true);                       // Joker: Farbrad öffnet sich; passt nicht: Karte wackelt
+  };
   hb.addEventListener("pointerup", dragEnd); hb.addEventListener("pointercancel", dragEnd);
   $(".table").addEventListener("pointerdown", e => { if (T?.sel != null && !e.target.closest("#hand .c")) { T.sel = null; renderHand(T.s.hands[ME]); } });
   // Mausrad scrollt die Hand seitlich (am Rechner)
@@ -299,10 +328,11 @@ const esc = t => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "
 const isPartner = p => !!T.s.cfg.teams && p !== ME && team(T.s, p) === team(T.s, ME);
 const seatEl = p => p === ME ? $("#meinfo .avatar") : $(`.seat[data-seat="${p}"] .avatar`);
 const seatRect = p => fx.rectOf(seatEl(p));
-// Letzte Karte schlägt ein: Blitz, mehrere Druckwellen, Funkenregen und Konfetti von der Ablage
+// Letzte Karte schlägt ein: Beben, Blitz, mehrere Druckwellen, Funkenregen und Konfetti von der Ablage
 function slam(id, i, p) {
   const c = T.s.cards[id], col = isWild(c) ? "#ffc23d" : (PAL[c.c] || PAL[0]).b, r = fx.rectOf($("#discard"));
   T.slammed = true; snd("boom"); snd("card");
+  if (T.gl) T.gl.quake(.16, 850); else fx.quake($(".table"), 9, 650);   // allerletzte Karte: der Tisch bebt
   fx.pulse(seatEl(p), 1.2);
   fx.burst(r, col, 28, 2.6); fx.burst(r, "#ffc23d", 20, 1.8); fx.ring(col, r, { size: 4, ms: 800, flat: true }); fx.wave(col, r); fx.edgeFlash("#ffd34d", 900, .7);
   if (r) fx.confetti({ n: 90, x: r.left + r.width / 2, y: r.top + r.height / 2 });
@@ -561,6 +591,8 @@ function botAct(p) {
     apply(s, { t: "call", p });                                  // Ruf ist still, erst beim Legen sichtbar
   }
   v = view(s, p);
+  const rage = wantsRage(v, T.botRng, lv);                       // Wutmodus: erst werfen (danach ist der Bot normal weiter dran)
+  if (rage) return act({ ...rage, p });
   act({ ...decide(v, T.botRng, lv), p });
 }
 
@@ -669,6 +701,52 @@ function say(p, text) {
   fx.bubble(text, new DOMRect(r.left, r.top - r.height * 0.75, r.width, r.height), "say", 2200);
 }
 // Bot-Spruch: nur wenn eingeschaltet, mit Wahrscheinlichkeit und eigener Abklingzeit
+// Wutmodus: sehr schneller Wurf, deutlich am Stapel vorbei und genau auf ein Gesicht gezielt → Ziel-Platz, sonst null
+function rageTarget(d, e) {
+  const s = T.s;
+  if (!s.cfg.rules?.rage || s.cur !== ME || s.pend || T.busy || T.paused || s.finished) return null;
+  const [ox, oy, ot] = d.pts[0], mx = e.clientX - ox, my = e.clientY - oy, v = Math.hypot(mx, my) / Math.max(8, e.timeStamp - ot);
+  if (v < (window.__rageV || 1.5) || Math.hypot(e.clientX - d.x, e.clientY - d.y) < 110) return null;   // __rageV: nur für Tests (langsamer Testbrowser)
+  const dir = Math.atan2(my, mx), off = r => { const a = Math.atan2(r.top + r.height / 2 - e.clientY, r.left + r.width / 2 - e.clientX) - dir; return Math.abs(Math.atan2(Math.sin(a), Math.cos(a))); };
+  const pile = fx.rectOf($("#discard")); if (pile && off(pile) < .35) return null;          // Richtung Stapel: normaler Wurf
+  let best = null, bestOff = .4;
+  for (let q = 1; q < T.n; q++) { if (s.out[q]) continue; const r = seatRect(q); if (!r) continue; const o = off(r); if (o < bestOff) { best = q; bestOff = o; } }
+  return best;
+}
+// Wurf ins Gesicht: Karte fliegt wirbelnd zum Ziel, prallt ab und kommt zurück; Ziel erschrickt, Werfer bekommt 2 Strafkarten
+async function rageFx(e) {
+  const t = T, ce = e.p === ME ? t.handEls.get(e.id) : null;
+  const src = e.p === ME ? (t.rageFrom || fx.rectOf(ce)) : cardRectAt(seatRect(e.p), 0.5); t.rageFrom = null;
+  const tr = seatRect(e.q); if (!src || !tr) return;
+  const w = src.width * .85, h = src.height * .85, face = { left: tr.left + tr.width / 2 - w / 2, top: tr.top + tr.height / 2 - h / 2, width: w, height: h };
+  if (ce) ce.style.visibility = "hidden";
+  if (e.p !== ME) botSay(e.p, BOT_SAY.rage, .8);
+  snd("deal"); snd("reverse");
+  await fx.fly(faceHtml(e.id), src, face, { ms: fx.pace(330), rot: 720, arc: -20, pop: 1.25 });
+  if (T !== t) return;
+  snd("boom"); fx.burst(tr, "#ff5a3d", 16, 1.6); fx.ring("#ff8a3d", tr, { size: 2.2, ms: 480 }); fx.shake(seatEl(e.q)); react(e.q, "ouch", 2000);
+  fx.bubble("Autsch!", tr, "red", 1200); if (e.q === ME) fx.edgeFlash("#ff4a1a", 700, .85); else botSay(e.q, BOT_SAY.ragehit, .6);
+  const back = ce && ce.isConnected ? fx.rectOf(ce) : cardRectAt(seatRect(e.p), 0.5);
+  await fx.fly(faceHtml(e.id), face, back, { ms: fx.pace(420), rot: -540, arc: -70, pop: 1.1 });
+  if (ce) ce.style.visibility = "";
+  if (T !== t) return;
+  fx.bubble("Wurf! +2 Strafe", seatRect(e.p), "red", 1400);
+}
+// Gesicht reagiert kurz: "ouch" (Schreck) oder "joy" (Freude)
+function react(p, kind, ms = 1700) {
+  const el = seatEl(p); if (!el) return;
+  el.classList.remove("ouch", "joy"); el.classList.add(kind);
+  clearTimeout(el._react); el._react = setTimeout(() => el.classList.remove(kind), ms);
+}
+// Blinzeln: alle paar Sekunden ein zufälliges Gesicht, sehr kurz – ohne Dauer-Animation (kostet zwischendurch nichts)
+function blinkLoop(t) {
+  if (!T || T !== t) return;
+  t.blinking = true;
+  const all = [...document.querySelectorAll(".table .avatar")].filter(a => !a.classList.contains("ouch"));
+  const el = all[Math.floor(Math.random() * all.length)];
+  if (el && !fx.reduced()) { el.classList.add("blink"); setTimeout(() => el.classList.remove("blink"), 140); }
+  setTimeout(() => blinkLoop(t), 700 + Math.random() * 1600);
+}
 function botSay(p, list, prob = 0.35) {
   if (!T || p === ME || T.s.out[p] || T.opts.settings?.chat === false) return;
   if (Date.now() - (T.sayAt[p] || 0) < EMOTE_CD || Math.random() >= prob) return;
@@ -1048,7 +1126,7 @@ async function animate(e) {
     }
     case "skip": snd("skip");
       // trifft sofort: Platz wird grau („gesperrt“), Zeichen springt direkt dort auf; trifft es dich, glühen die Bildränder rot
-      block(e.p, 1400); fx.stamp(ICON.skip + `<b>${e.n === 2 ? "2× Aussetzen" : "Aussetzen"}</b>`, seatRect(e.p), { cls: "red", size: 92, ms: 1300 });
+      block(e.p, 1400); react(e.p, "ouch", 1300); fx.stamp(ICON.skip + `<b>${e.n === 2 ? "2× Aussetzen" : "Aussetzen"}</b>`, seatRect(e.p), { cls: "red", size: 92, ms: 1300 });
       fx.ring("#ff4d5e", seatRect(e.p), { size: 2.4, ms: 560 }); if (e.p === ME) fx.edgeFlash("#ff3040", 700, .8);
       fx.shake(seatEl(e.p)); await fx.wait(520); break;
     case "hit": { snd("hit");
@@ -1058,15 +1136,16 @@ async function animate(e) {
       await fx.wait(620); if (!T) return;
       fx.burst(seatRect(e.p), "#ff8a1a", big ? 22 : 16, big ? 1.9 : 1.5); fx.ring("#ffb52e", seatRect(e.p), { size: big ? 3 : 2.4, ms: 560 });
       if (e.p === ME) fx.edgeFlash("#ff4a1a", big ? 900 : 700, big ? 1 : .75);
-      fx.shake(seatEl(e.p)); if (big) botSay(e.p, BOT_SAY.hit); break; }
+      fx.shake(seatEl(e.p)); react(e.p, "ouch", big ? 2200 : 1500); if (big) botSay(e.p, BOT_SAY.hit); break; }
     case "stack": renderSnap(sn); snd("hit"); fx.pulse($("#stackbadge"), 1.3); await fx.wait(200); break;
     case "trick": fx.bubble(`Falle! +${e.extra}`, seatRect(e.p), "red"); await fx.wait(300); break;
+    case "rage": await rageFx(e); break;
     case "trickset": fx.bubble("Falle gestellt", dr(), "gold"); await fx.wait(250); break;
     case "fuse": fx.bubble("Zündschnur brennt", dr(), "gold"); await fx.wait(250); break;
-    case "pop": snd("boom"); fx.shake(seatEl(e.p)); fx.burst(seatRect(e.p), "#ff6b3d", 18, 1.6); fx.bubble(`Bumm! +${2 * e.n}`, seatRect(e.p), "red", 1300); await fx.wait(450); break;
+    case "pop": snd("boom"); fx.shake(seatEl(e.p)); react(e.p, "ouch", 2000); fx.burst(seatRect(e.p), "#ff6b3d", 18, 1.6); fx.bubble(`Bumm! +${2 * e.n}`, seatRect(e.p), "red", 1300); await fx.wait(450); break;
     case "countdown": renderSnap(sn); break;
     case "forced": fx.bubble("Countdown: alle ziehen", dr(), "red"); await fx.wait(400); break;
-    case "out": renderSnap(sn); fx.bubble("Raus!", seatRect(e.p), "red", 1400); await fx.wait(500); break;
+    case "out": renderSnap(sn); fx.bubble("Raus!", seatRect(e.p), "red", 1400); react(e.p, "ouch", 2400); await fx.wait(500); break;
     case "bonus": fx.bubble("Nochmal dran!", seatRect(e.p), "gold"); await fx.wait(350); break;
     case "punch": snd("hit"); fx.bubble("Konter!", seatRect(e.p), "gold"); await fx.wait(300); break;
     case "swap": case "rotate": case "give": {
@@ -1076,9 +1155,9 @@ async function animate(e) {
       await Promise.all(pairs.map(([a, b], i) => fx.fly(BACK_SVG, cardRectAt(seatRect(a), 0.5), cardRectAt(seatRect(b), 0.5), { ms: 450, delay: i * 60 })));
       break;
     }
-    case "caught": snd("caught"); fx.burst(seatRect(e.p), "#ff5a6a", 12); fx.bubble("Erwischt! +2", seatRect(e.p), "red", 1300); fx.shake(seatEl(e.p)); await fx.wait(350);
+    case "caught": snd("caught"); fx.burst(seatRect(e.p), "#ff5a6a", 12); fx.bubble("Erwischt! +2", seatRect(e.p), "red", 1300); react(e.p, "ouch"); fx.shake(seatEl(e.p)); await fx.wait(350);
       if (e.p === ME) botSay(e.by, BOT_SAY.catcher, 0.5); else botSay(e.p, BOT_SAY.caught, 0.4); break;
-    case "called": case "call": if (e.p !== ME) callFx(e.p); await fx.wait(e.p !== ME ? 450 : 250); break;
+    case "called": case "call": react(e.p, "joy", 1400); if (e.p !== ME) callFx(e.p); await fx.wait(e.p !== ME ? 450 : 250); break;
     case "challenge": await challengeShow(e); if (e.ok) botSay(e.off, BOT_SAY.challenged, 0.4); break;
     case "offer": renderSnap(sn); break;
     case "pick": {
@@ -1089,7 +1168,7 @@ async function animate(e) {
       break;
     }
     case "reshuffle": fx.bubble("Neu gemischt", pr(), "", 900); await shuffleFx(700); snd("square"); break;
-    case "end": renderSnap(sn); toggleEmotes(false); if (e.ranking[0] !== ME) botSay(e.ranking[0], BOT_SAY.win, 0.5); await reveal(e, sn); break;
+    case "end": renderSnap(sn); toggleEmotes(false); if (e.ranking[0] >= 0) react(e.ranking[0], "joy", 6000); if (e.ranking[0] !== ME) botSay(e.ranking[0], BOT_SAY.win, 0.5); await reveal(e, sn); break;
   }
   // Zieh-Druck hält vom Legen der +-Karte bis zum Treffer (Farbwahl, Stapeln und Zugwechsel dazwischen lassen ihn stehen)
   renderSnap(sn);
@@ -1194,7 +1273,7 @@ function chipDelta(p, v) {
 // Regeln dieser Partie als Text (für Info-Dialog)
 export function rulesHtml(s) {
   const r = s.cfg.rules || {}, kinds = [...new Set(s.cards.map(c => c.k))].filter(k => k !== "n");
-  const on = [r.stack && "Stapeln (jede Zieh-Karte auf jede, +2 nur in passender Farbe)", r.sevenZero && "0-7-Tausch", r.force && "Zwangsspiel", r.jumpIn && "Reinwerfen", r.draft && "Startauswahl", r.survival && "Überleben (ab 16 Karten raus, Countdown ab Zug 40)"].filter(Boolean);
+  const on = [r.stack && "Stapeln (jede Zieh-Karte auf jede, +2 nur in passender Farbe)", r.sevenZero && "0-7-Tausch", r.rage && "Wutmodus", r.force && "Zwangsspiel", r.jumpIn && "Reinwerfen", r.draft && "Startauswahl", r.survival && "Überleben (ab 16 Karten raus, Countdown ab Zug 40)"].filter(Boolean);
   const mt = s.cfg.matchTime, clock = mt ? `<p>Partie-Uhr ${Math.floor(mt / 60)}:${String(mt % 60).padStart(2, "0")}: Ist die Zeit um, werden alle Hände aufgedeckt. Es gewinnt, wer die wenigsten Punkte hat (Zahl = Augenwert, farbige Aktion 20, schwarze Karte 50). In der letzten Minute ist die Zugzeit höchstens 6 s.</p>` : "";
   return `<h3>Regeln</h3><p>${on.length ? on.join(" · ") : "Klassische Regeln ohne Hausregeln."}</p>${clock}${s.cfg.teams ? "<p>Team: Die Karten deines Partners liegen offen. Das gilt für beide Teams – auch die Bots sehen die Karten ihres Partners.</p>" : ""}<p>${s.cards.length} Karten. „Letzte!“ rufen, sobald du nur noch eine Karte hast – sonst kann man dich 3 Sekunden lang erwischen (+2).</p>
   <h3>Sonderkarten</h3>${kinds.map(k => { const c = s.cards.find(x => x.k === k); return `<div class="cardrow"><div class="c">${cardSvg(c)}</div><div><b>${KIND_NAMES[k]}</b>${KIND_HELP[k] || ""}</div></div>`; }).join("")}`;

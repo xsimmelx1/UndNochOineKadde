@@ -1,6 +1,6 @@
 // Synchroner Bot-Ablauf ohne Oberfläche – für Simulationen, Tests und den Auto-Zug.
 import { newGame, apply, legal, view, team } from "./game.js";
-import { decide, wantsCall, wantsCatch, wantsJump } from "./bots.js";
+import { decide, wantsCall, wantsCatch, wantsJump, wantsRage } from "./bots.js";
 import { makeRng } from "./rng.js";
 
 // Ein Schritt: Reaktionen (Ruf, Erwischen, Reinwerfen) und dann die Pflichtaktion des Handelnden
@@ -19,6 +19,8 @@ export function botStep(s, botRng, levels) {
     if (s.finished) return ev;
   }
   const actor = s.pend ? s.pend.p : s.cur;
+  const rage = wantsRage(view(s, actor), botRng, levels[actor]);
+  if (rage) { ev.push(...apply(s, { ...rage, p: actor })); if (s.finished) return ev; }
   const v = view(s, actor);
   if (v.hand.length === 2 && v.legal.some(a => a.t === "call") && wantsCall(v, botRng, levels[actor])) ev.push(...apply(s, { t: "call", p: actor }));
   const a = decide(view(s, actor), botRng, levels[actor]);

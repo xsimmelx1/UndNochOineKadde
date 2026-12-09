@@ -91,7 +91,12 @@ export function cardSvg(c) {
     body += `<path d="M94 60V136A8 8 0 0 1 86 144H30Z" fill="url(#${g}b)"/><g transform="translate(56 133)" fill="#fff" opacity=".95">${SHAPES[c.c2](6)}</g>`;   // Zweitfarbe auch als Form (Farbsehschwäche)
   }
   // Glanz oben links, große Mitte mit dunkler Kontur; die Farbform steht klein in den Ecken (Farbsehschwäche)
-  const sheen = `<path d="M5 10a5 5 0 0 1 5-5h80a5 5 0 0 1 5 5v40c-30 12-60 12-90 0z" fill="#fff" opacity=".12"/>`;
+  const sheen = `<path d="M5 10a5 5 0 0 1 5-5h80a5 5 0 0 1 5 5v40c-30 12-60 12-90 0z" fill="#fff" opacity=".12"/>`
+    // Details: feine Leinen-Struktur, Tiefe zum unteren Rand, feiner Innenrahmen mit kleinen Eckpunkten
+    + `<rect x="5" y="5" width="90" height="140" rx="5" fill="url(#lin)"/>`
+    + `<path d="M5 104c30 10 60 10 90 0v36a5 5 0 0 1-5 5H10a5 5 0 0 1-5-5z" fill="#000" opacity=".1"/>`
+    + `<rect x="8.5" y="8.5" width="83" height="133" rx="3.5" fill="none" stroke="#fff" stroke-opacity=".38" stroke-width=".9"/>`
+    + `<g fill="#fff" opacity=".5"><circle cx="81" cy="12.5" r="1.1"/><circle cx="19" cy="137.5" r="1.1"/></g>`;
   const cornerShape = (x, y) => wild ? "" : `<g transform="translate(${x} ${y})" fill="#fff" stroke="#141414" stroke-width="1.6" paint-order="stroke">${SHAPES[c.c](5.2)}</g>`;
   const svg = `<svg viewBox="0 0 100 150" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${cardLabel(c)}"><defs>${bg}</defs>
   <rect x="0" y="0" width="100" height="150" rx="8" fill="#fff"/><rect x=".5" y=".5" width="99" height="149" rx="7.5" fill="none" stroke="rgba(0,0,0,.18)" stroke-width="1"/>${body}${sheen}
@@ -107,6 +112,7 @@ export function cardSvg(c) {
 // doppelte IDs in ausgeblendeten Fächern würden sie sonst „verschlucken“
 export const BACK_DEFS = `<svg id="kartendefs" width="0" height="0" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true" focusable="false"><defs><linearGradient id="bk" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#363636"/><stop offset="1" stop-color="#0c0c0c"/></linearGradient>
 <pattern id="bkp" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="12" height="12" fill="none"/><circle cx="6" cy="6" r="1.3" fill="rgba(255,255,255,.07)"/></pattern>
+<pattern id="lin" width="3" height="3" patternUnits="userSpaceOnUse"><rect width="3" height="1" fill="rgba(255,255,255,.05)"/><rect width="1" height="3" fill="rgba(0,0,0,.04)"/></pattern>
 <pattern id="cst" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(-35)"><rect width="9" height="9" fill="none"/><rect width="4" height="9" fill="rgba(255,255,255,.05)"/></pattern>
 <linearGradient id="crim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e9edf5"/></linearGradient>
 <radialGradient id="bki" cx="50%" cy="45%" r="75%"><stop offset="0" stop-color="#4a43c9"/><stop offset=".6" stop-color="#2a2489"/><stop offset="1" stop-color="#15124f"/></radialGradient>
