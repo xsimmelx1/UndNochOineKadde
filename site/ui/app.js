@@ -1,5 +1,5 @@
 // App-Hülle: Lobby, Tischwahl, Ergebnis, Profil, Regeln & Zahlen, Fairness, Einstellungen, Stufenturnier.
-import { MODES, WEEKLY, HOUSE_RULES, SPECIALS, buildConfig, weekIndex, DAY_RULES, DAY_NAMES, dayIndex, dayRulesText } from "../engine/modes.js";
+import { MODES, WEEKLY, HOUSE_RULES, RAGE_HELP, SPECIALS, buildConfig, weekIndex, DAY_RULES, DAY_NAMES, dayIndex, dayRulesText } from "../engine/modes.js";
 import { LADDERS, fee, maxLoss, settle, supplyState, claimSupply, dailyState, claimDaily, canEnter, START_CHIPS, FEE_FACTOR, MIN_LOSS, SUPPLY, DAILY } from "../engine/economy.js";
 import { levelOf, expFor, expNeed, recordGame, checkAchievements, ACHIEVEMENTS, UNLOCKS, unlocked, EXP_FFA, EXP_TEAM, TOURNEY, newTourney, tourneyResult, tourneyPrize, applyTrophies, TROPHY, BONUS_MIN, ROAD, medalOf, trophyFloor } from "../engine/progress.js";
 import { newGame, apply, team, handPoints } from "../engine/game.js";
@@ -399,7 +399,7 @@ function regeln() {
     <p>Bei nur noch einer Karte rufst du <b>„Letzte!“</b> – schon vorher mit 2 Karten, wenn eine davon passt. Vergessen? Dann können dich die anderen 3 Sekunden lang erwischen: +2 Karten. Automatisch gerufen wird, wenn du eine gerade gezogene Karte legst oder nach einem Handtausch 1 Karte hast. Das Auto-Play ruft nicht für dich.</p>
     <p><b>+4-Prüfung:</b> Ein Joker +4 darf man nur legen, wenn man keine Karte der Farbe hat, die vorher lag. Wer ihn abbekommt, wird gefragt: „Hatte der Leger noch eine Karte dieser Farbe?“ <b>Nein</b> – du ziehst 4. <b>Ja, prüfen</b> – das Spiel schaut nach, seine Karten bleiben verdeckt: Hatte er eine (Treffer), zieht er 4 und du bist normal dran. Hatte er keine (daneben), ziehst du 6 und setzt aus. Läuft deine Zugzeit ab, wird nicht geprüft.</p>
     <p><b>Stapeln</b> (wenn an): ${HOUSE_RULES.find(h => h.key === "stack").help}</p>
-    <p><b>Wutmodus</b> (Hausregel; in Eskalation immer an): ${HOUSE_RULES.find(h => h.key === "rage").help}</p>
+    <p><b>Wutmodus</b> (immer an): ${RAGE_HELP}</p>
     <p><b>Werfen:</b> Karte antippen legt sie – oder greif sie, zieh sie nach oben und lass sie mit Schwung los: Sie fliegt von dort auf den Stapel.</p>
     <h3>Wertung</h3><p>Zahlkarte = Augenwert, farbige Aktionskarte = 20, schwarze Karte = 50. Platz 2–4 nach Handpunkten (bei Gleichstand: weniger Karten, dann Sitz). Aufgeben zählt als letzter Platz und bringt keine Erfahrung (Ausnahme Überleben: Wer schon ausgeschieden ist, beendet die Partie mit seinem Platz). Auf dem Übungstisch zählt eine aufgegebene Partie nicht, beendet aber eine Siegesserie.</p>
     <h3>Abrechnung</h3><p>Platz 3 zahlt Handpunkte × M, mindestens ${MIN_LOSS.third} × M. Platz 4 zahlt Handpunkte × M, mindestens ${MIN_LOSS.fourth} × M. Kein Verlust ist größer als der Einlass des Tischs oder dein Guthaben.</p>
@@ -442,7 +442,7 @@ function settings() {
     <input type="file" id="file" accept="application/json,.json" hidden>
     <h3>Datenschutz</h3><p>UNOK sammelt keine Daten, hat keine Werbung und kein Tracking. Es gibt kein Konto. Der Spielstand bleibt im Speicher dieses Browsers bzw. dieser App.</p>
     <h3>Lizenzen</h3><p>Eigener Code und eigene Grafik. Schrift „Fredoka“ unter SIL Open Font License 1.1. Klänge: Aufnahmen von Kenney (kenney.nl) unter CC0.</p><p><button class="btn ghost small" data-lic>Lizenztexte anzeigen</button></p>
-    <p class="note">UNOK – UndNochOineKadde · Version 0.18.0</p>`);
+    <p class="note">UNOK – UndNochOineKadde · Version 0.18.1</p>`);
   s.querySelector("[data-lic]").onclick = async () => {
     let txt = "";
     for (const f of ["assets/LIZENZEN.txt", "assets/fonts/OFL.txt"]) { try { txt += (await (await fetch(f)).text()) + "\n\n"; } catch { /* offline ohne Cache */ } }

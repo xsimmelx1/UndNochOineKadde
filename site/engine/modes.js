@@ -1,10 +1,11 @@
 // Spielmodi als Daten. Jeder Modus = Deck + Zusatzkarten + Regeln + Sitzordnung.
+// Wutmodus gilt immer (keine Hausregel): Karte mit voller Wucht weit am Stapel vorbei einem Mitspieler ins Gesicht werfen
+export const RAGE_HELP = "Wirf eine Karte mit voller Wucht weit am Stapel vorbei einem Mitspieler ins Gesicht: Sie prallt ab und kommt zurück, du kassierst 2 Strafkarten. Wütende Bots (gerade 4+ Karten bekommen) machen das auch mal.";
 export const HOUSE_RULES = [
   { key: "stack", name: "Stapeln", help: "Auf eine Zieh-Karte darfst du jede andere Zieh-Karte legen – egal ob höher oder niedriger (+2, +4, Wende +4, +6, Wende +6). Ein farbiges +2 passt aber nur auf ein +2 oder in der gewünschten Farbe (grünes +2 nicht auf ein +4 mit Wunsch Blau). Die Zahlen werden zusammengezählt. Wer nicht stapelt, zieht alles und setzt aus." },
   { key: "sevenZero", name: "0-7-Tausch", help: "Bei einer 0 geben alle ihre Hand an den Nächsten weiter. Bei einer 7 tauschst du die Hand mit einem Spieler deiner Wahl." },
   { key: "force", name: "Zwangsspiel", help: "Ziehst du eine passende Karte, wird sie sofort gelegt." },
   { key: "clear", name: "Farbräumer", help: "16 Farbräumer im Deck: Damit legst du alle Karten dieser Farbe auf einmal ab.", extra: "clear" },
-  { key: "rage", name: "Wutmodus", help: "Wirf eine Karte mit voller Wucht weit am Stapel vorbei einem Mitspieler ins Gesicht: Sie prallt ab und kommt zurück, du kassierst 2 Strafkarten. Wütende Bots (gerade 4+ Karten bekommen) machen das auch mal." },
   { key: "jumpIn", name: "Reinwerfen", help: "Liegt genau deine Karte (gleiche Farbe und Zahl/Art) oben, darfst du sie außer der Reihe werfen." },
 ];
 
@@ -56,7 +57,7 @@ export const MODES = {
   paar: { name: "Paartisch", short: "2 gegen 2 mit Bot-Partner gegenüber", deck: "basis", extras: [], rules: {}, teams: "gegenueber", houseRules: true, level: 3, ladder: "grund" },
   startwahl: { name: "Startauswahl", short: "3 Karten + 4 Wahlrunden aus offenen Karten", deck: "doppel", extras: ["clear"], rules: { stack: true, draft: true }, level: 5, ladder: "doppel" },
   woche: { name: "Regel der Woche", short: "Wöchentlich wechselnde Sonderkarten", deck: "doppel", weekly: true, level: 6, ladder: "doppel" },
-  eskalation: { name: "Eskalation", short: "224 Karten, +6, Wende +4, 0-7, Wutmodus", deck: "eskalation", extras: ["wr4", "w6", "clear"], rules: { stack: true, sevenZero: true, rage: true }, level: 8, ladder: "doppel" },
+  eskalation: { name: "Eskalation", short: "224 Karten, +6, Wende +4, 0-7", deck: "eskalation", extras: ["wr4", "w6", "clear"], rules: { stack: true, sevenZero: true }, level: 8, ladder: "doppel" },
   nachbar: { name: "Nachbarteam", short: "2 gegen 2, Partner sitzt neben dir", deck: "nachbar", extras: [], rules: { stack: true }, teams: "nachbar", level: 9, ladder: "doppel" },
   ueberleben: { name: "Überleben", short: "Ab 16 Karten raus, Countdown-Zwangskarten", deck: "ueberleben", extras: [], rules: { stack: true, survival: true }, noClock: true, level: 9, ladder: null },
   labor: { name: "Sonderkarten-Labor", short: "Stell dir Sonderkarten und Regeln selbst zusammen", deck: "doppel", extras: [], rules: {}, custom: true, houseRules: true, level: 4, ladder: null },

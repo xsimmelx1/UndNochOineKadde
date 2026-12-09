@@ -486,8 +486,8 @@ test("Partie-Uhr: Nachspielen mit timeup im Log ergibt dieselbe Wertung", () => 
   assert.equal(r.finished, true); assert.deepEqual(r.ranking, s.ranking);
 });
 
-test("Wutmodus: Wurf ins Gesicht – Karte bleibt, 2 Strafkarten, Zug geht weiter; ohne Regel/fremder Zug wirkungslos", async () => {
-  const s = setup({ rules: { rage: true }, hands: [[N(0, 1), N(1, 2)], [N(3, 3)], [N(2, 2)], [N(3, 4)]], top: N(0, 5) });
+test("Wutmodus: Wurf ins Gesicht – Karte bleibt, 2 Strafkarten, Zug geht weiter; fremder Zug/eigenes Gesicht wirkungslos; immer an", async () => {
+  const s = setup({ hands: [[N(0, 1), N(1, 2)], [N(3, 3)], [N(2, 2)], [N(3, 4)]], top: N(0, 5) });
   const id = s.hands[0][1];
   const ev = apply(s, { t: "rage", p: 0, q: 2, id });
   assert.ok(ev.some(x => x.e === "rage" && x.q === 2 && x.id === id));
@@ -497,14 +497,14 @@ test("Wutmodus: Wurf ins Gesicht – Karte bleibt, 2 Strafkarten, Zug geht weite
   apply(s, { t: "rage", p: 0, q: 0, id });                                 // auf sich selbst
   assert.equal(s.hands[0].length, 4);
   const t = setup({ hands: [[N(0, 1)], [N(3, 3)], [N(2, 2)], [N(3, 4)]], top: N(0, 5) });
-  apply(t, { t: "rage", p: 0, q: 1, id: t.hands[0][0] });                  // Regel aus
-  assert.equal(t.hands[0].length, 1);
+  apply(t, { t: "rage", p: 0, q: 1, id: t.hands[0][0] });                  // ohne Hausregel: gilt trotzdem
+  assert.equal(t.hands[0].length, 3);
 });
 
 test("Wutmodus: wer 4+ Karten kassiert, ist sauer auf den Leger – Bot wirft dann manchmal, Wut verraucht nach dem Zug", async () => {
   const { wantsRage } = await import("../site/engine/bots.js");
   const { view } = await import("../site/engine/game.js");
-  const s = setup({ rules: { rage: true }, hands: [[K("w4"), N(0, 1)], [N(3, 3), N(3, 6)], [N(2, 2)], [N(3, 4)]], top: N(0, 5) });
+  const s = setup({ hands: [[K("w4"), N(0, 1)], [N(3, 3), N(3, 6)], [N(2, 2)], [N(3, 4)]], top: N(0, 5) });
   apply(s, { t: "play", p: 0, id: s.hands[0][0], color: 3 });
   apply(s, { t: "draw", p: 1 });                                         // Spieler 1 nimmt die 4 (statt zu prüfen) und setzt aus
   assert.equal(s.cur, 2);

@@ -31,6 +31,11 @@ function sample(c, name, { gain = 1, rate = 1, t0 = 0, off = 0, dur, fade = 0 } 
   return true;
 }
 const pick = (...n) => n[Math.floor(Math.random() * n.length)];
+// Jeder Platz hat seine eigene „Stimme“: eine Grundtonhöhe und eine eigene Art, die Karte hinzuknallen (Letzte!).
+// Ohne Platz (z. B. Menü) wird zufällig gewählt – so klingt nie alles gleich.
+const VOICE = [1, .86, 1.13, .94, 1.06, .9];
+const voice = p => VOICE[(p ?? Math.floor(Math.random() * 4)) % VOICE.length];
+const seatOf = p => (p ?? Math.floor(Math.random() * 4)) % 4;
 const vary = (a = .06) => 1 - a + Math.random() * 2 * a;            // jede Karte klingt ein wenig anders
 let lastDeal = 0, lastTick = 0, lastDraw = 0;
 const gap = (t, last, min) => t - last < min;               // Häufung (z. B. ohne Animationen) nicht übereinanderlegen
@@ -85,24 +90,41 @@ const REC = {
   chip: c => sample(c, pick("chip1", "chip2", "chip3"), { gain: .4, rate: vary(.08) }),
   click: c => sample(c, "chip3", { gain: .2, rate: 1.25 }),
   clock: c => sample(c, "clock", { gain: .4 }),                                     // Uhr-Tick in den letzten Sekunden
-  skip: c => sample(c, "card1", { gain: .8, rate: .8 }),                            // Karte wird hart aufgeklatscht
+  skip: (c, { p } = {}) => sample(c, pick("card1", "card2"), { gain: .8, rate: .8 * voice(p) * vary() }),                            // Karte wird hart aufgeklatscht
   reverse: c => sample(c, "slide2", { gain: .5, rate: .85 }) | sample(c, "slide3", { gain: .4, rate: 1.1, t0: .12 }),
   color: c => sample(c, "chip1", { gain: .35 }) | sample(c, "chip2", { gain: .3, rate: 1.1, t0: .07 }),
-  // „Letzte!“: Luftzug, dann wuchtiger Klatscher einer Karte auf den Tisch, beim Einschlag am Platz klirren Chips
-  last: c => sample(c, "slide3", { gain: .45, rate: 1.25 }) | sample(c, "card1", { gain: 1, rate: .6, t0: .08 }) | sample(c, "shove", { gain: .35, rate: .7, t0: .08 })
-    | sample(c, "chip1", { gain: .4, t0: .7 }) | sample(c, "chip3", { gain: .3, rate: 1.15, t0: .78 }),
+  // „Letzte!“: jeder Platz knallt anders (eigene Folge und Tonhöhe), dazu jedes Mal etwas Zufall
+  last: (c, { p } = {}) => { const v = voice(p) * vary(.05), j = () => Math.random() * .03;
+    return [
+      () => sample(c, "slide3", { gain: .45, rate: 1.25 * v }) | sample(c, "card1", { gain: 1, rate: .6 * v, t0: .08 + j() }) | sample(c, "shove", { gain: .35, rate: .7 * v, t0: .08 })
+        | sample(c, pick("chip1", "chip2"), { gain: .4, rate: vary(.06), t0: .7 }),
+      () => sample(c, "card2", { gain: .9, rate: .9 * v }) | sample(c, "card2", { gain: 1, rate: .72 * v, t0: .14 + j() }) | sample(c, "shove", { gain: .3, rate: .8 * v, t0: .15 }),
+      () => { const b = buf.riffle; return (b ? sample(c, "riffle", { gain: .5, rate: 1.1 * v, off: .1, dur: .28, fade: .03 }) : false) | sample(c, "card3", { gain: 1, rate: .62 * v, t0: .24 + j() })
+        | sample(c, pick("chip2", "chip3"), { gain: .3, rate: vary(.08), t0: .34 }); },
+      () => sample(c, "shove", { gain: .5, rate: 1.05 * v }) | sample(c, "card1", { gain: 1, rate: .66 * v, t0: .12 + j() }) | sample(c, "card3", { gain: .45, rate: .8 * v, t0: .26 + j() }),
+    ][seatOf(p)](); },
   // Erwischt: Stapel wird rübergeschoben, dumpfer Schlag – kein Summer
-  caught: c => sample(c, "shove", { gain: .5, rate: .8 }) | sample(c, "card2", { gain: .8, rate: .7, t0: .05 }),
+  caught: (c, { p } = {}) => sample(c, "shove", { gain: .5, rate: .8 * voice(p) * vary() }) | sample(c, pick("card1", "card2"), { gain: .8, rate: .7 * voice(p) * vary(), t0: .05 + Math.random() * .04 }),
   // Ende ohne Melodie/Piepen: Sieg und Stufe = Chips, die auf den Tisch prasseln; Niederlage = still
   win: c => sample(c, "chip1", { gain: .45 }) | sample(c, "chip2", { gain: .4, rate: 1.05, t0: .11 }) | sample(c, "chip3", { gain: .35, rate: .95, t0: .24 }),
   lose: () => true,
   level: c => sample(c, "chip3", { gain: .4 }) | sample(c, "chip1", { gain: .35, rate: 1.1, t0: .1 }),
   // Ziehkarten: geschobener Stapel; letzte Karte: tiefer, wuchtiger Klatscher – ohne künstliche Töne
-  hit: c => sample(c, "shove", { gain: .45, rate: .9 }) | sample(c, "card1", { gain: .5, rate: .75 }),
-  boom: c => sample(c, "card1", { gain: .9, rate: .7 }) | sample(c, "shove", { gain: .45, rate: .75 }),
+  // Strafkarten: je mehr, desto tiefer und voller; Stimme des Getroffenen, Folge und Klang jedes Mal etwas anders
+  hit: (c, { p, n = 2 } = {}) => { const v = voice(p) * vary(.07) * (n >= 6 ? .82 : n >= 4 ? .9 : 1), g = n >= 4 ? 1.15 : 1;
+    return pick(
+      () => sample(c, "shove", { gain: .45 * g, rate: .9 * v }) | sample(c, "card1", { gain: .5 * g, rate: .75 * v }),
+      () => sample(c, pick("slide2", "slide3"), { gain: .5 * g, rate: .8 * v }) | sample(c, "card2", { gain: .55 * g, rate: .7 * v, t0: .06 }),
+      () => sample(c, "shove", { gain: .4 * g, rate: 1.0 * v }) | sample(c, "card3", { gain: .5 * g, rate: .72 * v, t0: .03 }) | (n >= 4 ? sample(c, "card1", { gain: .35, rate: .6 * v, t0: .13 }) : 0),
+    )(); },
+  boom: (c, { p } = {}) => { const v = voice(p) * vary(.06);
+    return pick(() => sample(c, "card1", { gain: .9, rate: .7 * v }) | sample(c, "shove", { gain: .45, rate: .75 * v }),
+      () => sample(c, "card2", { gain: .95, rate: .64 * v }) | sample(c, pick("slide2", "slide3"), { gain: .4, rate: .7 * v }),
+      () => sample(c, "card3", { gain: .9, rate: .66 * v }) | sample(c, "shove", { gain: .4, rate: .68 * v, t0: .02 }))(); },
 };
-export function play(name) {
+// o: { p: Platz (eigene Stimme), n: Anzahl (z. B. Strafkarten) }
+export function play(name, o = {}) {
   const c = ac(); if (!c) return;
   // künstliche Ersatztöne nur, wenn es für das Ereignis gar keine Aufnahme gibt – nie als Piepen, solange eine Aufnahme noch lädt
-  try { if (REC[name]) REC[name](c); else SYN[name]?.(c); } catch { /* Ton ist Zierde */ }
+  try { if (REC[name]) REC[name](c, o); else SYN[name]?.(c); } catch { /* Ton ist Zierde */ }
 }

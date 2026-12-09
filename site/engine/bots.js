@@ -96,7 +96,7 @@ export function wantsJump(v, rng, level) {
 // Wutmodus: wer gerade 4+ Strafkarten kassiert hat, wirft an seinem nächsten Zug manchmal eine Karte nach dem Verursacher
 // (kostet ihn selbst 2 Karten – aus Wut, nicht aus Taktik; schwächere Bots sind hitzköpfiger)
 export function wantsRage(v, rng, level) {
-  if (!v.rules?.rage || !v.anger || v.pend || v.cur !== v.me || !v.hand.length) return null;
+  if (!v.anger || v.pend || v.cur !== v.me || !v.hand.length) return null;
   const p = ({ leicht: .25, mittel: .18, stark: .1 }[level] ?? .18) + (v.anger.n >= 8 ? .1 : 0);
   if (rng.float() >= p) return null;
   const others = v.counts.map((_, q) => q).filter(q => q !== v.me && !v.out[q]);

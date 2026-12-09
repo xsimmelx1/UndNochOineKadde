@@ -307,7 +307,7 @@ export function apply(s, a) {
       // Wutmodus: Karte einem Mitspieler ins Gesicht geworfen – sie prallt ab und kommt zurück, dafür 2 Strafkarten.
       // Nur am eigenen Zug ohne offene Entscheidung; der Zug geht danach normal weiter
       const q = a.q;
-      if (!R(s).rage || s.cur !== p || s.pend || s.out[p] || !s.hands[p].length) break;
+      if (s.cur !== p || s.pend || s.out[p] || !s.hands[p].length) break;
       if (!Number.isInteger(q) || q === p || q < 0 || q >= s.hands.length || s.out[q]) break;
       const id = s.hands[p].includes(a.id) ? a.id : s.hands[p][0];
       s.anger[p] = null; s.stats[p].rages = (s.stats[p].rages || 0) + 1;
