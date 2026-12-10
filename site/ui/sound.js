@@ -108,6 +108,9 @@ const REC = {
   // Ende ohne Melodie/Piepen: Sieg und Stufe = Chips, die auf den Tisch prasseln; Niederlage = still
   win: c => sample(c, "chip1", { gain: .45 }) | sample(c, "chip2", { gain: .4, rate: 1.05, t0: .11 }) | sample(c, "chip3", { gain: .35, rate: .95, t0: .24 }),
   lose: () => true,
+  lift: (c, o) => REC.deal(c, o), minute: (c, o) => REC.reverse(c, o), swap: (c, o) => REC.shuffle(c, o),
+  rage: (c, o) => REC.deal(c, o) | REC.reverse(c, o),
+  callme: () => true, challenge: (c, o) => o.good ? REC.caught(c, o) : REC.hit(c, o), trick: () => true, bonus: () => true, out: () => true, say: () => true,
   level: c => sample(c, "chip3", { gain: .4 }) | sample(c, "chip1", { gain: .35, rate: 1.1, t0: .1 }),
   // Ziehkarten: geschobener Stapel; letzte Karte: tiefer, wuchtiger Klatscher – ohne künstliche Töne
   // Strafkarten: je mehr, desto tiefer und voller; Stimme des Getroffenen, Folge und Klang jedes Mal etwas anders
@@ -125,17 +128,42 @@ const REC = {
 // ---------- eigene Klänge ----------
 // Für jedes Geräusch: Standard, eigene Datei (mit Lautstärke) oder aus. Liegt in IndexedDB „fk-sfx“ (Dateien wären für
 // localStorage zu groß) und ist deshalb nicht Teil des Spielstand-Exports.
+// Unterklänge („hit.6“, „color.2“ …) sind feiner als ihr Hauptklang: Steht ein Unterklang auf Standard („wie oben“), gilt
+// der Hauptklang – eigene Datei, aus oder Standard. Ein Ereignis nennt seine Unterklänge vom genauesten zum allgemeinsten
+// (play(name, { sub: [...] })). Dritter Wert je Unterklang: Optionen fürs Probehören des Standard-Klangs.
+const KIND_SUBS = [["n", "Zahlenkarte"], ["d2", "+2"], ["w4", "Joker +4"], ["w6", "Joker +6"], ["wr4", "Wende +4"], ["wr6", "Wende +6"], ["w", "Joker"],
+  ["skip", "Aussetzen-Karte"], ["dskip", "Doppel-Aussetzen-Karte"], ["rev", "Richtungswechsel-Karte"], ["clear", "Farbräumer"], ["dclear", "Doppelräumer"],
+  ["wclear", "Joker-Räumer"], ["fuse", "Zündschnur"], ["trick", "Falle"], ["punch", "Konter"], ["press", "Farbdruck"], ["swap", "Handtausch"], ["half", "Halbteiler"], ["me", "eigene Karte (jede Art)"]];
 export const SOUNDS = [
-  ["card", "Karte legen", "jede Karte auf dem Ablagestapel"], ["deal", "Austeilen", "Karten fliegen zu den Plätzen"],
-  ["draw", "Karte ziehen", "Karte vom Stapel in die Hand"], ["shuffle", "Mischen", "Stapel wird geteilt und geschoben"],
+  ["card", "Karte legen", "jede Karte auf dem Ablagestapel", KIND_SUBS],
+  ["deal", "Austeilen", "Karten fliegen zu den Plätzen"],
+  ["draw", "Karte ziehen", "Karte vom Stapel in die Hand", [["me", "du ziehst"]]],
+  ["lift", "Karte anheben", "bei voller Hand: Karte antippen hebt sie an (Standard: wie Austeilen)"],
+  ["shuffle", "Mischen", "Stapel wird geteilt und geschoben"],
   ["tick", "Mischen – Rascheln", "jede einzelne Karte beim Mischen, sehr kurz und oft"], ["square", "Stapel klopfen", "nach dem Mischen"],
-  ["skip", "Aussetzen", "jemand muss aussetzen"], ["reverse", "Richtungswechsel", "auch beim Hinweis „Letzte Minute“"],
-  ["color", "Farbe gewählt", "nach Joker oder Farbwahl"], ["hit", "Strafkarten", "+2, +4 … muss gezogen oder gestapelt werden"],
-  ["boom", "Wucht", "letzte Karte, Bumm, Zeit um, Stapel leer"], ["last", "„Letzte!“", "jemand ruft die letzte Karte"],
-  ["caught", "Erwischt", "Ruf vergessen und erwischt"], ["clock", "Uhr-Ticken", "letzte Sekunden deiner Zugzeit"],
-  ["chip", "Chips", "Chips fliegen und landen"], ["click", "Tippen im Menü", "Schalter in den Einstellungen"],
+  ["skip", "Aussetzen", "jemand muss aussetzen", [["2", "Doppel-Aussetzen"], ["me", "du setzt aus", { p: 0 }]]],
+  ["reverse", "Richtungswechsel", "die Spielrichtung dreht sich"],
+  ["color", "Farbe gewählt", "nach Joker oder Farbwahl", [["0", "Rot"], ["1", "Gelb"], ["2", "Grün"], ["3", "Blau"]]],
+  ["hit", "Strafkarten", "+2, +4 … muss gezogen werden; ungerade Zahlen zählen zur nächsthöheren Stufe", [["2", "+2", { n: 2 }], ["4", "+4", { n: 4 }], ["6", "+6", { n: 6 }], ["8", "+8", { n: 8 }],
+    ["10", "+10", { n: 10 }], ["12", "+12 und mehr", { n: 12 }], ["stack", "gestapelt – der Stapel wächst"], ["punch", "Konter – Stapel prallt zurück"], ["me", "trifft dich", { p: 0 }]]],
+  ["boom", "Wucht", "harte Treffer", [["last", "allerletzte Karte"], ["pop", "Zündschnur platzt"], ["rage", "Wutwurf trifft"], ["time", "Zeit um"], ["deck", "Stapel leer"]]],
+  ["last", "„Letzte!“", "ein Mitspieler ruft die letzte Karte"], ["callme", "Du rufst „Letzte!“", "Standard: still"],
+  ["caught", "Erwischt", "Ruf vergessen und erwischt", [["me", "du wirst erwischt", { p: 0 }]]],
+  ["challenge", "+4 geprüft", "Ergebnis der Prüfung (Standard: Erwischt-Klang, wenn es für dich gut ausgeht, sonst Strafkarten)", [["ok", "Bluff aufgeflogen", { good: true }], ["fail", "war erlaubt – Prüfer zieht", { good: false }]]],
+  ["trick", "Falle schnappt zu", "Standard: still"], ["bonus", "Nochmal dran", "Farbdruck: Standard still"],
+  ["swap", "Hände tauschen", "Handtausch, Halbteiler, Hände weiter (Standard: wie Mischen)", [["swap", "Handtausch"], ["give", "Halbteiler verteilt"], ["rotate", "alle Hände weiter"]]],
+  ["rage", "Wutwurf", "Karte wird geworfen (Standard: Austeilen + Richtung)"],
+  ["out", "Raus!", "jemand scheidet aus – Standard: still"],
+  ["say", "Spruch / Emoji", "am Tisch – Standard: still", [["me", "dein Spruch"]]],
+  ["clock", "Uhr-Ticken", "letzte Sekunden", [["turn", "deine Zugzeit"], ["match", "Partie-Uhr (letzte 10 s)"]]],
+  ["minute", "Letzte Minute", "Hinweis der Partie-Uhr (Standard: wie Richtungswechsel)"],
+  ["chip", "Chips", "Chips fliegen und landen", [["end", "Chip-Regen am Ende"], ["gift", "Geschenk / Tagesbonus"]]],
+  ["click", "Tippen im Menü", "Schalter in den Einstellungen"],
   ["win", "Sieg", "Ende: gewonnen"], ["lose", "Niederlage", "Ende: verloren (Standard: still)"], ["level", "Level-Aufstieg", "neue Stufe erreicht"],
 ];
+// alle Schlüssel mit Hauptklang und Probehör-Optionen
+export const SOUND_KEYS = SOUNDS.flatMap(([k, , , subs]) => [k, ...(subs || []).map(([s]) => k + "." + s)]);
+const PREV = Object.fromEntries(SOUNDS.flatMap(([k, , , subs]) => (subs || []).map(([s, , o]) => [k + "." + s, o || {}])));
 export const OWN_MAX_MB = 3, OWN_MAX_S = 10;
 const sfx = {}, own = {}, playing = {}, lastOwn = {};          // sfx: gespeicherte Einstellung je Geräusch, own: dekodierte Datei
 let dbP = null, decCtx = null;
@@ -153,7 +181,7 @@ let ready = tx("readonly", st => st.getAll()).then(list => { for (const r of lis
 function decodeOwn() { ready.then(() => { for (const [k, r] of Object.entries(sfx)) if (r.data && !own[k]) decode(ctx, r.data).then(b => { own[k] = b; }, () => {}); }); }
 const put = r => tx("readwrite", st => st.put(r));
 // Zustand für die Einstellungsseite
-export async function sfxState() { await ready; return Object.fromEntries(SOUNDS.map(([k]) => { const r = sfx[k] || {}; return [k, { mode: r.mode || "std", vol: r.vol ?? 1, file: r.file || "", dur: r.dur || 0, vary: !!r.vary }]; })); }
+export async function sfxState() { await ready; return Object.fromEntries(SOUND_KEYS.map(k => { const r = sfx[k] || {}; return [k, { mode: r.mode || "std", vol: r.vol ?? 1, file: r.file || "", dur: r.dur || 0, vary: !!r.vary }]; })); }
 // Datei übernehmen: prüft Größe und Lesbarkeit; wirft Error mit verständlicher Meldung
 export async function setOwnFile(k, file) {
   if (file.size > OWN_MAX_MB * 1048576) throw new Error(`Datei zu groß (höchstens ${OWN_MAX_MB} MB).`);
@@ -192,17 +220,23 @@ function playOwn(c, k, { p } = {}) {
 // Probehören in den Einstellungen – auch wenn der Ton gerade ausgeschaltet ist; mode erzwingt die Variante
 export function preview(k, mode, o = {}) {
   const c = ac(true); if (!c) return;
+  const dot = k.indexOf(".");
+  if (dot > 0) { o = { ...PREV[k], ...o }; if ((mode ?? sfx[k]?.mode ?? "std") === "std") { const pk = k.slice(0, dot); if (sfx[pk]?.mode === "off") return; return preview(pk, undefined, o); } }
   for (const s of playing[k] || []) { try { s.stop(); } catch { /* egal */ } }
   if ((mode ?? sfx[k]?.mode) === "own") { if (!own[k] && sfx[k]?.data) decode(c, sfx[k].data).then(b => { own[k] = b; playOwn(c, k, o); }, () => {}); else playOwn(c, k, o); return; }
-  try { if (REC[k]) REC[k](c, {}); else SYN[k]?.(c); } catch { /* Ton ist Zierde */ }
+  try { if (REC[k]) REC[k](c, o); else SYN[k]?.(c); } catch { /* Ton ist Zierde */ }
 }
 
 // o: { p: Platz (eigene Stimme), n: Anzahl (z. B. Strafkarten) }
 export function play(name, o = {}) {
   const c = ac(); if (!c) return;
-  const m = sfx[name]?.mode;
-  if (m === "off") return;
-  if (m === "own" && playOwn(c, name, o)) return;
+  // genauester Unterklang zuerst; „Standard“ reicht an den nächst-allgemeineren weiter
+  for (const s of [...[].concat(o.sub ?? []).filter(x => x != null && x !== "").map(x => name + "." + x), name]) {
+    const m = sfx[s]?.mode;
+    if (m === "off") return;
+    if (m === "own" && playOwn(c, s, o)) return;
+  }
+  if (o.quiet) return;                                                // quiet: nur eigene Klänge, kein eingebauter (Ereignis war früher still)
   // künstliche Ersatztöne nur, wenn es für das Ereignis gar keine Aufnahme gibt – nie als Piepen, solange eine Aufnahme noch lädt
   try { if (REC[name]) REC[name](c, o); else SYN[name]?.(c); } catch { /* Ton ist Zierde */ }
 }

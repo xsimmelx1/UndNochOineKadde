@@ -12,7 +12,7 @@ import * as fx from "./fx.js";
 import * as modal from "./modal.js";
 import { faceSvg } from "./avatar.js";
 import { record, canRecord } from "./recorder.js";
-import { play as snd, setSound, unlock, SOUNDS, OWN_MAX_MB, OWN_MAX_S, sfxState, setOwnFile, setSfx, clearOwnSounds, preview } from "./sound.js";
+import { play as snd, setSound, unlock, SOUNDS, OWN_MAX_MB, OWN_MAX_S, sfxState, setOwnFile, setSfx, clearOwnSounds, preview, SOUND_KEYS } from "./sound.js";
 const MIC = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>`;
 
 installDefs();
@@ -146,11 +146,11 @@ function lobby() {
   s.querySelector("[data-daily]").onclick = e => {
     if (!unlocked(L.level, "daily")) return;
     const got = claimDaily(P.wallet); if (!got) return;
-    save(); snd("chip"); fx.confetti({ n: 40, chips: true, x: e.clientX, y: e.clientY }); lobby();
+    save(); snd("chip", { sub: "gift" }); fx.confetti({ n: 40, chips: true, x: e.clientX, y: e.clientY }); lobby();
   };
   s.querySelector("[data-supply]").onclick = e => {
     const got = claimSupply(P.wallet); if (!got) return;
-    save(); snd("chip"); fx.confetti({ n: 40, chips: true, x: e.clientX, y: e.clientY }); lobby();
+    save(); snd("chip", { sub: "gift" }); fx.confetti({ n: 40, chips: true, x: e.clientX, y: e.clientY }); lobby();
   };
 }
 
@@ -437,21 +437,32 @@ function regeln() {
 }
 
 // ---------- Klänge anpassen ----------
+const sfxOpen = new Set();                                            // aufgeklappte Unterklang-Gruppen (bleiben beim Neuzeichnen offen)
 async function sounds() {
   topbar();
   const S = await sfxState();
   if (location.hash !== "#klaenge") return;                          // inzwischen weggetippt
   const secs = d => d ? `${d < 10 ? d.toFixed(1).replace(".", ",") : Math.round(d)} s` : "";
-  const desc = (k, hint) => { const x = S[k]; return x.mode === "off" ? "aus" : x.mode === "own" ? `eigene Datei: ${esc(x.file)} · ${secs(x.dur)}${x.dur > OWN_MAX_S ? ` (spielt nur ${OWN_MAX_S} s)` : ""}` : esc(hint); };
-  const row = ([k, label, hint]) => { const x = S[k];
-    return `<div class="sfx-row ${x.mode}" data-n="${k}"><div class="sfx-t"><b>${label}</b><small>${desc(k, hint)}</small></div>
-      <div class="sfx-btns">${canRecord() ? `<button class="icon-btn sfx-rec" data-rec aria-label="${label} aufnehmen">${MIC}</button>` : ""}<button class="icon-btn sfx-play" data-play aria-label="${label} anhören" ${x.mode === "off" ? "disabled" : ""}>▶</button></div>
-      <div class="seg sfx-seg">${[["std", "Standard"], ["own", "Eigener"], ["off", "Aus"]].map(([v, l]) => `<button data-v="${v}" class="${x.mode === v ? "sel" : ""}">${l}</button>`).join("")}</div>
-      ${x.file ? `<div class="sfx-own"><label>Lautstärke <input type="range" min="0" max="150" step="5" value="${Math.round(x.vol * 100)}" data-vol aria-label="Lautstärke ${label}"><output>${Math.round(x.vol * 100)} %</output></label><button class="sfx-var ${x.vary ? "on" : ""}" data-vary aria-pressed="${x.vary}"><span class="sw"></span>Variationen</button><button class="btn ghost small" data-file>Andere Datei</button></div>` : ""}</div>`; };
+  const labels = {};
+  const desc = (k, hint, sub) => { const x = S[k]; return x.mode === "off" ? "aus" : x.mode === "own" ? `eigene Datei: ${esc(x.file)} · ${secs(x.dur)}${x.dur > OWN_MAX_S ? ` (spielt nur ${OWN_MAX_S} s)` : ""}` : sub ? "wie oben" : esc(hint); };
+  const row = (k, label, hint, sub) => { const x = S[k];
+    return `<div class="sfx-row ${x.mode}${sub ? " sub" : ""}" data-n="${k}"><div class="sfx-t"><b>${label}</b><small>${desc(k, hint, sub)}</small></div>
+      <div class="sfx-btns">${canRecord() ? `<button class="icon-btn sfx-rec" data-rec aria-label="${esc(labels[k])} aufnehmen">${MIC}</button>` : ""}<button class="icon-btn sfx-play" data-play aria-label="${esc(labels[k])} anhören" ${x.mode === "off" ? "disabled" : ""}>▶</button></div>
+      <div class="seg sfx-seg">${[["std", sub ? "Wie oben" : "Standard"], ["own", "Eigener"], ["off", "Aus"]].map(([v, l]) => `<button data-v="${v}" class="${x.mode === v ? "sel" : ""}">${l}</button>`).join("")}</div>
+      ${x.file ? `<div class="sfx-own"><label>Lautstärke <input type="range" min="0" max="150" step="5" value="${Math.round(x.vol * 100)}" data-vol aria-label="Lautstärke ${esc(labels[k])}"><output>${Math.round(x.vol * 100)} %</output></label><button class="sfx-var ${x.vary ? "on" : ""}" data-vary aria-pressed="${x.vary}"><span class="sw"></span>Variationen</button><button class="btn ghost small" data-file>Andere Datei</button></div>` : ""}</div>`; };
+  const group = ([k, label, hint, subs]) => {
+    labels[k] = label; (subs || []).forEach(([sk, sl]) => { labels[k + "." + sk] = `${label} – ${sl}`; });
+    if (!subs) return row(k, label, hint);
+    const set = subs.filter(([sk]) => S[k + "." + sk].mode !== "std").length;
+    return `<div class="sfx-grp">${row(k, label, hint)}<details class="sfx-subs" data-g="${k}" ${sfxOpen.has(k) ? "open" : ""}>
+      <summary>Feiner einstellen: ${subs.slice(0, 4).map(([, sl]) => esc(sl)).join(", ")}${subs.length > 4 ? " …" : ""}${set ? ` <span class="sfx-cnt">${set} angepasst</span>` : ""}</summary>
+      ${subs.map(([sk, sl]) => row(k + "." + sk, esc(sl), "", true)).join("")}</details></div>`; };
+  const list = SOUNDS.map(group).join("");
   const s = screen(`<button class="back" data-go="einst">‹ Zurück</button><h2>Klänge anpassen</h2>
-    <p class="hint-s">Für jedes Geräusch: Standard, eigene Tondatei (MP3, OGG, WAV, M4A – bis ${OWN_MAX_MB} MB, gespielt werden höchstens ${OWN_MAX_S} s) oder aus. ${canRecord() ? "Mit dem Mikrofon-Knopf selbst aufnehmen: Die Aufnahme beginnt genau beim ersten Ton und endet nach kurzer Stille. " : ""}▶ spielt die gewählte Variante. „Variationen“ lässt eine eigene Datei jedes Mal etwas anders klingen (Tonhöhe, Lautstärke, Klangfarbe). Eigene Dateien bleiben nur in diesem Browser und sind nicht im Spielstand-Export.</p>
+    <p class="hint-s">Für jedes Geräusch: Standard, eigene Tondatei (MP3, OGG, WAV, M4A – bis ${OWN_MAX_MB} MB, gespielt werden höchstens ${OWN_MAX_S} s) oder aus. ${canRecord() ? "Mit dem Mikrofon-Knopf selbst aufnehmen: Die Aufnahme beginnt genau beim ersten Ton und endet nach kurzer Stille. " : ""}▶ spielt die gewählte Variante. „Variationen“ lässt eine eigene Datei jedes Mal etwas anders klingen (Tonhöhe, Lautstärke, Klangfarbe).</p>
+    <p class="hint-s">Unter „Feiner einstellen“ bekommt jede Kartenart, jede Strafkarten-Stufe (+2 … +12 und mehr), jede gewählte Farbe usw. einen eigenen Klang. Steht ein Unterklang auf „Wie oben“, gilt der Hauptklang darüber. Eigene Dateien bleiben nur in diesem Browser und sind nicht im Spielstand-Export.</p>
     ${P.settings.sound ? "" : `<p class="hint-s"><b>Der Ton ist gerade ausgeschaltet</b> (Einstellungen → Ton). Probehören geht trotzdem.</p>`}
-    <div class="sfx-list">${SOUNDS.map(row).join("")}</div>
+    <div class="sfx-list">${list}</div>
     <p class="row wrap"><button class="btn ghost small" data-allstd>Alle auf Standard</button></p>
     <input type="file" id="sfxfile" accept="audio/*,.mp3,.ogg,.wav,.m4a,.aac,.opus,.webm" hidden>`);
   const file = s.querySelector("#sfxfile"); let target = null;
@@ -461,6 +472,7 @@ async function sounds() {
     const f = file.files[0], k = target; if (!f || !k) return;
     try { await setOwnFile(k, f); preview(k, "own"); rerender(); } catch (e) { fx.toast(e.message || "Datei konnte nicht übernommen werden.", 4000); }
   };
+  s.querySelectorAll(".sfx-subs").forEach(d => d.addEventListener("toggle", () => { d.open ? sfxOpen.add(d.dataset.g) : sfxOpen.delete(d.dataset.g); }));
   s.querySelectorAll(".sfx-row").forEach(r => { const k = r.dataset.n;
     r.querySelector("[data-play]").onclick = () => preview(k);
     r.querySelectorAll(".sfx-seg [data-v]").forEach(b => b.onclick = async () => {
@@ -469,7 +481,7 @@ async function sounds() {
       await setSfx(k, { mode: v }); rerender(); if (v !== "off") preview(k, v);
     });
     r.querySelector("[data-file]")?.addEventListener("click", () => pickFile(k));
-    r.querySelector("[data-rec]")?.addEventListener("click", () => recordFor(k, SOUNDS.find(x => x[0] === k)[1], rerender));
+    r.querySelector("[data-rec]")?.addEventListener("click", () => recordFor(k, labels[k], rerender));
     const vb = r.querySelector("[data-vary]");
     if (vb) vb.onclick = async () => { const on = !vb.classList.contains("on"); vb.classList.toggle("on", on); vb.setAttribute("aria-pressed", on); S[k].vary = on; await setSfx(k, { vary: on });
       if (S[k].mode === "own") preview(k, "own"); };
@@ -477,7 +489,7 @@ async function sounds() {
     if (vol) { vol.oninput = () => { r.querySelector("output").textContent = vol.value + " %"; setSfx(k, { vol: vol.value / 100 }); };
       vol.onchange = () => { if (S[k].mode === "own") preview(k, "own"); }; }
   });
-  s.querySelector("[data-allstd]").onclick = async () => { for (const [k] of SOUNDS) if (S[k].mode !== "std") await setSfx(k, { mode: "std" }); rerender(); };
+  s.querySelector("[data-allstd]").onclick = async () => { for (const k of SOUND_KEYS) if (S[k].mode !== "std") await setSfx(k, { mode: "std" }); rerender(); };
 }
 
 // Aufnahme-Dialog: wartet auf den ersten Ton, nimmt bis zur Stille auf, dann anhören / nochmal / übernehmen
@@ -545,7 +557,7 @@ function settings() {
     <input type="file" id="file" accept="application/json,.json" hidden>
     <h3>Datenschutz</h3><p>UNOK sammelt keine Daten, hat keine Werbung und kein Tracking. Es gibt kein Konto. Der Spielstand bleibt im Speicher dieses Browsers bzw. dieser App.</p>
     <h3>Lizenzen</h3><p>Eigener Code und eigene Grafik. Schrift „Fredoka“ unter SIL Open Font License 1.1. Klänge: Aufnahmen von Kenney (kenney.nl) unter CC0.</p><p><button class="btn ghost small" data-lic>Lizenztexte anzeigen</button></p>
-    <p class="note">UNOK – UndNochOineKadde · Version 0.18.6</p>`);
+    <p class="note">UNOK – UndNochOineKadde · Version 0.18.7</p>`);
   s.querySelector("[data-lic]").onclick = async () => {
     let txt = "";
     for (const f of ["assets/LIZENZEN.txt", "assets/fonts/OFL.txt"]) { try { txt += (await (await fetch(f)).text()) + "\n\n"; } catch { /* offline ohne Cache */ } }
