@@ -958,7 +958,7 @@ function menu() {
     if (out) { modal.close(); return act({ t: "resign", p: ME }); }
     const c = modal.open(`<h2>Wirklich aufgeben?</h2><p>${esc(T.opts.resignNote || "Aufgeben zählt als letzter Platz.")}</p>
       <div class="row"><button class="btn ghost" style="flex:1" data-n>Weiterspielen</button><button class="btn red" style="flex:1" data-y>Aufgeben</button></div>`, { center: true, onclose: () => hold("menu", false) });
-    hold("menu", true);                                           // das Menü (eben geschlossen) hob die Pause auf – Rückfrage hält wieder an
+    hold("menu", true);                                           // Rückfrage ersetzt das Menü: Pause bleibt, bis auch sie zu ist
     c.querySelector("[data-n]").onclick = () => modal.close();
     c.querySelector("[data-y]").onclick = () => { modal.close(); act({ t: "resign", p: ME }); };
   };
@@ -1194,16 +1194,18 @@ function spreadRects(p, n) {
   // Fest am eigenen Platz statt am (je nach Kamera wandernden) Fächerpunkt: links/rechts sitzende Spieler bekommen die Reihe
   // neben ihr Bild zur Tischmitte hin, der Spieler oben direkt unter sein Namensschild. So liegt jede Hand eindeutig vor
   // ihrem Besitzer (vorher landete die Reihe von oben auf kleinen Bildschirmen neben dem rechten Spieler).
-  const vw = innerWidth, vh = innerHeight, ch = Math.min(vh * .18, vw * .1, 80), cw = ch * 144 / 224;
-  const step = n > 1 ? Math.min(cw * .56, (Math.min(vw * .3, 280) - cw) / (n - 1)) : 0, w = cw + step * (n - 1);
+  const vw = innerWidth, vh = innerHeight;
   // Grenze unten: Oberkante der sichtbaren Handkarten (der Hand-Kasten selbst reicht höher, als die Karten liegen)
   const cards = [...document.querySelectorAll("#hand .c")].map(c => c.getBoundingClientRect().top).filter(Number.isFinite);
   const top = cards.length ? Math.min(...cards) : fx.rectOf($("#hand"))?.top ?? vh, seat = $(`.seat[data-seat="${p}"]`), pos = seatPos(p);
   const r = seat.getBoundingClientRect(), av = (seat.querySelector(".avatar") || seat).getBoundingClientRect();
+  let ch = Math.min(vh * .18, vw * .1, 80);
+  if (pos === "top") ch = Math.max(34, Math.min(ch, top - 10 - (r.bottom + 32)));   // oben wenig Platz (Handy): kleiner statt unter den Chip-Betrag
+  const cw = ch * 144 / 224, step = n > 1 ? Math.min(cw * .56, (Math.min(vw * .3, 280) - cw) / (n - 1)) : 0, w = cw + step * (n - 1);
   let x, y;
   if (pos === "left") { x = r.right + 8; y = av.top + av.height / 2 - ch / 2; }
   else if (pos === "right") { x = r.left - 8 - w; y = av.top + av.height / 2 - ch / 2; }
-  else { x = r.left + r.width / 2 - w / 2; y = r.bottom + 20; }       // unter dem Chip-Betrag (hängt unten am Platz)
+  else { x = r.left + r.width / 2 - w / 2; y = r.bottom + 32; }       // unter dem Chip-Betrag (hängt unter den Punkten)
   x = Math.max(8, Math.min(vw - 8 - w, x)); y = Math.max(8, Math.min(top - ch - 10, y));
   return Array.from({ length: n }, (_, i) => new DOMRect(x + i * step, y, cw, ch));
 }
@@ -1228,6 +1230,12 @@ async function reveal(e, sn) {
   for (const p of order) {
     const seat = p === ME ? $("#meinfo") : $(`.seat[data-seat="${p}"]`); if (!seat) continue;
     let laid = false;
+    // Platz und Punkte: bei Bots anstelle des Bot-Schilds (bleibt so immer im Bild), bei dir über dem eigenen Bild.
+    // Schon jetzt einsetzen (noch unsichtbar), damit die aufgedeckte Reihe unter Punkte und Chip-Betrag passt
+    const rank = e.ranking.indexOf(p);
+    const b = p === ME ? document.createElement("div") : seat.querySelector(".badge");
+    b.className = (p === ME ? "pts" : "badge pts") + (rank === 0 ? " best" : ""); b.innerHTML = `<b>${rank + 1}.</b> <span>0</span> Pkt`;
+    b.style.visibility = "hidden"; if (p === ME) seat.appendChild(b);
     if (p !== ME && !sn.out[p] && sn.hands[p].length) {
       const ids = sortHand(sn.hands[p]), fan = seat.querySelector(".fan"), pos = seatPos(p);
       seat.classList.add("revealed");
@@ -1238,13 +1246,8 @@ async function reveal(e, sn) {
       } else [...fan.children].forEach((c, i) => { if (ids[i] != null && c.dataset.id !== String(ids[i])) { c.dataset.id = ids[i]; c.innerHTML = faceHtml(ids[i]); fx.popIn(c); } });
       fan.setAttribute("role", "img"); fan.setAttribute("aria-label", `Karten von ${T.opts.names[p]}: ` + ids.map(id => cardLabel(T.s.cards[id])).join(", "));
     }
-    // Platz und Punkte: bei Bots anstelle des Bot-Schilds (bleibt so immer im Bild), bei dir über dem eigenen Bild
-    const rank = e.ranking.indexOf(p);
-    const b = p === ME ? document.createElement("div") : seat.querySelector(".badge");
-    b.className = (p === ME ? "pts" : "badge pts") + (rank === 0 ? " best" : ""); b.innerHTML = `<b>${rank + 1}.</b> <span>0</span> Pkt`;
-    if (p === ME) seat.appendChild(b);
     if (laid) await fx.wait(380); if (!T) return;
-    fx.popIn(b); fx.countUp(b.querySelector("span"), 0, e.points[p], 650);
+    b.style.visibility = ""; fx.popIn(b); fx.countUp(b.querySelector("span"), 0, e.points[p], 650);
     await fx.wait(laid ? 260 : 180); if (!T) return;
   }
   await Promise.all(spreads); if (!T) return;

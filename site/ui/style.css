@@ -123,7 +123,7 @@ textarea.field { display: block; font-family: ui-monospace, Consolas, monospace;
 /* ---------- Tisch ---------- */
 .table { position: relative; height: 100%; display: grid; grid-template-rows: auto 1fr auto auto; overflow: hidden; }
 .felt { position: absolute; inset: 8% -20% 26% -20%; border-radius: 50%; background: radial-gradient(closest-side, var(--felt), var(--felt2) 75%, transparent 100%); opacity: .9; pointer-events: none; }
-.tintglow { position: absolute; inset: 14% -10% 30% -10%; border-radius: 50%; pointer-events: none; color: var(--tint, #fff); background: radial-gradient(closest-side, currentColor, transparent 90%); opacity: .2; transition: color .6s; }
+.tintglow { position: absolute; inset: 14% -10% 30% -10%; border-radius: 50%; pointer-events: none; color: var(--tint, #fff); background: radial-gradient(closest-side, currentColor, transparent 90%); opacity: .2; }
 .tbar { display: flex; align-items: center; gap: 8px; padding: calc(6px + var(--safe-t)) 10px 0; position: relative; z-index: 3; }
 .tbar .info { font-size: 13px; color: var(--ink2); text-align: center; flex: 1; line-height: 1.2; }
 .arena { position: relative; }
@@ -173,7 +173,7 @@ textarea.field { display: block; font-family: ui-monospace, Consolas, monospace;
 .discard { width: calc(var(--cw) * 1.15); height: calc(var(--ch) * 1.15); }
 .colorring { position: absolute; left: 50%; top: 50%; width: 170px; height: 170px; margin: -85px 0 0 -85px; border-radius: 50%; pointer-events: none;
   background: radial-gradient(closest-side, transparent 78%, var(--cc) 80%, transparent 100%); opacity: .55; transition: background .3s; }
-.dirring { position: absolute; left: 50%; top: 50%; width: 214px; height: 214px; margin: -107px 0 0 -107px; pointer-events: none; opacity: .7; color: var(--tint, #fff); filter: drop-shadow(0 0 6px var(--tint, #fff)); transition: transform .7s cubic-bezier(.3,1.4,.5,1), color .6s; }
+.dirring { position: absolute; left: 50%; top: 50%; width: 214px; height: 214px; margin: -107px 0 0 -107px; pointer-events: none; opacity: .7; color: var(--tint, #fff); filter: drop-shadow(0 0 6px var(--tint, #fff)); transition: transform .7s cubic-bezier(.3,1.4,.5,1); }
 .dirring svg { width: 100%; height: 100%; display: block; animation: spin 12s linear infinite; }
 .dirring.ccw { transform: scaleX(-1); }   /* gespiegelt: Pfeilspitzen zeigen gegen den Uhrzeigersinn, Drehung läuft mit */
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -220,9 +220,10 @@ textarea.field { display: block; font-family: ui-monospace, Consolas, monospace;
   background: radial-gradient(circle at 35% 30%, rgba(255,255,255,.35), transparent 60%), var(--st, #6c4cff); box-shadow: 0 6px 0 rgba(0,0,0,.28), 0 0 0 4px rgba(255,255,255,.85), 0 0 28px var(--st, #6c4cff); }
 /* Zugzeit wie im Original: Ring um den Platz am Zug läuft ab und wird von Grün über Gelb rot (Bots: bis sie spielen) */
 @property --t { syntax: "<number>"; inherits: true; initial-value: 100; }
-/* Tischfarbe als echte Farbe: Pfeilring und Schein gleiten bei einem Farbwechsel weich in die neue Farbe (auch der Leuchtschein) */
+/* Tischfarbe als echte Farbe: gleitet am Tisch selbst weich in die neue Farbe – Pfeilring, Zugpfeil und Schein erben den
+   Zwischenwert (eine zweite Überblendung an den Kindern würde nur hinterherhinken) */
 @property --tint { syntax: "<color>"; inherits: true; initial-value: #ffffff; }
-.dirring { transition: transform .7s cubic-bezier(.3,1.4,.5,1), color .6s, --tint .6s ease; }
+.table { transition: --tint .6s ease; }
 @property --tc { syntax: "<color>"; inherits: true; initial-value: #3ad06a; }
 /* Zugzeit: statt festem Goldschein leuchtet der Rahmen selbst und läuft mit der Zeit ab (grün → gelb → rot) –
    der Schein sitzt nur auf dem Rest-Bogen (Leuchten am Elternelement, Bogen-Maske am ::before, sonst schnitte die Maske den Schein ab) */
@@ -420,6 +421,8 @@ table.t td.r, table.t th.r { text-align: right; }
 .chipdelta.neg { background: linear-gradient(#ff6b6b, #c92a38); }
 .chipdelta i { width: 16px; height: 16px; border-radius: 50%; background: radial-gradient(circle, #ffe38a 0 35%, #f2a900 36% 62%, #fff 63% 70%, #d98a00 71%); }
 .me-info .chipdelta { bottom: auto; top: -52px; }
+/* Ende: Punkte stehen unten am Platz – der Chip-Betrag hängt darunter statt darüber (aufgedeckte Karten rücken entsprechend tiefer) */
+.seat:has(.badge.pts) .chipdelta { bottom: auto; top: calc(100% + 2px); }
 @media (orientation: landscape) { .tbar .clock { margin-right: 4px; } }
 /* ---------- Trophäen ---------- */
 button.pill { color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
