@@ -153,7 +153,7 @@ let ready = tx("readonly", st => st.getAll()).then(list => { for (const r of lis
 function decodeOwn() { ready.then(() => { for (const [k, r] of Object.entries(sfx)) if (r.data && !own[k]) decode(ctx, r.data).then(b => { own[k] = b; }, () => {}); }); }
 const put = r => tx("readwrite", st => st.put(r));
 // Zustand für die Einstellungsseite
-export async function sfxState() { await ready; return Object.fromEntries(SOUNDS.map(([k]) => { const r = sfx[k] || {}; return [k, { mode: r.mode || "std", vol: r.vol ?? 1, file: r.file || "", dur: r.dur || 0 }]; })); }
+export async function sfxState() { await ready; return Object.fromEntries(SOUNDS.map(([k]) => { const r = sfx[k] || {}; return [k, { mode: r.mode || "std", vol: r.vol ?? 1, file: r.file || "", dur: r.dur || 0, vary: !!r.vary }]; })); }
 // Datei übernehmen: prüft Größe und Lesbarkeit; wirft Error mit verständlicher Meldung
 export async function setOwnFile(k, file) {
   if (file.size > OWN_MAX_MB * 1048576) throw new Error(`Datei zu groß (höchstens ${OWN_MAX_MB} MB).`);
@@ -168,23 +168,32 @@ export async function setSfx(k, patch) {
   sfx[k] = r; await put(r).catch(() => {});
 }
 export async function clearOwnSounds() { await ready; for (const k of Object.keys(sfx)) { delete sfx[k]; delete own[k]; } await tx("readwrite", st => st.clear()).catch(() => {}); }
-// eigene Datei abspielen: höchstens OWN_MAX_S Sekunden (mit Ausblenden), höchstens 3 gleichzeitig je Geräusch
-function playOwn(c, k) {
+// eigene Datei abspielen: höchstens OWN_MAX_S Sekunden (mit Ausblenden), höchstens 3 gleichzeitig je Geräusch.
+// Variationen (Schalter je Geräusch): jedes Mal etwas andere Tonhöhe, Lautstärke und Helligkeit; mit Platz (p) dazu die
+// Stimme des Platzes – wie bei den Standard-Klängen, damit eine Aufnahme nicht hundertmal gleich klingt.
+function playOwn(c, k, { p } = {}) {
   const b = own[k]; if (!b) return false;
   const now = c.currentTime; if (now - (lastOwn[k] || 0) < .035) return true; lastOwn[k] = now;
-  const src = c.createBufferSource(), g = c.createGain(), vol = sfx[k]?.vol ?? 1;
-  src.buffer = b; g.gain.value = vol;
-  if (b.duration > OWN_MAX_S) { g.gain.setValueAtTime(vol, now + OWN_MAX_S - .4); g.gain.linearRampToValueAtTime(0, now + OWN_MAX_S); }
-  src.connect(g).connect(master); src.start(now); if (b.duration > OWN_MAX_S) src.stop(now + OWN_MAX_S);
+  const src = c.createBufferSource(), g = c.createGain(), r = sfx[k] || {};
+  let vol = r.vol ?? 1, out = g;
+  src.buffer = b;
+  if (r.vary) {
+    src.playbackRate.value = (p == null ? 1 : 1 + (voice(p) - 1) * .6) * vary(.07); vol *= .8 + Math.random() * .2;
+    const f = c.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = 3500 + Math.random() * 14000; f.Q.value = .5; g.connect(f); out = f;
+  }
+  g.gain.value = vol;
+  const maxT = OWN_MAX_S / src.playbackRate.value;
+  if (b.duration > OWN_MAX_S) { g.gain.setValueAtTime(vol, now + maxT - .4); g.gain.linearRampToValueAtTime(0, now + maxT); }
+  src.connect(g); out.connect(master); src.start(now); if (b.duration > OWN_MAX_S) src.stop(now + maxT);
   const list = playing[k] ||= []; list.push(src); src.onended = () => { const i = list.indexOf(src); if (i >= 0) list.splice(i, 1); };
   while (list.length > 3) { try { list.shift().stop(); } catch { /* schon zu Ende */ } }
   return true;
 }
 // Probehören in den Einstellungen – auch wenn der Ton gerade ausgeschaltet ist; mode erzwingt die Variante
-export function preview(k, mode) {
+export function preview(k, mode, o = {}) {
   const c = ac(true); if (!c) return;
   for (const s of playing[k] || []) { try { s.stop(); } catch { /* egal */ } }
-  if ((mode ?? sfx[k]?.mode) === "own") { if (!own[k] && sfx[k]?.data) decode(c, sfx[k].data).then(b => { own[k] = b; playOwn(c, k); }, () => {}); else playOwn(c, k); return; }
+  if ((mode ?? sfx[k]?.mode) === "own") { if (!own[k] && sfx[k]?.data) decode(c, sfx[k].data).then(b => { own[k] = b; playOwn(c, k, o); }, () => {}); else playOwn(c, k, o); return; }
   try { if (REC[k]) REC[k](c, {}); else SYN[k]?.(c); } catch { /* Ton ist Zierde */ }
 }
 
@@ -193,7 +202,7 @@ export function play(name, o = {}) {
   const c = ac(); if (!c) return;
   const m = sfx[name]?.mode;
   if (m === "off") return;
-  if (m === "own" && playOwn(c, name)) return;
+  if (m === "own" && playOwn(c, name, o)) return;
   // künstliche Ersatztöne nur, wenn es für das Ereignis gar keine Aufnahme gibt – nie als Piepen, solange eine Aufnahme noch lädt
   try { if (REC[name]) REC[name](c, o); else SYN[name]?.(c); } catch { /* Ton ist Zierde */ }
 }

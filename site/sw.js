@@ -1,8 +1,8 @@
 // Offline-Betrieb: Netz zuerst (damit Updates sofort ankommen), Cache als Rückfall ohne Verbindung.
 // Beim Installieren wird alles frisch vom Server geholt (nicht aus dem HTTP-Cache), damit kein alter Stand eingefroren wird.
-const V = "fk-0.18.5";
+const V = "fk-0.18.6";
 const FACES = "fk-faces-2";                    // gespeicherte Kartenbilder (wie in ui/scene3d.js)
-const FILES = ["./", "index.html", "manifest.webmanifest", "ui/style.css", "ui/app.js", "ui/table.js", "ui/cardart.js", "ui/fx.js", "ui/sound.js", "ui/store.js", "ui/modal.js", "ui/avatar.js", "ui/scene3d.js", "vendor/three/three.module.js", "vendor/three/three.core.js", "vendor/three/LICENSE.txt",
+const FILES = ["./", "index.html", "manifest.webmanifest", "ui/style.css", "ui/app.js", "ui/table.js", "ui/cardart.js", "ui/fx.js", "ui/sound.js", "ui/recorder.js", "ui/store.js", "ui/modal.js", "ui/avatar.js", "ui/scene3d.js", "vendor/three/three.module.js", "vendor/three/three.core.js", "vendor/three/LICENSE.txt",
   "engine/game.js", "engine/cards.js", "engine/rng.js", "engine/bots.js", "engine/modes.js", "engine/economy.js", "engine/progress.js",
   "assets/fonts/fredoka-latin.woff2", "assets/fonts/fredoka-latin-ext.woff2", "assets/icon.svg", "assets/icon-192.png", "assets/icon-512.png", "assets/icon-maskable-512.png",
   "assets/LIZENZEN.txt", "assets/fonts/OFL.txt",

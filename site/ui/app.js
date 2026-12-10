@@ -11,7 +11,9 @@ import * as store from "./store.js";
 import * as fx from "./fx.js";
 import * as modal from "./modal.js";
 import { faceSvg } from "./avatar.js";
+import { record, canRecord } from "./recorder.js";
 import { play as snd, setSound, unlock, SOUNDS, OWN_MAX_MB, OWN_MAX_S, sfxState, setOwnFile, setSfx, clearOwnSounds, preview } from "./sound.js";
+const MIC = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>`;
 
 installDefs();
 const P = store.load();
@@ -443,11 +445,11 @@ async function sounds() {
   const desc = (k, hint) => { const x = S[k]; return x.mode === "off" ? "aus" : x.mode === "own" ? `eigene Datei: ${esc(x.file)} · ${secs(x.dur)}${x.dur > OWN_MAX_S ? ` (spielt nur ${OWN_MAX_S} s)` : ""}` : esc(hint); };
   const row = ([k, label, hint]) => { const x = S[k];
     return `<div class="sfx-row ${x.mode}" data-n="${k}"><div class="sfx-t"><b>${label}</b><small>${desc(k, hint)}</small></div>
-      <button class="icon-btn sfx-play" data-play aria-label="${label} anhören" ${x.mode === "off" ? "disabled" : ""}>▶</button>
+      <div class="sfx-btns">${canRecord() ? `<button class="icon-btn sfx-rec" data-rec aria-label="${label} aufnehmen">${MIC}</button>` : ""}<button class="icon-btn sfx-play" data-play aria-label="${label} anhören" ${x.mode === "off" ? "disabled" : ""}>▶</button></div>
       <div class="seg sfx-seg">${[["std", "Standard"], ["own", "Eigener"], ["off", "Aus"]].map(([v, l]) => `<button data-v="${v}" class="${x.mode === v ? "sel" : ""}">${l}</button>`).join("")}</div>
-      ${x.file ? `<div class="sfx-own"><label>Lautstärke <input type="range" min="0" max="150" step="5" value="${Math.round(x.vol * 100)}" data-vol aria-label="Lautstärke ${label}"><output>${Math.round(x.vol * 100)} %</output></label><button class="btn ghost small" data-file>Andere Datei</button></div>` : ""}</div>`; };
+      ${x.file ? `<div class="sfx-own"><label>Lautstärke <input type="range" min="0" max="150" step="5" value="${Math.round(x.vol * 100)}" data-vol aria-label="Lautstärke ${label}"><output>${Math.round(x.vol * 100)} %</output></label><button class="sfx-var ${x.vary ? "on" : ""}" data-vary aria-pressed="${x.vary}"><span class="sw"></span>Variationen</button><button class="btn ghost small" data-file>Andere Datei</button></div>` : ""}</div>`; };
   const s = screen(`<button class="back" data-go="einst">‹ Zurück</button><h2>Klänge anpassen</h2>
-    <p class="hint-s">Für jedes Geräusch: Standard, eigene Tondatei (MP3, OGG, WAV, M4A – bis ${OWN_MAX_MB} MB, gespielt werden höchstens ${OWN_MAX_S} s) oder aus. ▶ spielt die gewählte Variante. Eigene Dateien bleiben nur in diesem Browser und sind nicht im Spielstand-Export.</p>
+    <p class="hint-s">Für jedes Geräusch: Standard, eigene Tondatei (MP3, OGG, WAV, M4A – bis ${OWN_MAX_MB} MB, gespielt werden höchstens ${OWN_MAX_S} s) oder aus. ${canRecord() ? "Mit dem Mikrofon-Knopf selbst aufnehmen: Die Aufnahme beginnt genau beim ersten Ton und endet nach kurzer Stille. " : ""}▶ spielt die gewählte Variante. „Variationen“ lässt eine eigene Datei jedes Mal etwas anders klingen (Tonhöhe, Lautstärke, Klangfarbe). Eigene Dateien bleiben nur in diesem Browser und sind nicht im Spielstand-Export.</p>
     ${P.settings.sound ? "" : `<p class="hint-s"><b>Der Ton ist gerade ausgeschaltet</b> (Einstellungen → Ton). Probehören geht trotzdem.</p>`}
     <div class="sfx-list">${SOUNDS.map(row).join("")}</div>
     <p class="row wrap"><button class="btn ghost small" data-allstd>Alle auf Standard</button></p>
@@ -467,11 +469,54 @@ async function sounds() {
       await setSfx(k, { mode: v }); rerender(); if (v !== "off") preview(k, v);
     });
     r.querySelector("[data-file]")?.addEventListener("click", () => pickFile(k));
+    r.querySelector("[data-rec]")?.addEventListener("click", () => recordFor(k, SOUNDS.find(x => x[0] === k)[1], rerender));
+    const vb = r.querySelector("[data-vary]");
+    if (vb) vb.onclick = async () => { const on = !vb.classList.contains("on"); vb.classList.toggle("on", on); vb.setAttribute("aria-pressed", on); S[k].vary = on; await setSfx(k, { vary: on });
+      if (S[k].mode === "own") preview(k, "own"); };
     const vol = r.querySelector("[data-vol]");
     if (vol) { vol.oninput = () => { r.querySelector("output").textContent = vol.value + " %"; setSfx(k, { vol: vol.value / 100 }); };
       vol.onchange = () => { if (S[k].mode === "own") preview(k, "own"); }; }
   });
   s.querySelector("[data-allstd]").onclick = async () => { for (const [k] of SOUNDS) if (S[k].mode !== "std") await setSfx(k, { mode: "std" }); rerender(); };
+}
+
+// Aufnahme-Dialog: wartet auf den ersten Ton, nimmt bis zur Stille auf, dann anhören / nochmal / übernehmen
+function recordFor(k, label, after) {
+  let rec = null, res = null, url = null;
+  const sh = modal.open(`<h2>Aufnahme: ${esc(label)}</h2><p class="rec-msg" aria-live="polite">Mikrofon wird geöffnet …</p>
+    <div class="rec-meter" aria-hidden="true"><i></i><b></b></div>
+    <div class="row rec-btns"><button class="btn ghost" data-cancel>Abbrechen</button><button class="btn red" data-stop hidden>Stopp</button>
+      <button class="btn ghost" data-again hidden>Nochmal</button><button class="btn ghost" data-hear hidden>▶ Anhören</button><button class="btn gold" data-take hidden>Übernehmen</button></div>`,
+    { center: true, onclose: () => { rec?.cancel(); if (url) URL.revokeObjectURL(url); } });
+  const msg = sh.querySelector(".rec-msg"), bar = sh.querySelector(".rec-meter i"), thr = sh.querySelector(".rec-meter b");
+  const show = (...names) => sh.querySelectorAll(".rec-btns [data-cancel], .rec-btns [data-stop], .rec-btns [data-again], .rec-btns [data-hear], .rec-btns [data-take]")
+    .forEach(b => { b.hidden = !names.some(n => b.hasAttribute("data-" + n)); });
+  const pct = v => Math.min(100, Math.sqrt(v) * 100);               // Wurzel: leise Töne sichtbar
+  const start = () => {
+    res = null; if (url) { URL.revokeObjectURL(url); url = null; }
+    sh.classList.remove("rec-on"); show("cancel"); msg.textContent = "Mikrofon wird geöffnet …";
+    rec = record({
+      onLevel: (p, t) => { bar.style.width = pct(p) + "%"; thr.style.left = pct(t) + "%"; },
+      onState: (st, info) => {
+        if (st === "calib") msg.textContent = "Kurz still sein – Grundrauschen wird gemessen …";
+        if (st === "armed") msg.innerHTML = "<b>Bereit.</b> Mach jetzt das Geräusch – die Aufnahme startet genau beim ersten Ton (Strich = Schwelle).";
+        if (st === "rec") { sh.classList.add("rec-on"); msg.innerHTML = "<b>● Aufnahme</b> – endet nach kurzer Stille."; show("stop"); }
+        if (st === "done") { sh.classList.remove("rec-on"); msg.textContent = `${info.dur.toFixed(2).replace(".", ",")} s aufgenommen – Stille vorn und hinten ist abgeschnitten.`; show("again", "hear", "take"); }
+        if (st === "error") { sh.classList.remove("rec-on"); msg.textContent = info.msg; show("cancel", "again"); }
+      } });
+    rec.done.then(r => { res = r; if (r) { url = URL.createObjectURL(new Blob([r.wav], { type: "audio/wav" })); hear(); } });
+  };
+  const hear = () => { if (url) { const a = new Audio(url); a.play().catch(() => {}); } };
+  sh.querySelector("[data-cancel]").onclick = () => modal.close();
+  sh.querySelector("[data-stop]").onclick = () => rec?.stop();
+  sh.querySelector("[data-again]").onclick = start;
+  sh.querySelector("[data-hear]").onclick = hear;
+  sh.querySelector("[data-take]").onclick = async () => {
+    if (!res) return;
+    const d = new Date(), name = `Aufnahme ${d.toLocaleDateString("de-DE")} ${d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}.wav`;
+    try { await setOwnFile(k, new File([res.wav], name, { type: "audio/wav" })); modal.close(); after(); } catch (e) { msg.textContent = e.message || "Speichern ging nicht."; }
+  };
+  start();
 }
 
 // ---------- Einstellungen ----------
@@ -500,7 +545,7 @@ function settings() {
     <input type="file" id="file" accept="application/json,.json" hidden>
     <h3>Datenschutz</h3><p>UNOK sammelt keine Daten, hat keine Werbung und kein Tracking. Es gibt kein Konto. Der Spielstand bleibt im Speicher dieses Browsers bzw. dieser App.</p>
     <h3>Lizenzen</h3><p>Eigener Code und eigene Grafik. Schrift „Fredoka“ unter SIL Open Font License 1.1. Klänge: Aufnahmen von Kenney (kenney.nl) unter CC0.</p><p><button class="btn ghost small" data-lic>Lizenztexte anzeigen</button></p>
-    <p class="note">UNOK – UndNochOineKadde · Version 0.18.5</p>`);
+    <p class="note">UNOK – UndNochOineKadde · Version 0.18.6</p>`);
   s.querySelector("[data-lic]").onclick = async () => {
     let txt = "";
     for (const f of ["assets/LIZENZEN.txt", "assets/fonts/OFL.txt"]) { try { txt += (await (await fetch(f)).text()) + "\n\n"; } catch { /* offline ohne Cache */ } }
