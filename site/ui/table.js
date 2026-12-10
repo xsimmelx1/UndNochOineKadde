@@ -97,7 +97,7 @@ export function startTable(opts) {
 }
 export function stopTable() {
   if (!T) return;
-  clearTimers(); T.gen++; clearInterval(T.turnTimer); clearInterval(T.clockTimer); T.gl?.dispose(); T = null;
+  clearTimers(); T.gen++; clearInterval(T.turnTimer); clearInterval(T.clockTimer); T.gl?.dispose(); T.handRO?.disconnect(); T = null;
   document.body.classList.remove("tablemode");
   document.getElementById("layer").innerHTML = "";
   document.querySelectorAll("body > .bubble, body > .wave").forEach(el => el.remove());
@@ -134,7 +134,7 @@ function hold(why, on) {
 document.addEventListener("visibilitychange", () => { autoPause(); if (document.hidden) T?.opts.onSuspend?.(); });
 addEventListener("pagehide", () => T?.opts.onSuspend?.());          // Restzeit der Uhr sichern
 PORTRAIT?.addEventListener?.("change", autoPause);
-addEventListener("resize", () => { if (T && !T.busy) renderHand(T.s.hands[ME]); requestAnimationFrame(placeGl); });
+addEventListener("resize", () => { cardWC = 0; if (T && !T.busy) renderHand(T.s.hands[ME]); requestAnimationFrame(placeGl); });
 export const tableState = () => T?.s;
 export const tableClock = () => (T?.s.cfg.matchTime ? Math.round(T.clockLeft) : undefined);
 
@@ -310,17 +310,22 @@ function syncGl(sn) {
 // HTML-Anker auf die Szene legen: Avatare an die Plätze, Ablage und Ziehstapel auf die Tischplatte
 function placeGl() {
   const S = T?.gl, ar = fx.rectOf($(".arena")); if (!S || !ar) return;
+  // erst alles messen, dann alles schreiben (abwechselnd erzwang jedes Messen eine neue Layout-Berechnung)
+  const seats = [];
   for (let p = 1; p < T.n; p++) {
     const el = $(`.seat[data-seat="${p}"]`), av = el?.querySelector(".avatar"); if (!av) continue;
-    const pt = S.project(S.seatPoint(seatPos(p)));
-    Object.assign(el.style, { right: "auto", transform: "none" });
-    const r0 = el.getBoundingClientRect(), ra = av.getBoundingClientRect();
-    el.style.left = (pt.x - ar.left - (ra.left + ra.width / 2 - r0.left)).toFixed(1) + "px";
-    el.style.top = (pt.y - ar.top - (ra.top + ra.height / 2 - r0.top)).toFixed(1) + "px";
+    if (el.style.right !== "auto") Object.assign(el.style, { right: "auto", transform: "none" });
+    seats.push({ el, av, pt: S.project(S.seatPoint(seatPos(p))) });
   }
-  const d = S.discardRect(), mid = $(".mid");
+  for (const o of seats) { o.r0 = o.el.getBoundingClientRect(); o.ra = o.av.getBoundingClientRect(); }
+  const d = S.discardRect(), q = S.drawRect();
+  for (const { el, pt, r0, ra } of seats) {
+    const l = (pt.x - ar.left - (ra.left + ra.width / 2 - r0.left)).toFixed(1) + "px", t = (pt.y - ar.top - (ra.top + ra.height / 2 - r0.top)).toFixed(1) + "px";
+    if (el.style.left !== l) el.style.left = l; if (el.style.top !== t) el.style.top = t;
+  }
+  const mid = $(".mid");
   if (mid) { mid.style.left = (d.left + d.width / 2 - ar.left).toFixed(1) + "px"; mid.style.top = (d.top + d.height / 2 - ar.top).toFixed(1) + "px"; }
-  const q = S.drawRect(), dp = $("#drawpile");
+  const dp = $("#drawpile");
   if (dp) Object.assign(dp.style, { left: (q.left - ar.left).toFixed(1) + "px", top: (q.top - ar.top).toFixed(1) + "px", width: q.width.toFixed(1) + "px", height: q.height.toFixed(1) + "px" });
 }
 // Ziel eines Flugs auf die Ablage: die oberste Karte in der Szene (sonst die CSS-Ablage)
@@ -353,7 +358,9 @@ function callFx(p) {
 }
 // Platz kurz grau und durchgestrichen (wurde übersprungen)
 function block(p, ms = 1200) { const el = seatEl(p); if (!el) return; el.classList.add("blocked"); setTimeout(() => el.classList.remove("blocked"), fx.dur(ms)); }
-const cardW = () => ($("#discard")?.offsetWidth || 71.3) / 1.15;
+// Kartenbreite hängt nur an der Fenstergröße (CSS --cw): einmal je Größe messen – nach DOM-Änderungen erzwänge jedes Messen ein Layout
+let cardWC = 0;                                                     // Rücksetzen im resize-Handler oben (läuft vor dem Neuzeichnen der Hand)
+const cardW = () => cardWC || (cardWC = ($("#discard")?.offsetWidth || 0) / 1.15) || 62;
 const DK = () => (LAND?.matches ? 1.3 : 1) * 1.15;                 // Ablage-Größe: quer liegt die Mitte vergrößert auf dem Tisch (.mid scale)
 const cardRectAt = (r, k = 1) => r && fx.centerRect(r, cardW() * k, cardW() * 1.5 * k);
 const faceHtml = id => cardSvg(T.s.cards[id]);
@@ -404,8 +411,10 @@ function renderSnap(sn) {
   const pts = sn.hands[ME].reduce((a, id) => a + cardPoints(s.cards[id]), 0), mp = $("#mypts");
   if (mp.dataset.v !== String(pts)) { mp.dataset.v = pts; mp.innerHTML = `<b>${pts}</b> Pkt`; mp.setAttribute("aria-label", `Deine Handpunkte: ${pts}`); }
   // Ablage: die obersten Karten leicht verdreht
-  const d = $("#discard");
-  d.innerHTML = sn.top.map((id, i) => { const last = i === sn.top.length - 1, { ox, oy, rot } = discPose(id);
+  // Ablage, Farbschild und Extras nur bei echter Änderung neu bauen: jedes Neusetzen (große SVGs) kostet eine Stilberechnung
+  // der ganzen Seite, die die folgenden Messungen (Hand, 3D-Anker) sonst sofort erzwingen – das waren die Hänger nach jedem Zug
+  const d = $("#discard"), dk = sn.top.join(",");
+  if (d.dataset.k !== dk) d.dataset.k = dk, d.innerHTML = sn.top.map((id, i) => { const last = i === sn.top.length - 1, { ox, oy, rot } = discPose(id);
     return `<div class="c" style="transform:translate(${(ox * 100).toFixed(1)}%,${(oy * 100).toFixed(1)}%) rotate(${rot.toFixed(1)}deg)${last ? "" : ";filter:brightness(.88)"}">${faceHtml(id)}</div>`; }).join("");
   const dp = $("#drawpile"); dp.querySelector(".n").textContent = sn.drawN;
   dp.style.setProperty("--th", Math.max(2, Math.min(16, Math.round(sn.drawN / 6))) + "px");   // Stapelhöhe im 3D-Block
@@ -414,8 +423,8 @@ function renderSnap(sn) {
   $(".colorring").style.setProperty("--cc", col.b);
   $(".table").style.setProperty("--tint", sn.top.length ? col.b : "#ffffff");
   $(".colorring").hidden = !sn.top.length;
-  $("#colortag").hidden = !sn.top.length || !isWild(s.cards[sn.top[sn.top.length - 1]]);
-  $("#colortag").innerHTML = `${shapeSvg(sn.color, 9, `transform="translate(12 12)" fill="${col.b}"`).replace("<g", `<svg viewBox="0 0 24 24"><g`)}</svg>${COLOR_NAMES[sn.color]}`;
+  const ct = $("#colortag"); ct.hidden = !sn.top.length || !isWild(s.cards[sn.top[sn.top.length - 1]]);
+  if (ct.dataset.c !== String(sn.color)) ct.dataset.c = sn.color, ct.innerHTML = `${shapeSvg(sn.color, 9, `transform="translate(12 12)" fill="${col.b}"`).replace("<g", `<svg viewBox="0 0 24 24"><g`)}</svg>${COLOR_NAMES[sn.color]}`;
   $(".dirring").classList.toggle("ccw", sn.dir < 0);
   turnPointer(sn);
   // +-Stapel: die Zahl wird mit jeder draufgelegten Zieh-Karte größer (bis etwa doppelt so groß)
@@ -424,7 +433,7 @@ function renderSnap(sn) {
   if (sn.trick) ex.push(`<span>Falle ×${sn.trick}</span>`);
   if (sn.fuses.length) ex.push(`<span>Zündschnur ${sn.fuses.map(f => "💣" + f).join(" ")}</span>`);
   if (sn.countdown != null) ex.push(`<span>Countdown ${sn.countdown}</span>`);
-  $("#extras").innerHTML = ex.join("");
+  const exh = ex.join(""), exEl = $("#extras"); if (exEl.dataset.h !== exh) { exEl.dataset.h = exh; exEl.innerHTML = exh; }
   renderHand(sn.hands[ME]);
   syncGl(sn);
 }
@@ -456,7 +465,11 @@ function renderHand(ids) {
   const sorted = sortHand(ids);
   const keep = new Set(sorted);
   for (const [id, el] of T.handEls) if (!keep.has(id)) { el.remove(); T.handEls.delete(id); }
-  const W = box.clientWidth, cw = cardW() * HAND_K, n = sorted.length, pad = 8 + cw * 0.28;   // äußere Karten sind gedreht und ragen über
+  if (!T.handRO) {                                                // Breite der Hand: gemessen, wenn der Browser ohnehin neu gelegt hat
+    T.handRO = new ResizeObserver(() => { const w = box.clientWidth; if (T && w !== T.handW) { T.handW = w; if (!T.busy) renderHand(T.s.hands[ME]); } });
+    T.handRO.observe(box);
+  }
+  const W = T.handW ??= box.clientWidth, cw = cardW() * HAND_K, n = sorted.length, pad = 8 + cw * 0.28;   // äußere Karten sind gedreht und ragen über
   // Karten rücken enger zusammen, statt aus dem Bild zu laufen; erst unter 0,2 Kartenbreite (Ecke mit dem Wert gerade noch frei) scrollt die Hand
   const fit = n > 1 ? (W - 2 * pad - cw) / (n - 1) : 0, minGap = Math.max(12, cw * 0.2);
   const scroll = n > 1 && fit < minGap;

@@ -318,6 +318,9 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 1.05;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.VSMShadowMap;
+  // Handy/Tablet (Finger statt Maus): Schattenbilder halb so groß (¼ der Arbeit je Neuberechnung nach jeder gelandeten Karte –
+  // auf Handy-Grafikchips waren das spürbare Hänger), Weichzeichnung im gleichen Verhältnis kleiner: sieht fast gleich aus
+  const LOWSH = !!window.matchMedia?.("(pointer: coarse)").matches, SM = LOWSH ? 1024 : 2048, SR = LOWSH ? .5 : 1, SB = n => LOWSH ? Math.ceil(n / 2) : n;
   // Schatten kosten in jedem Bild zwei weitere Durchgänge über die ganze Szene: nur neu rechnen, wenn sich am Tisch etwas ändert
   renderer.shadowMap.autoUpdate = false;
   // Mehrere Änderungen kurz hintereinander (Austeilen: jeder Fächer wächst Karte für Karte) teilen sich eine Neuberechnung,
@@ -339,8 +342,8 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
   scene.add(new THREE.HemisphereLight(L.hemi[0], L.hemi[1], theme === "nacht" ? .55 : theme === "stube" ? .2 : .85));
   const sun = new THREE.DirectionalLight(L.sun, theme === "nacht" ? 1.0 : 1.7);
   sun.position.set(2.5, 12, 5); sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: 1, far: 30 });
-  sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.01; sun.shadow.radius = 7; sun.shadow.blurSamples = 16;
+  sun.shadow.mapSize.set(SM, SM); Object.assign(sun.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: 1, far: 30 });
+  sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.01; sun.shadow.radius = 7 * SR; sun.shadow.blurSamples = SB(16);
   scene.add(sun);
   if (theme === "nacht") { const lamp = new THREE.PointLight(0xffc27a, 60, 18, 1.6); lamp.position.set(0, 7, -1.5); scene.add(lamp); }
   if (theme === "arena") { const sp = new THREE.SpotLight(0xbfd8ff, 120, 30, .55, .6, 1.4); sp.position.set(0, 14, 2); sp.target.position.set(0, 0, -1.3); scene.add(sp, sp.target); }
@@ -351,12 +354,12 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
     // die gerichtete „Sonne“ würde den ganzen Raum gleich hell machen und bleibt nur als Hauch.
     sun.intensity = .12; sun.castShadow = false;
     const ceil = new THREE.SpotLight(0xffe2bc, 820, 50, .5, .85, 2); ceil.position.set(2, 15, 3.5); ceil.target.position.set(0, 0, -1.6); scene.add(ceil, ceil.target);
-    ceil.castShadow = true; ceil.shadow.mapSize.set(2048, 2048); ceil.shadow.bias = -.0006; ceil.shadow.normalBias = .01; ceil.shadow.radius = 6; ceil.shadow.blurSamples = 16;
+    ceil.castShadow = true; ceil.shadow.mapSize.set(SM, SM); ceil.shadow.bias = -.0006; ceil.shadow.normalBias = .01; ceil.shadow.radius = 6 * SR; ceil.shadow.blurSamples = SB(16);
     ceil.shadow.camera.near = 6; ceil.shadow.camera.far = 30;
     // Fensterlicht von links: kühl, schwach, wirft Schatten im ganzen Raum (Sessel, Regal, Lampe)
     const win = new THREE.DirectionalLight(0xd2e2ff, .35); win.position.set(-18, 13, 4); win.target.position.set(2, FLOOR, -7);
-    win.castShadow = true; win.shadow.mapSize.set(2048, 2048); Object.assign(win.shadow.camera, { left: -26, right: 26, top: 22, bottom: -22, near: 1, far: 70 });
-    win.shadow.bias = -.0008; win.shadow.normalBias = .02; win.shadow.radius = 6; win.shadow.blurSamples = 12; scene.add(win, win.target);
+    win.castShadow = true; win.shadow.mapSize.set(SM, SM); Object.assign(win.shadow.camera, { left: -26, right: 26, top: 22, bottom: -22, near: 1, far: 70 });
+    win.shadow.bias = -.0008; win.shadow.normalBias = .02; win.shadow.radius = 6 * SR; win.shadow.blurSamples = SB(12); scene.add(win, win.target);
   }
 
   // Boden mit Teppich bzw. Rasen
@@ -594,6 +597,9 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
   // Platz auf der Ablage (Bild oben) und ein Bildschirm-Rechteck der eigenen Hand (Karte steht zur Kamera, gleich groß wie dort)
   const FLIP = Q().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI), LAY = Q().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
   const discY = i => CT / 2 + .001 + i * (CT + .0015);
+  // Lage der Zeichenfläche im Fenster: einmal je Größenänderung messen statt bei jedem Umrechnen (Messen nach DOM-Änderungen
+  // erzwingt sonst eine komplette Layout-Berechnung – mehrmals je Zug)
+  let canvasRect = null; const cRect = () => canvasRect ??= renderer.domElement.getBoundingClientRect();
   function poseOf(o) {
     if (o.pose) return o.pose;
     if (o.pile) { groups.draw.updateMatrixWorld(); return { p: groups.draw.localToWorld(V().set(0, drawTh + CT, 0)), q: groups.draw.getWorldQuaternion(Q()).multiply(LAY).multiply(FLIP), s: groups.draw.scale.x }; }
@@ -603,7 +609,7 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
       return { p: d.localToWorld(V().set(ox * CW, discY(i), oy * CH)), q: d.getWorldQuaternion(Q()).multiply(Q().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -rot * Math.PI / 180)).multiply(LAY), s: d.scale.x }; }
     // Punkt auf dem Sehstrahl knapp eine Handbreit über der Tischplatte, Größe so, dass die Karte dort so groß wie das Rechteck erscheint.
     // Nicht höher: näher an der Lampe würde sie überstrahlt (blass, wie durchsichtig) und müsste im Flug stark schrumpfen.
-    const r = o.rect, el = renderer.domElement.getBoundingClientRect();
+    const r = o.rect, el = cRect();
     const dir = V().set((r.left + r.width / 2 - el.left) / el.width * 2 - 1, 1 - (r.top + r.height / 2 - el.top) / el.height * 2, .5).unproject(camera).sub(camera.position).normalize();
     const dist = Math.max(1.2, dir.y < -.01 ? (camera.position.y - .9) / -dir.y : 12);
     const fwd = camera.getWorldDirection(V()), s = Math.max(8, r.height) * 2 * dist * dir.dot(fwd) * Math.tan(camera.fov * Math.PI / 360) / (CH * el.height);
@@ -915,6 +921,7 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
   function quake(amp = .14, ms = 800) { if (!shake) camBase.copy(camera.position); shake = { t0: null, amp, ms }; }
   function resize() {
     const w = host.clientWidth, h = host.clientHeight; if (!w || !h) return;
+    canvasRect = null;
     renderer.setSize(w, h, false); camera.aspect = w / h;
     // schmalere Bildschirme: Kamera weiter weg, damit der Tisch in die Breite passt
     const k = Math.max(0.85, Math.min(1.35, 2.17 / camera.aspect));
@@ -980,7 +987,7 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
   // Avatar sitzt hinter seiner Kartenreihe: seitlich weiter außen, gegenüber links neben der Reihe
   const seatPoint = (id, up = 0.9) => { const ang = SEAT_ANGLE[id] ?? 0, a = ang * Math.PI / 180, side = Math.abs(ang) > 40, r = RS * (side ? 1.24 : 0.8);
     return new THREE.Vector3(Math.sin(a) * r - (side ? 0 : 1.3), up, -Math.cos(a) * r); };
-  function project(v) { const p = v.clone().project(camera), r = renderer.domElement.getBoundingClientRect(); return { x: r.left + (p.x + 1) / 2 * r.width, y: r.top + (1 - p.y) / 2 * r.height }; }
+  function project(v) { const p = v.clone().project(camera), r = cRect(); return { x: r.left + (p.x + 1) / 2 * r.width, y: r.top + (1 - p.y) / 2 * r.height }; }
 
   // Bildschirm-Rechteck einer Gruppe (Ziehstapel) bzw. der obersten Ablagekarte; w = Breite in der Kartenmitte (für Flüge)
   const rectOfPts = pts => { const s = pts.map(project), xs = s.map(q => q.x), ys = s.map(q => q.y), l = Math.min(...xs), tp = Math.min(...ys);
