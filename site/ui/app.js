@@ -11,7 +11,7 @@ import * as store from "./store.js";
 import * as fx from "./fx.js";
 import * as modal from "./modal.js";
 import { faceSvg } from "./avatar.js";
-import { play as snd, setSound, unlock } from "./sound.js";
+import { play as snd, setSound, unlock, SOUNDS, OWN_MAX_MB, OWN_MAX_S, sfxState, setOwnFile, setSfx, clearOwnSounds, preview } from "./sound.js";
 
 installDefs();
 const P = store.load();
@@ -95,7 +95,7 @@ function route() {
   if (pendingResult) { const d = pendingResult; pendingResult = null; stopTable(); modal.close(); results(d); return; }
   const r = (location.hash || "#lobby").slice(1);
   if (r !== "tisch") { stopTable(); modal.close(); }
-  ({ lobby, profil, regeln, fair: fairness, einst: settings, turnier, trophaeen, tisch: () => (tableState() ? null : resume() || redirect("lobby")) }[r] || lobby)();
+  ({ lobby, profil, regeln, fair: fairness, einst: settings, klaenge: sounds, turnier, trophaeen, tisch: () => (tableState() ? null : resume() || redirect("lobby")) }[r] || lobby)();
 }
 
 // ---------- Lobby ----------
@@ -434,6 +434,46 @@ function regeln() {
     <h3>Bots</h3><p>Drei Stufen. Sie sehen nur ihre eigene Hand, die offenen Karten und wie viele Karten jeder hat. Unterschiede: wie gut sie Karten wählen, wie oft sie „Letzte!“ rufen (60 / 85 / 98 %), andere erwischen (30 / 60 / 90 %) und +4 prüfen.</p>`);
 }
 
+// ---------- Klänge anpassen ----------
+async function sounds() {
+  topbar();
+  const S = await sfxState();
+  if (location.hash !== "#klaenge") return;                          // inzwischen weggetippt
+  const secs = d => d ? `${d < 10 ? d.toFixed(1).replace(".", ",") : Math.round(d)} s` : "";
+  const desc = (k, hint) => { const x = S[k]; return x.mode === "off" ? "aus" : x.mode === "own" ? `eigene Datei: ${esc(x.file)} · ${secs(x.dur)}${x.dur > OWN_MAX_S ? ` (spielt nur ${OWN_MAX_S} s)` : ""}` : esc(hint); };
+  const row = ([k, label, hint]) => { const x = S[k];
+    return `<div class="sfx-row ${x.mode}" data-n="${k}"><div class="sfx-t"><b>${label}</b><small>${desc(k, hint)}</small></div>
+      <button class="icon-btn sfx-play" data-play aria-label="${label} anhören" ${x.mode === "off" ? "disabled" : ""}>▶</button>
+      <div class="seg sfx-seg">${[["std", "Standard"], ["own", "Eigener"], ["off", "Aus"]].map(([v, l]) => `<button data-v="${v}" class="${x.mode === v ? "sel" : ""}">${l}</button>`).join("")}</div>
+      ${x.file ? `<div class="sfx-own"><label>Lautstärke <input type="range" min="0" max="150" step="5" value="${Math.round(x.vol * 100)}" data-vol aria-label="Lautstärke ${label}"><output>${Math.round(x.vol * 100)} %</output></label><button class="btn ghost small" data-file>Andere Datei</button></div>` : ""}</div>`; };
+  const s = screen(`<button class="back" data-go="einst">‹ Zurück</button><h2>Klänge anpassen</h2>
+    <p class="hint-s">Für jedes Geräusch: Standard, eigene Tondatei (MP3, OGG, WAV, M4A – bis ${OWN_MAX_MB} MB, gespielt werden höchstens ${OWN_MAX_S} s) oder aus. ▶ spielt die gewählte Variante. Eigene Dateien bleiben nur in diesem Browser und sind nicht im Spielstand-Export.</p>
+    ${P.settings.sound ? "" : `<p class="hint-s"><b>Der Ton ist gerade ausgeschaltet</b> (Einstellungen → Ton). Probehören geht trotzdem.</p>`}
+    <div class="sfx-list">${SOUNDS.map(row).join("")}</div>
+    <p class="row wrap"><button class="btn ghost small" data-allstd>Alle auf Standard</button></p>
+    <input type="file" id="sfxfile" accept="audio/*,.mp3,.ogg,.wav,.m4a,.aac,.opus,.webm" hidden>`);
+  const file = s.querySelector("#sfxfile"); let target = null;
+  const rerender = () => { const y = s.scrollTop; sounds().then(() => { $("#screen").scrollTop = y; }); };
+  const pickFile = k => { target = k; file.value = ""; file.click(); };
+  file.onchange = async () => {
+    const f = file.files[0], k = target; if (!f || !k) return;
+    try { await setOwnFile(k, f); preview(k, "own"); rerender(); } catch (e) { fx.toast(e.message || "Datei konnte nicht übernommen werden.", 4000); }
+  };
+  s.querySelectorAll(".sfx-row").forEach(r => { const k = r.dataset.n;
+    r.querySelector("[data-play]").onclick = () => preview(k);
+    r.querySelectorAll(".sfx-seg [data-v]").forEach(b => b.onclick = async () => {
+      const v = b.dataset.v;
+      if (v === "own" && !S[k].file) return pickFile(k);                 // erst nach erfolgreichem Laden auf „Eigener“
+      await setSfx(k, { mode: v }); rerender(); if (v !== "off") preview(k, v);
+    });
+    r.querySelector("[data-file]")?.addEventListener("click", () => pickFile(k));
+    const vol = r.querySelector("[data-vol]");
+    if (vol) { vol.oninput = () => { r.querySelector("output").textContent = vol.value + " %"; setSfx(k, { vol: vol.value / 100 }); };
+      vol.onchange = () => { if (S[k].mode === "own") preview(k, "own"); }; }
+  });
+  s.querySelector("[data-allstd]").onclick = async () => { for (const [k] of SOUNDS) if (S[k].mode !== "std") await setSfx(k, { mode: "std" }); rerender(); };
+}
+
 // ---------- Einstellungen ----------
 function settings() {
   topbar();
@@ -442,6 +482,7 @@ function settings() {
     <label class="field">Dein Name<input id="nm" maxlength="16" value="${esc(P.name)}"></label>
     <div class="toggles">
       <button class="tg ${st.sound ? "on" : ""}" data-k="sound"><div><b>Ton</b><small>Klänge beim Legen, Ziehen, Gewinnen</small></div><span class="sw"></span></button>
+      <button class="tg" data-go="klaenge"><div><b>Klänge anpassen</b><small>Jedes Geräusch einzeln: eigene Datei, Lautstärke oder aus</small></div><span class="more">›</span></button>
       <button class="tg ${st.chat ? "on" : ""}" data-k="chat"><div><b>Sprüche der Bots</b><small>Bots kommentieren das Spiel und antworten auf deine Sprüche</small></div><span class="sw"></span></button>
       ${fsReq && !fsApp() ? `<button class="tg ${st.fullscreen ? "on" : ""}" data-k="fullscreen"><div><b>Vollbild</b><small>Im Handy-Browser ohne Adress- und Statusleiste, quer festgehalten</small></div><span class="sw"></span></button>` : ""}
     </div>
@@ -459,7 +500,7 @@ function settings() {
     <input type="file" id="file" accept="application/json,.json" hidden>
     <h3>Datenschutz</h3><p>UNOK sammelt keine Daten, hat keine Werbung und kein Tracking. Es gibt kein Konto. Der Spielstand bleibt im Speicher dieses Browsers bzw. dieser App.</p>
     <h3>Lizenzen</h3><p>Eigener Code und eigene Grafik. Schrift „Fredoka“ unter SIL Open Font License 1.1. Klänge: Aufnahmen von Kenney (kenney.nl) unter CC0.</p><p><button class="btn ghost small" data-lic>Lizenztexte anzeigen</button></p>
-    <p class="note">UNOK – UndNochOineKadde · Version 0.18.4</p>`);
+    <p class="note">UNOK – UndNochOineKadde · Version 0.18.5</p>`);
   s.querySelector("[data-lic]").onclick = async () => {
     let txt = "";
     for (const f of ["assets/LIZENZEN.txt", "assets/fonts/OFL.txt"]) { try { txt += (await (await fetch(f)).text()) + "\n\n"; } catch { /* offline ohne Cache */ } }
@@ -499,7 +540,7 @@ function settings() {
   s.querySelector('[data-x="reset"]').onclick = () => {
     const sh = modal.open(`<h2>Wirklich zurücksetzen?</h2><p>Chips, Level, Statistik und Erfolge werden gelöscht.</p><div class="row"><button class="btn ghost" style="flex:1" data-n>Abbrechen</button><button class="btn red" style="flex:1" data-y>Löschen</button></div>`, { center: true });
     sh.querySelector("[data-n]").onclick = () => modal.close();
-    sh.querySelector("[data-y]").onclick = () => { store.reset(); setSound(P.settings.sound); fx.setSpeed(P.settings.speed); modal.close(); go("lobby"); };
+    sh.querySelector("[data-y]").onclick = () => { store.reset(); clearOwnSounds(); setSound(P.settings.sound); fx.setSpeed(P.settings.speed); modal.close(); go("lobby"); };
   };
 }
 

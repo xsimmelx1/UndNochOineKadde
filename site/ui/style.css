@@ -1068,3 +1068,16 @@ body:has(#screen.lobbyscr) #modal .sheet.wide { background: linear-gradient(180d
 @media (orientation: landscape) and (max-height: 520px) {
   .hand .c { bottom: calc(var(--ch) * -.35 + var(--safe-b)); }
 }
+/* Klänge anpassen */
+.tg .more { font-size: 24px; color: var(--ink3); padding: 0 6px; }
+.sfx-list { display: flex; flex-direction: column; margin-top: 8px; }
+.sfx-row { display: grid; grid-template-columns: 1fr auto minmax(200px, 250px); grid-template-areas: "t p seg" "own own own"; align-items: center; gap: 6px 10px; padding: 9px 2px; border-bottom: 1px solid var(--line); }
+.sfx-row:last-child { border-bottom: 0; }
+.sfx-t { grid-area: t; min-width: 0; } .sfx-t b { display: block; font-size: 15px; } .sfx-t small { display: block; font-size: 12.5px; line-height: 1.3; color: var(--ink3); overflow-wrap: anywhere; }
+.sfx-row.own .sfx-t small { color: var(--ink2); } .sfx-row.off .sfx-t { opacity: .6; }
+.sfx-play { grid-area: p; width: 38px; height: 38px; font-size: 15px; } .sfx-play:disabled { opacity: .35; }
+.sfx-seg { grid-area: seg; } .sfx-seg button { padding: 7px 4px; font-size: 13px; }
+.sfx-own { grid-area: own; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; color: var(--ink2); }
+.sfx-own label { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 200px; } .sfx-own input { flex: 1; accent-color: var(--accent, #ffc23d); }
+.sfx-own output { min-width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
+@media (max-width: 560px) { .sfx-row { grid-template-columns: 1fr auto; grid-template-areas: "t p" "seg seg" "own own"; } }
