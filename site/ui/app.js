@@ -74,6 +74,21 @@ addEventListener("storage", e => { if (e.key === store.STORE_KEY) location.reloa
 
 window.addEventListener("hashchange", route);
 document.addEventListener("pointerdown", unlock, { once: true });
+
+// ---------- Vollbild ----------
+// Handy-Browser: beim ersten Tippen (und nach dem Verlassen beim nächsten) ins Vollbild, dazu quer festhalten.
+// Braucht eine echte Nutzergeste – pointerdown zählt bei Touch nicht, darum pointerup. Installiert (display fullscreen) nicht nötig.
+const fsRoot = document.documentElement;
+const fsReq = fsRoot.requestFullscreen || fsRoot.webkitRequestFullscreen;
+const fsOn = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+const fsApp = () => matchMedia("(display-mode: fullscreen)").matches;
+const fsTouch = matchMedia("(pointer: coarse)").matches;
+function enterFs() {
+  if (!fsReq || fsOn() || fsApp()) return;
+  try { Promise.resolve(fsReq.call(fsRoot, { navigationUI: "hide" })).then(() => { try { screen.orientation?.lock?.("landscape")?.catch(() => {}); } catch { /* nicht unterstützt */ } }, () => {}); } catch { /* abgelehnt */ }
+}
+function exitFs() { if (!fsOn()) return; try { Promise.resolve((document.exitFullscreen || document.webkitExitFullscreen).call(document)).catch(() => {}); } catch { /* egal */ } }
+if (fsReq && fsTouch) document.addEventListener("pointerup", () => { if (P.settings.fullscreen) enterFs(); }, true);
 setSound(P.settings.sound); fx.setSpeed(P.settings.speed);
 
 function route() {
@@ -428,7 +443,9 @@ function settings() {
     <div class="toggles">
       <button class="tg ${st.sound ? "on" : ""}" data-k="sound"><div><b>Ton</b><small>Klänge beim Legen, Ziehen, Gewinnen</small></div><span class="sw"></span></button>
       <button class="tg ${st.chat ? "on" : ""}" data-k="chat"><div><b>Sprüche der Bots</b><small>Bots kommentieren das Spiel und antworten auf deine Sprüche</small></div><span class="sw"></span></button>
+      ${fsReq && !fsApp() ? `<button class="tg ${st.fullscreen ? "on" : ""}" data-k="fullscreen"><div><b>Vollbild</b><small>Im Handy-Browser ohne Adress- und Statusleiste, quer festgehalten</small></div><span class="sw"></span></button>` : ""}
     </div>
+    ${!fsReq && !fsApp() && !navigator.standalone ? `<p class="hint-s">Vollbild auf dem iPhone: in Safari „Teilen“ → „Zum Home-Bildschirm“, dann startet UNOK ohne Browserleiste.</p>` : ""}
     <h3>Tisch</h3><div class="seg" data-seg="theme">${[["stube", "Wohnzimmer"], ["wiese", "Wiese"], ["arena", "Arena"], ["nacht", "Nacht"]].map(([v, l]) => `<button class="${st.theme === v ? "sel" : ""}" data-v="${v}">${l}</button>`).join("")}</div>
     <p class="hint-s">Der Tisch steht im Wohnzimmer, im Garten, in der Arena oder bei Nacht unter einer Lampe.</p>
     <h3>Tempo</h3><div class="seg" data-seg="speed">${["normal", "schnell"].map(v => `<button class="${st.speed === v ? "sel" : ""}" data-v="${v}">${v[0].toUpperCase() + v.slice(1)}</button>`).join("")}</div>
@@ -442,7 +459,7 @@ function settings() {
     <input type="file" id="file" accept="application/json,.json" hidden>
     <h3>Datenschutz</h3><p>UNOK sammelt keine Daten, hat keine Werbung und kein Tracking. Es gibt kein Konto. Der Spielstand bleibt im Speicher dieses Browsers bzw. dieser App.</p>
     <h3>Lizenzen</h3><p>Eigener Code und eigene Grafik. Schrift „Fredoka“ unter SIL Open Font License 1.1. Klänge: Aufnahmen von Kenney (kenney.nl) unter CC0.</p><p><button class="btn ghost small" data-lic>Lizenztexte anzeigen</button></p>
-    <p class="note">UNOK – UndNochOineKadde · Version 0.18.3</p>`);
+    <p class="note">UNOK – UndNochOineKadde · Version 0.18.4</p>`);
   s.querySelector("[data-lic]").onclick = async () => {
     let txt = "";
     for (const f of ["assets/LIZENZEN.txt", "assets/fonts/OFL.txt"]) { try { txt += (await (await fetch(f)).text()) + "\n\n"; } catch { /* offline ohne Cache */ } }
@@ -451,7 +468,7 @@ function settings() {
   };
   s.querySelector("#nm").oninput = e => { P.name = e.target.value.trim().slice(0, 16) || "Du"; save(); };
   s.querySelector("#ps").onchange = e => { st.playerSeed = e.target.value.trim(); save(); };
-  s.querySelectorAll("[data-k]").forEach(b => b.onclick = () => { const k = b.dataset.k; st[k] = !st[k]; b.classList.toggle("on", st[k]); setSound(st.sound); save(); if (st.sound) snd("click"); });
+  s.querySelectorAll("[data-k]").forEach(b => b.onclick = () => { const k = b.dataset.k; st[k] = !st[k]; b.classList.toggle("on", st[k]); setSound(st.sound); save(); if (k === "fullscreen") st.fullscreen ? enterFs() : exitFs(); if (st.sound) snd("click"); });
   s.querySelectorAll("[data-seg]").forEach(seg => seg.querySelectorAll("[data-v]").forEach(b => b.onclick = () => {
     const k = seg.dataset.seg, v = k === "turnTime" || k === "matchTime" ? +b.dataset.v : b.dataset.v; st[k] = v;
     seg.querySelectorAll("[data-v]").forEach(x => x.classList.toggle("sel", x === b)); fx.setSpeed(st.speed); document.body.dataset.theme = st.theme; save(); }));
