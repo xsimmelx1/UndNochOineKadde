@@ -213,3 +213,50 @@ test("Letzter Mensch verlässt die Partie: sie endet (Aufgeben), Raum wird aufge
   await W.run(LIMITS.doneKeep + 1000);
   assert.equal(W.store.size, 0);
 });
+
+test("Schlafen zwischen jedem Wecker: Zugzeit läuft trotzdem ab, untätige Spieler halten den Raum nicht auf", async () => {
+  const W = await world();
+  const cs = await lobby(W, ["Anna", "Ben"]);
+  await W.say(cs[0], { t: "start" });
+  const n0 = (await W.store.get("room")).log.length;
+  for (let i = 0; i < 300; i++) { await W.run(1000); await W.hibernate(); }      // 300 s, niemand tippt
+  const r = await W.store.get("room");
+  assert.ok(r.log.length > n0 + 5, `Partie steht: ${n0} → ${r.log.length}`);
+  assert.ok(r.auto[0] && r.auto[1], "Auto-Play nach zwei verpassten Zügen");
+});
+
+test("Aufgeben per act wird abgewiesen (beendete sonst die Partie für alle)", async () => {
+  const W = await world();
+  const cs = await lobby(W, ["Anna", "Ben"]);
+  await W.say(cs[0], { t: "start" });
+  await W.say(cs[1], { t: "act", a: { t: "resign" } });
+  assert.equal(W.hub.phase, "play"); assert.equal(last(cs[1], "reject").a.t, "resign");
+});
+
+test("Nach Ende und Schlafen zurückkommen: Endstand und Seed kommen trotzdem", async () => {
+  const W2 = await world(); const ds = await lobby(W2, ["Cleo", "Dora"]); await W2.say(ds[0], { t: "start" });
+  const ps = ds.map(c => Object.assign(player(W2, c), { c })); await play(W2, ps);
+  assert.equal(W2.hub.phase, "done");
+  const tokD = last(ds[1], "lobby").token; await W2.drop(ds[1]); await W2.hibernate();
+  const d2 = W2.connect("Dora"); await W2.say(d2, { t: "hello", name: "Dora", token: tokD });
+  assert.ok(last(d2, "start") && last(d2, "end") && last(d2, "ev").view.finished, "nichts bekommen");
+});
+
+test("„Selbst spielen“ wird gemeldet und gespeichert (übersteht das Schlafen)", async () => {
+  const W = await world();
+  const cs = await lobby(W, ["Anna", "Ben"]);
+  await W.say(cs[0], { t: "start" });
+  for (let i = 0; i < 200 && !(await W.store.get("room")).auto[1]; i++) await W.run(1000);
+  assert.ok((await W.store.get("room")).auto[1]);
+  const before = cs[1].inbox.length;
+  await W.say(cs[1], { t: "act", a: { t: "self" } });
+  assert.ok(cs[1].inbox.slice(before).some(m => m.t === "ev" && m.view.auto === false), "Sicht nicht geschickt");
+  assert.equal((await W.store.get("room")).auto[1], false, "nicht gespeichert");
+});
+
+test("Eine Verbindung bekommt nur einen Platz (zweites hello ohne token)", async () => {
+  const W = await world();
+  const [a] = await lobby(W, ["Anna"], { mode: "grund", n: 4 });
+  await W.say(a, { t: "hello", name: "Anna2" }); await W.say(a, { t: "hello", name: "Anna3" });
+  assert.equal(last(a, "lobby").seats.filter(Boolean).length, 1);
+});

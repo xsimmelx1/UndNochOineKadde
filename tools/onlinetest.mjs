@@ -57,12 +57,15 @@ try {
   check(anna && /Anna/.test(anna.nm) && /Online/.test(anna.badge) && bot && /Bot/.test(bot.badge), "Anna als Online-Spielerin, Platz 3 als Bot");
   check(anna?.pos === "pos-right" && bot?.pos === "pos-left", `Reihenfolge reihum vom eigenen Platz aus (Anna ${anna?.pos}, Bot ${bot?.pos})`);
 
-  // Browser spielt: spielbare Karte antippen, sonst Stapel; Farbrad bedienen – bis zur Ergebnisseite
-  let taps = 0;
+  // Browser spielt: spielbare Karte antippen, sonst Stapel; Farbrad bedienen – bis zur Ergebnisseite.
+  // Nach ein paar Zügen verlässt der Gastgeber die Partie (Nachricht ohne Ereignisse, oft mitten in einer Animation):
+  // ein Bot übernimmt, der Tisch darf dabei nicht stehen bleiben
+  let taps = 0, leftAt = Date.now() + 12000, hostLeft = false;
   const done = await until(async () => {
     const st = await b.q(`({ res: !!document.querySelector(".oresult"), color: !!document.querySelector("#modal:not([hidden]) .colors"),
       ok: document.querySelector("#hand .c.ok")?.dataset.id ?? null, draw: !!document.querySelector("#drawpile.can") })`);
     if (st.res) return true;
+    if (!hostLeft && Date.now() > leftAt) { hostLeft = true; A.leave(); }
     if (st.color) await b.q(`document.querySelector("#modal [data-c]")?.click(); true`);
     else if (st.ok != null) { await b.q(`document.querySelector('#hand .c[data-id="${st.ok}"]')?.click(); true`); taps++; }
     else if (st.draw) await b.q(`document.querySelector("#drawpile")?.click(); true`);
@@ -73,7 +76,9 @@ try {
   console.log("   Ergebnis", JSON.stringify(res));
   if (process.env.SHOT) await b.shot(process.env.SHOT + "/online-ergebnis.png");
   check(res.rows?.length === 3 && /Nachgerechnet/.test(res.fair || ""), "Rangliste mit drei Plätzen, Partie nachgerechnet ✔");
-  check(A.verified === true, "auch der Gastgeber hat nachgerechnet");
+  check(hostLeft, "Gastgeber hat mittendrin verlassen, Partie lief weiter");
+  const annaNow = await b.q(`document.querySelector('.oresult')?.textContent || ""`);
+  check(/Anna/.test(annaNow), "verlassener Platz bleibt in der Wertung (Bot hat zu Ende gespielt)");
   check(!b.realErrors().length, "keine Fehler " + JSON.stringify(b.realErrors()));
 } finally { A?.close(); await b.close?.(); srv.kill(); }
 console.log(bad ? `✘ ${bad} Probleme` : "✔ Online-Test bestanden"); process.exit(0);

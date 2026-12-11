@@ -57,11 +57,12 @@ export async function createHub(env) {
   const seatOf = token => (H?.seats || []).findIndex(x => x && x.token === token);
   const online = q => live().some(c => c.meta.seat === q);
   const saveHub = () => env.storage.put("hub", H);
-  const saveRoom = () => env.storage.put("room", room.save());
+  const saveRoom = () => env.storage.put("room", { ...room.save(), touched: H.touched });
 
   async function getRoom() {
-    if (room || H?.phase !== "play") return room;
+    if (room || (H?.phase !== "play" && H?.phase !== "done")) return room;
     const saved = await env.storage.get("room");
+    if (saved?.touched > (H.touched || 0)) H.touched = saved.touched;
     room = createRoom({ cfg: H.cfg, seed: H.seed, now: env.now(), turnTime: H.turnTime, restore: saved || { log: [] } });
     return room;
   }
@@ -120,9 +121,11 @@ export async function createHub(env) {
         case "start": return start(c);
         case "act": {
           if (H.phase !== "play") return c.send({ t: "err", why: "keine Partie" });
+          // Aufgeben beendete die Partie für alle – online heißt das „verlassen“ (ein Bot übernimmt)
+          if (m.a?.t === "resign") return c.send({ t: "reject", a: m.a });
           const r = await getRoom(), n0 = r.state.log.length, res = r.act(p, m.a, env.now());
           if (!res.ok) return c.send({ t: "reject", a: m.a });
-          await afterGame(res.ev, n0); await arm(); return;
+          await afterGame(res.ev, m.a?.t === "self" ? -1 : n0); await arm(); return;   // „Selbst spielen“: Sicht ändert sich ohne Zug
         }
         case "say": {
           if (!SAYINGS.includes(m.text) || env.now() - (sayAt[p] || 0) < SAY_CD) return;
@@ -154,6 +157,8 @@ export async function createHub(env) {
 
   async function hello(c, m) {
     const name = clean(m.name, LIMITS.name) || "Gast";
+    if (c.meta?.token != null && seatOf(c.meta.token) >= 0) m = { ...m, token: c.meta.token };   // hat schon einen Platz: kein zweiter
+    if (env.conns().filter(x => !x.closed).length > H.seats.length + 4) { c.send({ t: "err", why: "voll" }); return c.close(4002, "zu viele Verbindungen"); }
     let p = typeof m.token === "string" ? seatOf(m.token) : -1;
     if (p >= 0) {                                          // zurück auf den eigenen Platz (auch mitten in der Partie)
       for (const o of live()) if (o !== c && o.meta.seat === p) { o.meta = {}; o.close(4001, "anderswo verbunden"); }

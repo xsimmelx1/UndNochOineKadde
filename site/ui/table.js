@@ -115,6 +115,7 @@ const facade = v => ({ ...v, cfg: T.cfg, cards: T.cl.cards, discard: v.top });
 function syncClock(v, age = 0) {
   if (!T || !T.cfg.matchTime) return;
   if (v.clockLeft != null) T.clockLeft = Math.max(0, v.clockLeft - age);
+  T.clockEnd = Date.now() + T.clockLeft;                          // online zählt die Uhr nach der Wanduhr (auch nach dem Hintergrund)
   T.clockOn = !T.dealing && v.discardN > 0;
 }
 // Raumzeit steht, solange pausiert ist oder noch ausgeteilt wird
@@ -132,7 +133,7 @@ function onMsg(m) {
 function take(m) {
   const ev = T.cl.take(m), v = T.cl.view, age = T.online ? Date.now() - m.at : 0;   // online laufen Uhr und Zugzeit inzwischen weiter
   T.s = facade(v); syncClock(v, age);
-  T.turnOn = v.turnLeft != null; T.turnLeft = Math.max(0, (v.turnLeft ?? 0) - age); T.turnNew = true;
+  T.turnOn = v.turnLeft != null; T.turnLeft = Math.max(0, (v.turnLeft ?? 0) - age); T.turnNew = true; T.turnAt = Date.now();
   setAutoplay(!!v.auto);
   try { T.opts.onAction?.(T.link.save()); } catch (err) { console.error(err); }
   // nur die Sicht hat sich geändert (z. B. „Selbst spielen“) und es läuft noch eine Animation: nicht abbrechen –
@@ -627,6 +628,7 @@ async function run(ev) {
   if (t.queue.length) {
     // Rückstand (z. B. nach dem Hintergrund): ältere Nachrichten nur übernehmen, die letzten zwei abspielen
     while (t.queue.length > 2) t.cl.take(t.queue.shift());
+    t.busy = false;                                               // sonst bliebe eine Nachricht ohne Ereignisse hängen
     return take(t.queue.shift());
   }
   t.busy = false; t.ready = true;
@@ -683,6 +685,7 @@ function turnClock(s) {
   if (!T.turnOn || s.out[ME]) { tm.hidden = true; return; }
   let secs = T.opts.settings?.turnTime || 10;
   if (finalMinute()) secs = Math.min(secs, 6);                     // letzte Minute: 5 (+1) s wie im Original
+  if (T.turnNew && T.online) T.turnLeft = Math.max(0, T.turnLeft - (Date.now() - T.turnAt));   // online lief die Zeit während der Animation weiter
   if (T.turnNew) { T.turnNew = false; T.turnSecs = Math.max(secs, Math.ceil(T.turnLeft / 1000)); T.hurried = T.turnLeft <= T.turnSecs * 1000 - 5000; }
   secs = T.turnSecs || secs;
   tm.hidden = false; tm.querySelector("span").textContent = Math.ceil(T.turnLeft / 1000);
@@ -805,7 +808,7 @@ function startClock() {
     const now = Date.now(), dt = Math.min(500, now - last); last = now;
     if (!T || !T.clockOn || (T.paused && !T.online) || T.s.finished || !T.clockLeft) return;
     const before = T.clockLeft;
-    T.clockLeft = Math.max(0, T.clockLeft - dt);
+    T.clockLeft = T.online ? Math.max(0, T.clockEnd - now) : Math.max(0, T.clockLeft - dt);
     renderClock();
     if (before > 60000 && T.clockLeft <= 60000 && T.s.cfg.matchTime > 60) { fx.bubble("Letzte Minute!", fx.rectOf($("#clock")), "red", 1600); snd("minute"); }
     const sec = Math.ceil(T.clockLeft / 1000);

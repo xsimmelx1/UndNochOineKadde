@@ -68,7 +68,10 @@ export function createRoom({ cfg, seed, botSeed = seed, now = 0, turnTime = 0, t
     clockStart: restore?.clockStart ?? null,
     timeouts: restore?.timeouts ? [...restore.timeouts] : Array(n).fill(0),
     auto: restore?.auto ? [...restore.auto] : Array(n).fill(false),
-    jobs: new Map(), lo: null, loId: restore?.loId ?? 0, loAt: restore?.loAt ?? 0,
+    // gespeicherte Aufträge behalten ihren Zeitpunkt (Zugzeit, Bot-Bedenkzeit): sonst begänne nach jedem Aufwachen
+    // des Servers alles von vorn, und ein untätiger Spieler hielte den Raum für immer auf
+    jobs: new Map(Array.isArray(restore?.jobs) ? restore.jobs.filter(x => Array.isArray(x) && typeof x[0] === "string" && x[1] && typeof x[1] === "object").map(([k, j]) => [k, { ...j }]) : []),
+    lo: null, loId: restore?.loId ?? 0, loAt: restore?.loAt ?? 0,
   };
   if (restore && s.lastOpen) R.lo = s.lastOpen;
   const isBot = p => !!levels[p];
@@ -164,6 +167,7 @@ export function createRoom({ cfg, seed, botSeed = seed, now = 0, turnTime = 0, t
         for (const [k, j] of R.jobs) if ((j.kind === "auto" || j.kind === "timeout") && j.p === p) R.jobs.delete(k);
         plan(now); return { ok: true, ev: room.tick(now) };
       }
+      if (isBot(p)) return { ok: false, ev: [] };                     // für einen Bot-Platz zieht nur der Raum
       const clean = sanitize(s, p, a);
       if (!clean) return { ok: false, ev: [] };
       if (!isBot(p)) { R.timeouts[p] = 0; R.auto[p] = false; }       // selbst gespielt: Auto-Play aus
@@ -210,7 +214,7 @@ export function createRoom({ cfg, seed, botSeed = seed, now = 0, turnTime = 0, t
       return v;
     },
     // zum Speichern (z. B. im Server-Speicher): aus Seed + Protokoll lässt sich alles wieder aufbauen
-    save: () => ({ log: s.log.map(a => ({ ...a })), bots: cfg.players.map((x, q) => (!x.bot && levels[q] ? levels[q] : null)), readyAt: R.readyAt, clockStart: R.clockStart, timeouts: [...R.timeouts], auto: [...R.auto], loId: R.loId, loAt: R.loAt }),
+    save: () => ({ log: s.log.map(a => ({ ...a })), jobs: [...R.jobs].map(([k, j]) => [k, { ...j }]), bots: cfg.players.map((x, q) => (!x.bot && levels[q] ? levels[q] : null)), readyAt: R.readyAt, clockStart: R.clockStart, timeouts: [...R.timeouts], auto: [...R.auto], loId: R.loId, loAt: R.loAt }),
   };
   return room;
 }

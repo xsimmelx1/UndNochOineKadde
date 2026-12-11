@@ -4,6 +4,7 @@
 // Server-Seed, Spieler-Seeds und Protokoll nachgerechnet (fair: der Server kannte das Deck nicht vorher allein).
 import { newGame, apply } from "./game.js";
 import { sha256Hex } from "./rng.js";
+import { sanitize } from "./room.js";
 
 const FINAL = new Set([4000, 4001, 4002, 4003, 4004]);       // Raum zu, anderswo verbunden, voll, läuft schon, unbekannt
 
@@ -17,9 +18,10 @@ export async function createRoomOnServer(base, opts) {
 export function connectRoom({ base, code, name, token = null, seed = null, WS = globalThis.WebSocket }) {
   const url = base.replace(/^http/, "ws").replace(/\/$/, "") + `/api/rooms/${code}/ws`;
   const subs = new Set(), tableSubs = new Set();
-  let ws = null, tries = 0, closedByUs = false, retry = null, everOpen = false;
+  let ws = null, tries = 0, closedByUs = false, retry = null, everOpen = false, seedSent = false;
   const R = {
     code, state: "connecting", lobby: null, token, you: null, start: null, view: null, end: null, final: null, verified: null, error: null,
+    commit0: null,                                           // erster gesehener Fingerabdruck – erst danach geht der eigene Seed raus
     on(f) { subs.add(f); return () => subs.delete(f); },
     send(m) { if (ws?.readyState === 1) { ws.send(JSON.stringify(m)); return true; } return false; },
     startGame: () => R.send({ t: "start" }),
@@ -61,11 +63,13 @@ export function connectRoom({ base, code, name, token = null, seed = null, WS = 
   }
   async function verify(end) {
     try {
-      const okCommit = (await sha256Hex(end.serverSeed)) === end.commit && end.commit === R.start?.commit;
+      const okCommit = (await sha256Hex(end.serverSeed)) === end.commit && end.commit === R.start?.commit && end.commit === R.commit0;
       const okSeed = (await sha256Hex(`${end.serverSeed}:${end.playerSeeds.filter(Boolean).join(",")}:1`)) === end.seed;
-      const { s } = newGame({ ...R.start.cfg, snap: false }, end.seed); for (const a of end.log) apply(s, a);
+      // jeden Zug nach den Regeln prüfen (apply allein protokolliert auch Unerlaubtes); lapse/timeup setzt nur der Raum
+      const { s } = newGame({ ...R.start.cfg, snap: false }, end.seed); let legalOk = true;
+      for (const a of end.log) { if (a.t !== "lapse" && a.t !== "timeup" && !sanitize(s, a.p, a)) legalOk = false; apply(s, a); }
       const mine = seed == null || end.playerSeeds[R.you] === seed;
-      R.final = s; R.verified = okCommit && okSeed && s.finished && mine;
+      R.final = s; R.verified = okCommit && okSeed && legalOk && s.finished && mine;
     } catch (e) { console.error(e); R.verified = false; }
     tell({ t: "verified", ok: R.verified });
   }
@@ -73,12 +77,18 @@ export function connectRoom({ base, code, name, token = null, seed = null, WS = 
   function connect() {
     R.state = R.start ? "play" : "connecting";
     try { ws = new WS(url); } catch (e) { R.error = "Verbindung"; R.state = "error"; tell({ t: "state" }); return; }
-    ws.onopen = () => { tries = 0; everOpen = true; ws.send(JSON.stringify({ t: "hello", name, token: R.token, seed })); };
+    ws.onopen = () => { everOpen = true; ws.send(JSON.stringify({ t: "hello", name, token: R.token })); };
     ws.onmessage = ev => {
       let m; try { m = JSON.parse(ev.data); } catch { return; }
+      tries = 0;                                             // erst eine Antwort zählt als gelungene Verbindung
       switch (m.t) {
-        case "lobby": R.state = "lobby"; R.lobby = m; R.you = m.you; R.token = m.token; break;
+        case "lobby":
+          R.state = "lobby"; R.lobby = m; R.you = m.you; R.token = m.token; R.commit0 ??= m.commit;
+          // Fairness: der eigene Seed erst, nachdem der Fingerabdruck des Server-Seeds feststeht
+          if (!seedSent && seed && m.commit === R.commit0) { seedSent = true; R.send({ t: "seed", seed }); }
+          break;
         case "start":
+          R.commit0 ??= m.commit;                            // erst mitten in der Partie verbunden: Fingerabdruck vom Start
           if (R.start) { R.you = m.you; break; }             // nach dem Wiederverbinden: gleiche Partie
           R.start = m; R.you = m.you; R.state = "play"; R.link = makeLink(); break;
         case "ev": R.view = m.view; R.viewAt = m.at = Date.now(); toTable(m); break;
@@ -95,6 +105,8 @@ export function connectRoom({ base, code, name, token = null, seed = null, WS = 
       if (FINAL.has(ev.code) || R.state === "done") { R.state = R.state === "done" ? "done" : "closed"; R.error ??= ev.reason || "geschlossen"; tell({ t: "state" }); return; }
       // nie verbunden (Raum unbekannt, Server nicht da): nach drei Versuchen aufgeben
       if (!everOpen && tries >= 2) { R.state = "closed"; R.error ??= "nicht erreichbar"; tell({ t: "state" }); return; }
+      // lange keine Antwort mehr (Raum gelöscht, Server weg): aufgeben statt ewig weiter zu versuchen
+      if (tries >= 8) { R.state = "closed"; R.error ??= "Verbindung verloren"; tell({ t: "state" }); return; }
       R.state = "reconnecting"; tell({ t: "state" });
       retry = setTimeout(connect, Math.min(8000, 500 * 2 ** tries++));
     };

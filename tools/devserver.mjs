@@ -17,7 +17,7 @@ async function roomFor(code, create) {
   let R = rooms.get(code);
   if (!R && create) {
     const store = new Map(), conns = [];
-    R = { conns, timer: null };
+    R = { conns, timer: null, chain: Promise.resolve() };          // alle Nachrichten eines Raums nacheinander (wie ein Durable Object)
     R.hub = await createHub({
       storage: { get: async k => (store.has(k) ? structuredClone(store.get(k)) : undefined), put: async (k, v) => { store.set(k, structuredClone(v)); },
         delete: async k => store.delete(k), deleteAll: async () => { store.clear(); rooms.delete(code); } },
@@ -45,9 +45,8 @@ function wsConn(sock, R) {
     close(code = 1000) { if (c.closed) return; c.closed = true; try { sock.end(Buffer.from([0x88, 2, code >> 8, code & 255])); } catch { } },
   };
   R.conns.push(c);
-  const gone = () => { if (c.closedSeen) return; c.closedSeen = true; c.closed = true; const i = R.conns.indexOf(c); if (i >= 0) R.conns.splice(i, 1); chain = chain.then(() => R.hub.close(c)).catch(e => console.error(e)); };
-  let chain = Promise.resolve();                         // Nachrichten streng nacheinander an den Hub
-  const deliver = m => { chain = chain.then(() => R.hub.message(c, m)).catch(e => console.error(e)); };
+  const gone = () => { if (c.closedSeen) return; c.closedSeen = true; c.closed = true; const i = R.conns.indexOf(c); if (i >= 0) R.conns.splice(i, 1); R.chain = R.chain.then(() => R.hub.close(c)).catch(e => console.error(e)); };
+  const deliver = m => { R.chain = R.chain.then(() => R.hub.message(c, m)).catch(e => console.error(e)); };
   sock.on("data", d => {
     buf = Buffer.concat([buf, d]);
     while (buf.length >= 2) {
