@@ -14,7 +14,7 @@
 //   { t: "start" }                        nur Gastgeber, nur in der Lobby
 //   { t: "act", a }                       Zug (der Raum prüft alles)
 //   { t: "say", text }                    Spruch aus der festen Liste
-//   { t: "leave" }                        Platz in der Lobby freigeben
+//   { t: "leave" }                        Lobby: Platz freigeben · Partie: verlassen, ein Bot übernimmt (der Letzte gibt auf)
 // Server → Client:
 //   { t: "lobby", code, mode, n, matchTime, commit, seats: [{ name, online } | null], you, host, token }
 //   { t: "start", cfg, names, levels, you, commit }       danach { t: "ev", ev, view } wie bei localLink
@@ -115,7 +115,8 @@ export async function createHub(env) {
       const p = c.meta.seat;
       switch (m.t) {
         case "seed": if (H.phase === "lobby" && isHex(m.seed, 16)) { H.seeds[p] = m.seed; await saveHub(); } return;
-        case "leave": if (H.phase === "lobby") { H.seats[p] = null; H.seeds[p] = null; if (H.host === p) H.host = H.seats.findIndex(Boolean); c.meta = {}; await saveHub(); lobbyAll(); c.close(1000, "verlassen"); } return;
+        case "leave": if (H.phase === "play") return quit(c, p);
+          if (H.phase === "lobby") { H.seats[p] = null; H.seeds[p] = null; if (H.host === p) H.host = H.seats.findIndex(Boolean); c.meta = {}; await saveHub(); lobbyAll(); c.close(1000, "verlassen"); } return;
         case "start": return start(c);
         case "act": {
           if (H.phase !== "play") return c.send({ t: "err", why: "keine Partie" });
@@ -174,6 +175,18 @@ export async function createHub(env) {
     if (H.phase === "done") c.send({ t: "end", serverSeed: H.serverSeed, playerSeeds: H.seeds, seed: H.seed, commit: H.commit, log: r.state.log });
   }
 
+  // Partie verlassen: ein Bot spielt den Platz weiter. Geht der letzte Mensch, endet die Partie (Aufgeben).
+  async function quit(c, p) {
+    const r = await getRoom(), n0 = r.state.log.length, now = env.now();
+    let ev;
+    if (r.humans.length <= 1) ev = r.act(p, { t: "resign" }, now).ev;
+    else { ev = r.toBot(p, H.opts.bot, now); H.cfg.players[p] = { ...H.cfg.players[p], left: true }; }
+    H.seats[p] = null; c.meta = {}; await saveHub();               // erst danach speichern: der alte Schlüssel gilt nicht mehr
+    for (const x of live()) if (x !== c) x.send({ t: "left", p });
+    c.close(1000, "verlassen");
+    await afterGame(ev, n0 - 1);                                 // immer melden (Sitz ist jetzt Bot)
+    await arm();
+  }
   async function start(c) {
     if (H.phase !== "lobby") return c.send({ t: "err", why: "läuft schon" });
     if (c.meta.seat !== H.host) return c.send({ t: "err", why: "nur Gastgeber" });

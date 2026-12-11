@@ -14,6 +14,7 @@ import { buildDeck, KIND_NAMES, KIND_HELP, cardPoints, COLOR_NAMES, isWild } fro
 import { cardSvg, LOGO_SVG, PAL, installDefs, shapeSvg, setBack, backSvg } from "./cardart.js";
 import { COSMETICS, MAT_COLORS, FACES, faceSeed, lookOf, unlockedSet, newlyUnlocked, isUnlocked, KIND_NAMES as COS_NAMES } from "../engine/cosmetics.js";
 import { startTable, stopTable, rulesHtml, tableState, tableClock, tableSave, warmCards } from "./table.js";
+import { onlinePage, onlineTable, onlineReady } from "./online.js";
 import * as store from "./store.js";
 import * as fx from "./fx.js";
 import * as modal from "./modal.js";
@@ -93,6 +94,8 @@ function pageLayout(s) {
   }
 }
 const backLink = `<button class="back" data-go="lobby">‹ Zurück</button>`;
+// Hilfen für ausgelagerte Seiten (online.js)
+const ui = { screen: (...a) => screen(...a), topbar: (...a) => topbar(...a), go: r => go(r), esc, backLink, get P() { return P; } };
 let saveWarned = false;
 function save() { if (store.save()) { saveWarned = false; return; } if (!saveWarned) { saveWarned = true; fx.toast("Speichern im Browser nicht möglich – Spielstand geht beim Schließen verloren.", 5000); } }
 // Zweiter Tab/zweites Fenster hat gespeichert: neu laden, damit kein alter Stand zurückgeschrieben wird
@@ -125,7 +128,8 @@ function route() {
   if (r !== "tisch") { stopTable(); modal.close(); }
   if (r.startsWith("raetsel-")) return puzzleView(r.slice(8));
   if (r === "sammlung") return collection();
-  ({ lobby, profil, regeln, fair: fairness, einst: settings, klaenge: sounds, turnier, trophaeen, raetsel: puzzleList, tisch: () => (tableState() ? null : resume() || redirect("lobby")) }[r] || lobby)();
+  if (r === "online" || r.startsWith("online-")) return onlinePage(ui, r.slice(6));
+  ({ lobby, profil, regeln, fair: fairness, einst: settings, klaenge: sounds, turnier, trophaeen, raetsel: puzzleList, tisch: () => (tableState() ? null : onlineTable(ui) || resume() || redirect("lobby")) }[r] || lobby)();
 }
 
 // ---------- Lobby ----------
@@ -160,6 +164,7 @@ function lobby() {
     </div>
     <h2 class="lb-h">Spielen</h2><div class="modes">${modes}</div>
     <nav class="tiles" aria-label="Bereiche">
+      ${onlineReady() ? `<button class="tile" data-go="online">${ICON.user}Mit Freunden</button>` : ""}
       <button class="tile" data-go="turnier">${ICON.cup}Turnier</button>
       <button class="tile" data-go="trophaeen">${ICON.road}Trophäen</button>
       <button class="tile" data-go="profil">${ICON.user}Profil</button>
@@ -867,7 +872,7 @@ function settings() {
     <input type="file" id="file" accept="application/json,.json" hidden>
     <h3>Über UNOK</h3><p><b>Datenschutz:</b> UNOK sammelt keine Daten, hat keine Werbung und kein Tracking. Es gibt kein Konto. Der Spielstand bleibt im Speicher dieses Browsers bzw. dieser App.</p>
     <p><b>Lizenzen:</b> Eigener Code und eigene Grafik. Schrift „Fredoka“ unter SIL Open Font License 1.1. Klänge: Aufnahmen von Kenney (kenney.nl) unter CC0.</p><p><button class="btn ghost small" data-lic>Lizenztexte anzeigen</button></p>
-    <p class="note">UNOK – UndNochOineKadde · Version 0.27.1</p>`);
+    <p class="note">UNOK – UndNochOineKadde · Version 0.28.0</p>`);
   s.querySelector("[data-lic]").onclick = async () => {
     let txt = "";
     for (const f of ["assets/LIZENZEN.txt", "assets/fonts/OFL.txt"]) { try { txt += (await (await fetch(f)).text()) + "\n\n"; } catch { /* offline ohne Cache */ } }

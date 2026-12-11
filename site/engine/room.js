@@ -51,6 +51,8 @@ export function sanitize(s, p, a) {
 export function createRoom({ cfg, seed, botSeed = seed, now = 0, turnTime = 0, times = {}, restore = null }) {
   const T = { ...ROOM_TIMES, ...times };
   const levels = cfg.players.map(x => x.bot || null);                // null = Mensch
+  // online: wer die Partie verlässt, wird durch einen Bot ersetzt (bleibt beim Speichern erhalten)
+  if (Array.isArray(restore?.bots)) restore.bots.forEach((lv, q) => { if (lv && q < levels.length && !levels[q]) levels[q] = String(lv); });
   const n = cfg.players.length;
   // Zugzeit ist nur allein gegen Bots ohne Partie-Uhr abschaltbar: mit Uhr oder mehreren Menschen gilt immer eine
   // (sonst könnte einer die Uhr bzw. die anderen durch Nichtstun aufhalten)
@@ -188,6 +190,14 @@ export function createRoom({ cfg, seed, botSeed = seed, now = 0, turnTime = 0, t
       for (const j of R.jobs.values()) if (j.kind !== "none" && j.kind !== "timeup") j.at += ms;
       if (s.lastOpen) R.loAt += ms;
     },
+    // Platz an einen Bot geben (Spieler hat die Online-Partie verlassen); Auto-Play/Zugzeit-Aufträge weichen den Bot-Aufträgen
+    toBot(p, lv, now) {
+      if (!INT(p) || p < 0 || p >= n || isBot(p) || s.finished) return [];
+      levels[p] = lv; R.auto[p] = false; R.timeouts[p] = 0;
+      for (const [k, j] of R.jobs) if (((j.kind === "auto" || j.kind === "timeout") && j.p === p) || (j.kind === "act" && j.a?.p === p)) R.jobs.delete(k);
+      plan(now); return room.tick(now);
+    },
+    get humans() { return levels.map((x, q) => (x ? -1 : q)).filter(q => q >= 0); },
     nextAt() { let t = Infinity; for (const j of R.jobs.values()) if (j.kind !== "none" && j.at < t) t = j.at; return t; },
     outFor: (ev, p) => eventsFor(ev, s, p),
     // Sicht für Sitz p samt Uhren (Restzeiten in ms)
@@ -200,7 +210,7 @@ export function createRoom({ cfg, seed, botSeed = seed, now = 0, turnTime = 0, t
       return v;
     },
     // zum Speichern (z. B. im Server-Speicher): aus Seed + Protokoll lässt sich alles wieder aufbauen
-    save: () => ({ log: s.log.map(a => ({ ...a })), readyAt: R.readyAt, clockStart: R.clockStart, timeouts: [...R.timeouts], auto: [...R.auto], loId: R.loId, loAt: R.loAt }),
+    save: () => ({ log: s.log.map(a => ({ ...a })), bots: cfg.players.map((x, q) => (!x.bot && levels[q] ? levels[q] : null)), readyAt: R.readyAt, clockStart: R.clockStart, timeouts: [...R.timeouts], auto: [...R.auto], loId: R.loId, loAt: R.loAt }),
   };
   return room;
 }

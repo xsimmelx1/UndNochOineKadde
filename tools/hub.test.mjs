@@ -183,3 +183,33 @@ test("Aufräumen: leere Lobby nach 30 min, beendete Partie nach 30 min weg", asy
   await W.run(LIMITS.lobbyIdle + 1000);
   assert.equal(W.store.size, 0); assert.equal(W.hub.exists, false);
 });
+
+test("Partie verlassen: Bot übernimmt (auch nach dem Schlafen), die anderen spielen zu Ende; der Letzte gibt auf", async () => {
+  const W = await world();
+  const cs = await lobby(W, ["Anna", "Ben", "Cleo"]);
+  await W.say(cs[0], { t: "start" });
+  const ps = cs.map(c => Object.assign(player(W, c), { c }));
+  await play(W, ps, { maxSteps: 8 });
+  assert.equal(W.hub.phase, "play");
+  await W.say(cs[1], { t: "leave" });
+  assert.equal(cs[1].closed, true); assert.ok(last(cs[0], "left"), "andere erfahren es");
+  assert.equal((await W.store.get("room")).bots[1], "mittel");
+  await W.hibernate();
+  assert.equal((await W.store.get("room")).bots[1], "mittel");
+  const back = W.connect("Ben"); await W.say(back, { t: "hello", name: "Ben", token: last(cs[1], "lobby").token });
+  assert.equal(back.closed, true, "verlassener Platz ist nicht mehr seiner");
+  await play(W, [ps[0], ps[2]]);
+  assert.equal(W.hub.phase, "done");
+  const end = last(cs[0], "end");
+  assert.ok(!end.log.some((a, i) => i > 0 && a.p === 1 && a.t === "resign"), "verlassen ist kein Aufgeben");
+});
+
+test("Letzter Mensch verlässt die Partie: sie endet (Aufgeben), Raum wird aufgeräumt", async () => {
+  const W = await world();
+  const cs = await lobby(W, ["Anna", "Ben"]);
+  await W.say(cs[0], { t: "start" });
+  await W.say(cs[1], { t: "leave" }); assert.equal(W.hub.phase, "play");
+  await W.say(cs[0], { t: "leave" }); assert.equal(W.hub.phase, "done");
+  await W.run(LIMITS.doneKeep + 1000);
+  assert.equal(W.store.size, 0);
+});

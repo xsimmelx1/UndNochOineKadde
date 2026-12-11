@@ -10,7 +10,7 @@ import { play as snd } from "./sound.js";
 import * as modal from "./modal.js";
 import { faceSvg } from "./avatar.js";
 
-const ME = 0;
+let ME = 0;                                                // eigener Platz (offline immer 0, online der vom Server)
 const BOT_NAMES = ["Ada", "Bo", "Cem", "Dana", "Emil", "Fia", "Gus", "Hanna", "Ivo", "Juna", "Kai", "Lio"];
 const HAND_K = 1.4;                                        // eigene Karten im Verhältnis zur Ablage-Grundgröße (CSS: .hand .c)
 const THEMES = ["stube", "wiese", "arena", "nacht"];
@@ -78,6 +78,7 @@ let T = null;   // aktueller Tisch
 // Verbindung (engine/link.js). Der Tisch kennt nur, was dieser Sitz sehen darf (engine/client.js) – genau wie später online.
 export function startTable(opts) {
   stopTable();
+  ME = opts.me ?? 0;
   const cfg = { ...opts.cfg, snap: true };
   let restore = opts.restore?.log?.length ? opts.restore : opts.resumeLog?.length ? legacyRestore(cfg, opts) : null;
   // nach dem Neuladen spielst du wieder selbst (wie bisher): Auto-Play und verpasste Züge zurücksetzen
@@ -85,12 +86,15 @@ export function startTable(opts) {
   // Wartezeiten wie früher am Tisch: mit dem Spieltempo skaliert; Bots denken erst, wenn die Animation fertig ist (link.busy)
   const P = ms => fx.pace(ms);
   const times = { intro: 0, grace: 0, think: [P(500), P(1000)], jumpHuman: [P(1500), P(2700)], jumpBot: [P(300), P(600)], autoDraw: P(900), auto: P(1600) };
-  const link = localLink({ cfg, seed: opts.seed, seat: ME, turnTime: opts.settings?.turnTime || 0, times, restore });
+  // online (opts.link aus engine/remote.js): der Server führt den Raum, sein Platz ist immer Sitz 0 dieses Tisches – die
+  // Plätze sind dafür so gedreht, dass der eigene vorne liegt (seatOf/seatIn in app.js)
+  const online = !!opts.link;
+  const link = opts.link || localLink({ cfg, seed: opts.seed, seat: ME, turnTime: opts.settings?.turnTime || 0, times, restore });
   const cl = createClient({ cfg });
-  T = { link, cl, cfg, s: null, opts, n: cfg.players.length, gen: 0, timers: [], busy: false, handEls: new Map(), turnTimer: null,
+  T = { link, cl, cfg, online, queue: [], s: null, opts, n: cfg.players.length, gen: 0, timers: [], busy: false, handEls: new Map(), turnTimer: null,
     paused: false, deferred: [], pendingAdvance: false, turnKey: null, turnLeft: 0, turnNew: false, autoplay: false, sayAt: {}, discFrom: new Map(),
     // neue Partie: Raumzeit steht beim Austeilen (Uhr erst ab der Startkarte, Ereignis „start“)
-    dealing: !restore, clockLeft: cfg.matchTime ? cfg.matchTime * 1000 : 0, clockOn: false, clockTimer: null };
+    dealing: !online && !restore, clockLeft: cfg.matchTime ? cfg.matchTime * 1000 : 0, clockOn: false, clockTimer: null };
   cl.view = link.view(); T.s = facade(cl.view); syncClock(cl.view);
   buildDom();
   if (cfg.matchTime) startClock();
@@ -108,9 +112,9 @@ function legacyRestore(cfg, opts) {
 }
 // Sitz-Sicht in der Form, die der Tisch vom vollen Spielstand gewohnt ist (fremde Hände: nur Anzahl, Ablage: die obersten Karten)
 const facade = v => ({ ...v, cfg: T.cfg, cards: T.cl.cards, discard: v.top });
-function syncClock(v) {
+function syncClock(v, age = 0) {
   if (!T || !T.cfg.matchTime) return;
-  if (v.clockLeft != null) T.clockLeft = v.clockLeft;
+  if (v.clockLeft != null) T.clockLeft = Math.max(0, v.clockLeft - age);
   T.clockOn = !T.dealing && v.discardN > 0;
 }
 // Raumzeit steht, solange pausiert ist oder noch ausgeteilt wird
@@ -118,10 +122,17 @@ function syncLink() { if (!T) return; if (T.paused || T.dealing) T.link.pause();
 // Nachricht des Raums: neuer Stand + Ereignisse zum Abspielen
 function onMsg(m) {
   if (!T) return;
+  if (m.t === "say") { if (m.p !== ME) say(m.p, m.text); return; }
+  if (m.t === "left") { fx.bubble("Hat verlassen – ein Bot spielt weiter", seatRect(m.p), "gold", 2600); T.opts.levels[m.p] ||= "mittel"; return; }
   if (m.t !== "ev") { if (!T.busy) controls(); return; }            // abgewiesen (z. B. Doppeltipp): Stand bleibt
-  const ev = T.cl.take(m), v = T.cl.view;
-  T.s = facade(v); syncClock(v);
-  T.turnOn = v.turnLeft != null; T.turnLeft = v.turnLeft ?? 0; T.turnNew = true;
+  // online wartet der Server nicht auf die Animationen: Nachrichten anstellen und der Reihe nach abspielen
+  if (T.online) { m.at ??= Date.now(); if (T.busy || T.queue.length) { T.queue.push(m); return; } }
+  take(m);
+}
+function take(m) {
+  const ev = T.cl.take(m), v = T.cl.view, age = T.online ? Date.now() - m.at : 0;   // online laufen Uhr und Zugzeit inzwischen weiter
+  T.s = facade(v); syncClock(v, age);
+  T.turnOn = v.turnLeft != null; T.turnLeft = Math.max(0, (v.turnLeft ?? 0) - age); T.turnNew = true;
   setAutoplay(!!v.auto);
   try { T.opts.onAction?.(T.link.save()); } catch (err) { console.error(err); }
   // nur die Sicht hat sich geändert (z. B. „Selbst spielen“) und es läuft noch eine Animation: nicht abbrechen –
@@ -177,7 +188,7 @@ export const tableClock = () => (T?.cfg.matchTime ? Math.round(T.clockLeft) : un
 
 // ---------- DOM ----------
 const $ = sel => document.querySelector(sel);
-function seatPos(p) { return POS[T.n][p]; }
+function seatPos(p) { return POS[T.n][(p - ME + T.n) % T.n]; }    // eigener Platz immer vorne, die anderen reihum
 function buildDom() {
   const scr = $("#screen"); scr.className = "full";
   document.body.classList.add("tablemode");
@@ -185,8 +196,8 @@ function buildDom() {
   const seats = s.hands.map((_, p) => p === ME ? "" : `
     <div class="seat pos-${seatPos(p)}" data-seat="${p}">
       <div class="avatar">${faceSvg(opts.faces?.[p] || opts.names[p])}<div class="ring"></div><div class="cnt">0</div><div class="think" aria-hidden="true"><i></i><i></i><i></i></div></div>
-      <div class="nm">${BOT_ICON}<span>${esc(opts.names[p])}</span></div>
-      <div class="badge ${isPartner(p) ? "team" : ""}">${isPartner(p) ? "Partner · " : ""}Bot · ${esc(stageName(opts.levels[p]))}</div>
+      <div class="nm">${opts.levels[p] ? BOT_ICON : ""}<span>${esc(opts.names[p])}</span></div>
+      <div class="badge ${isPartner(p) ? "team" : ""}">${isPartner(p) ? "Partner · " : ""}${opts.levels[p] ? "Bot · " + esc(stageName(opts.levels[p])) : "Online"}</div>
       <div class="fan"></div>
     </div>`).join("");
   scr.innerHTML = `<div class="table th-${themeOf()}${glWanted() ? " gl" : ""}${opts.settings?.turnTime ? " timed" : ""}" style="--turn-s:${opts.settings?.turnTime || 10}s"><div class="stage3d" aria-hidden="true"></div>
@@ -215,7 +226,7 @@ function buildDom() {
     <div class="hint" id="hint" aria-live="polite"></div>
     <div class="actions" id="actions"></div>
     <div class="hand" id="hand"><div class="hand-track"></div></div>
-    <div class="me-info" id="meinfo"><div class="avatar ${opts.look?.frame && opts.look.frame !== "none" ? "fr fr-" + opts.look.frame : ""}">${faceSvg(opts.faces?.[0] || opts.names[0])}<div class="cnt" aria-label="Karten auf deiner Hand">0</div><div class="timer" id="timer" hidden><span></span></div></div><span>${esc(opts.names[0])}</span></div>
+    <div class="me-info" id="meinfo"><div class="avatar ${opts.look?.frame && opts.look.frame !== "none" ? "fr fr-" + opts.look.frame : ""}">${faceSvg(opts.faces?.[ME] || opts.names[ME])}<div class="cnt" aria-label="Karten auf deiner Hand">0</div><div class="timer" id="timer" hidden><span></span></div></div><span>${esc(opts.names[ME])}</span></div>
     <div class="mytools"><button class="emo" id="tSay" aria-label="Spruch senden" aria-expanded="false">${SMILE_ICON}</button><div class="mypts" id="mypts" title="Deine Handpunkte – zählen, wenn die Zeit abläuft"></div></div>
     <button class="bigcall" id="bigcall" disabled aria-label="Letzte! rufen"><span>Letzte!</span></button>
     <div class="emotes" id="emotes" hidden role="menu" aria-label="Sprüche"><div class="em-ph">${PHRASES.map(t => `<button role="menuitem" data-say="${esc(t)}">${esc(t)}</button>`).join("")}</div><div class="em-em">${EMOJI.map(t => `<button role="menuitem" data-say="${t}" aria-label="Emoji ${t}">${t}</button>`).join("")}</div></div>
@@ -332,7 +343,7 @@ function dropGl(t) {
 function syncGl(sn) {
   const S = T?.gl; if (!S) return;
   const { s } = T;
-  for (let p = 1; p < T.n; p++) {
+  for (let p = 0; p < T.n; p++) { if (p === ME) continue;
     const pos = seatPos(p), el = $(`.seat[data-seat="${p}"]`);
     const show = isPartner(p) || sn.out[p] || el?.classList.contains("revealed") ? 0 : Math.min(sn.hands[p].length, 12);
     if (T.glSeat[p] !== show) { T.glSeat[p] = show; S.setSeat(pos, T.glAngle[pos] ?? 0, show); }
@@ -353,7 +364,7 @@ function placeGl() {
   const S = T?.gl, ar = fx.rectOf($(".arena")); if (!S || !ar) return;
   // erst alles messen, dann alles schreiben (abwechselnd erzwang jedes Messen eine neue Layout-Berechnung)
   const seats = [];
-  for (let p = 1; p < T.n; p++) {
+  for (let p = 0; p < T.n; p++) { if (p === ME) continue;
     const el = $(`.seat[data-seat="${p}"]`), av = el?.querySelector(".avatar"); if (!av) continue;
     if (el.style.right !== "auto") Object.assign(el.style, { right: "auto", transform: "none" });
     seats.push({ el, av, pt: S.project(S.seatPoint(seatPos(p))) });
@@ -414,7 +425,7 @@ function renderSnap(sn) {
   if (!T) return;
   const { s } = T;
   T.lastSnap = sn;
-  for (let p = 1; p < T.n; p++) {
+  for (let p = 0; p < T.n; p++) { if (p === ME) continue;
     const el = $(`.seat[data-seat="${p}"]`); if (!el) continue;
     const k = sn.hands[p].length;
     el.classList.toggle("out", sn.out[p]);
@@ -602,7 +613,7 @@ function act(a) {
   if (!T || T.s.finished && a.t !== "resign") return;
   if (T.busy && a.t === "pick") return;                          // Doppeltipp auf Angebotskarten
   const { p, ...rest } = a;
-  T.link.send(rest);
+  if (T.link.send(rest) === false && T.online) fx.bubble("Keine Verbindung – gleich nochmal", seatRect(ME), "red", 1600);
 }
 async function run(ev) {
   const t = T, g = t.gen;
@@ -613,6 +624,11 @@ async function run(ev) {
   if (T !== t || t.gen !== g) return;
   // Austeilen vorbei (auch falls eine Animation scheiterte): Raumzeit läuft
   if (t.dealing && (t.s.discardN > 0 || t.s.pend?.type === "pick")) { t.dealing = false; t.clockOn = !!t.cfg.matchTime && t.s.discardN > 0; syncLink(); }
+  if (t.queue.length) {
+    // Rückstand (z. B. nach dem Hintergrund): ältere Nachrichten nur übernehmen, die letzten zwei abspielen
+    while (t.queue.length > 2) t.cl.take(t.queue.shift());
+    return take(t.queue.shift());
+  }
   t.busy = false; t.ready = true;
   renderSnap(t.cl.snap());
   t.link.busy(false);                                             // erst jetzt läuft die Bedenkzeit der Bots
@@ -674,7 +690,7 @@ function turnClock(s) {
   let last = Date.now();
   T.turnTimer = setInterval(() => {
     const now = Date.now(), dt = Math.min(500, now - last); last = now;   // wie die Partie-Uhr: Hintergrund zählt nicht
-    if (T.paused || T.busy) return;
+    if ((T.paused && !T.online) || T.busy) return;
     T.turnLeft = Math.max(0, T.turnLeft - dt);
     const f = T.turnLeft / (secs * 1000), sec = Math.ceil(T.turnLeft / 1000);
     tm.style.setProperty("--t", (f * 100).toFixed(1)); tm.style.setProperty("--tc", f > .5 ? "#3ad06a" : f > .25 ? "#f5c534" : "#ff3b3b");
@@ -707,10 +723,11 @@ function sendEmote(text) {
   if (!T) return;
   toggleEmotes(false);
   say(ME, text);
+  if (T.online) T.link.say?.(text);
   const btn = $("#tSay"); btn.classList.add("cd"); btn.disabled = true;
   const t = T; setTimeout(() => { if (T === t) { btn.classList.remove("cd"); btn.disabled = false; } }, EMOTE_CD);
   // Ein Bot antwortet manchmal
-  const bots = [...Array(T.n).keys()].filter(q => q !== ME && !T.s.out[q]);
+  const bots = T.online ? [] : [...Array(T.n).keys()].filter(q => q !== ME && !T.s.out[q]);
   if (bots.length && Math.random() < 0.45) {
     const q = bots[Math.floor(Math.random() * bots.length)];
     const opts = REPLY[text] || (EMOJI.includes(text) ? [text, "😀", "👍"] : ["Haha!", "😀", "👍", "Abwarten!"]);
@@ -734,7 +751,7 @@ function rageTarget(d, e) {
   const dir = Math.atan2(my, mx), off = r => { const a = Math.atan2(r.top + r.height / 2 - e.clientY, r.left + r.width / 2 - e.clientX) - dir; return Math.abs(Math.atan2(Math.sin(a), Math.cos(a))); };
   const pile = fx.rectOf($("#discard")); if (pile && off(pile) < .35) return null;          // Richtung Stapel: normaler Wurf
   let best = null, bestOff = .4;
-  for (let q = 1; q < T.n; q++) { if (s.out[q]) continue; const r = seatRect(q); if (!r) continue; const o = off(r); if (o < bestOff) { best = q; bestOff = o; } }
+  for (let q = 0; q < T.n; q++) { if (q === ME || s.out[q]) continue; const r = seatRect(q); if (!r) continue; const o = off(r); if (o < bestOff) { best = q; bestOff = o; } }
   return best;
 }
 // Wurf ins Gesicht: Karte fliegt wirbelnd zum Ziel, prallt ab und kommt zurück; Ziel erschrickt, Werfer bekommt 2 Strafkarten
@@ -772,7 +789,7 @@ function blinkLoop(t) {
   setTimeout(() => blinkLoop(t), 700 + Math.random() * 1600);
 }
 function botSay(p, list, prob = 0.35) {
-  if (!T || p === ME || T.s.out[p] || T.opts.settings?.chat === false) return;
+  if (!T || p === ME || !T.opts.levels[p] || T.s.out[p] || T.opts.settings?.chat === false) return;
   if (Date.now() - (T.sayAt[p] || 0) < EMOTE_CD || Math.random() >= prob) return;
   say(p, list[Math.floor(Math.random() * list.length)]);
 }
@@ -786,7 +803,7 @@ function startClock() {
     // höchstens ein kurzer Schritt: im Hintergrund friert das Handy den Takt ein – beim Zurückkommen zählt die Zeit
     // weg sonst auf einen Schlag mit ab, auch wenn die Partie pausiert war
     const now = Date.now(), dt = Math.min(500, now - last); last = now;
-    if (!T || !T.clockOn || T.paused || T.s.finished || !T.clockLeft) return;
+    if (!T || !T.clockOn || (T.paused && !T.online) || T.s.finished || !T.clockLeft) return;
     const before = T.clockLeft;
     T.clockLeft = Math.max(0, T.clockLeft - dt);
     renderClock();
@@ -958,16 +975,24 @@ function menu() {
   if (!T || T.s.finished) return;
   const out = T.s.out[ME];
   hold("menu", true);
-  const who = T.opts.names.map((nm, p) => p === ME ? null : `${esc(nm)} (${isPartner(p) ? "Partner · " : ""}Bot · ${esc(levelName(T.opts.levels[p]))})`).filter(Boolean).join(", ");
-  const sh = modal.open(`<h2>Pause</h2><p class="hint-s">${esc(T.opts.title)} · ${esc(T.opts.sub)}<br>Mitspieler: ${who}</p><div class="stack">
+  const who = T.opts.names.map((nm, p) => p === ME ? null : `${esc(nm)} (${isPartner(p) ? "Partner · " : ""}${T.opts.levels[p] ? "Bot · " + esc(levelName(T.opts.levels[p])) : "online"})`).filter(Boolean).join(", ");
+  const sh = modal.open(`<h2>${T.online ? "Menü" : "Pause"}</h2><p class="hint-s">${esc(T.opts.title)} · ${esc(T.opts.sub)}<br>Mitspieler: ${who}${T.online ? "<br>Online läuft die Partie weiter, auch während dieses Menü offen ist." : ""}</p><div class="stack">
     <button class="btn wide" data-m="on">Weiterspielen</button>
     <div class="row"><button class="btn ghost" style="flex:1" data-m="rules">Regeln</button><button class="btn ghost" style="flex:1" data-m="fair">Fairness</button></div>
-    <button class="btn red wide" data-m="resign">${out ? "Partie beenden (dein Platz bleibt)" : "Aufgeben"}</button></div>`, { center: true, onclose: () => hold("menu", false) });
+    <button class="btn red wide" data-m="resign">${T.online ? "Partie verlassen" : out ? "Partie beenden (dein Platz bleibt)" : "Aufgeben"}</button></div>`, { center: true, onclose: () => hold("menu", false) });
   sh.querySelector('[data-m="on"]').onclick = () => modal.close();
   const sub = fn => () => { modal.whenClosed(null); modal.close(); fn?.(); if (modal.isOpen()) modal.whenClosed(() => hold("menu", false)); else hold("menu", false); };
   sh.querySelector('[data-m="rules"]').onclick = sub(T.opts.onInfo);
   sh.querySelector('[data-m="fair"]').onclick = sub(T.opts.onFair);
   sh.querySelector('[data-m="resign"]').onclick = () => {
+    if (T.online) {                                               // online: ein Bot übernimmt den Platz, die anderen spielen weiter
+      const c = modal.open(`<h2>Partie verlassen?</h2><p>Ein Bot spielt deinen Platz zu Ende. Zurück kannst du danach nicht mehr.</p>
+        <div class="row"><button class="btn ghost" style="flex:1" data-n>Bleiben</button><button class="btn red" style="flex:1" data-y>Verlassen</button></div>`, { center: true, onclose: () => hold("menu", false) });
+      hold("menu", true);
+      c.querySelector("[data-n]").onclick = () => modal.close();
+      c.querySelector("[data-y]").onclick = () => { modal.close(); T.opts.onLeave?.(); };
+      return;
+    }
     if (out) { modal.close(); return act({ t: "resign", p: ME }); }
     const c = modal.open(`<h2>Wirklich aufgeben?</h2><p>${esc(T.opts.resignNote || "Aufgeben zählt als letzter Platz.")}</p>
       <div class="row"><button class="btn ghost" style="flex:1" data-n>Weiterspielen</button><button class="btn red" style="flex:1" data-y>Aufgeben</button></div>`, { center: true, onclose: () => hold("menu", false) });
@@ -982,7 +1007,7 @@ function menu() {
 async function intro() {
   const { opts } = T, tbl = $(".table"); if (!tbl) return;
   const el = document.createElement("div"); el.className = "intro";
-  el.innerHTML = `<div class="intro-t">${esc(opts.title)}<small>${esc(opts.sub || "")}</small></div><div class="intro-p">${opts.names.map((nm, p) => `<div class="ip" style="--i:${p}"><div class="avatar">${faceSvg(opts.faces?.[p] || nm)}</div><b>${esc(nm)}</b><small>${p === ME ? "Du" : (isPartner(p) ? "Partner · " : "") + "Bot · " + esc(levelName(opts.levels[p]))}</small></div>`).join("")}</div><div class="intro-go">Los geht's!</div>`;
+  el.innerHTML = `<div class="intro-t">${esc(opts.title)}<small>${esc(opts.sub || "")}</small></div><div class="intro-p">${opts.names.map((nm, p) => `<div class="ip" style="--i:${p}"><div class="avatar">${faceSvg(opts.faces?.[p] || nm)}</div><b>${esc(nm)}</b><small>${p === ME ? "Du" : (isPartner(p) ? "Partner · " : "") + (opts.levels[p] ? "Bot · " + esc(levelName(opts.levels[p])) : "online")}</small></div>`).join("")}</div><div class="intro-go">Los geht's!</div>`;
   tbl.appendChild(el);
   await Promise.race([new Promise(r => setTimeout(r, fx.pace(1500))), new Promise(r => { el.onclick = r; })]);
   el.classList.add("out");

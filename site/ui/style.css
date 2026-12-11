@@ -1232,3 +1232,19 @@ h4.opt { margin: 12px 0 6px; font-size: 13.5px; font-weight: 600; color: var(--i
 /* Restzeit des Zugs in Auswahl-Dialogen */
 .mtime { display: inline-block; margin-left: 8px; padding: 1px 9px; border-radius: 10px; background: #241a5c; color: #3ad06a; font-size: .62em; vertical-align: middle; font-variant-numeric: tabular-nums; }
 .mtime.low { color: #ff3b3b; }
+/* Online mit Freunden */
+.online-modes { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.omode { text-align: left; padding: 10px 12px; border-radius: 14px; background: rgba(0,0,0,.25); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink2); }
+.omode b { display: block; color: #fff; font-size: 15px; } .omode small { font-size: 12px; line-height: 1.25; display: block; margin-top: 2px; }
+.omode.sel { background: var(--panel2); box-shadow: inset 0 0 0 2px #ffc23d; }
+.codein { flex: 1; min-width: 0; font-size: 22px; letter-spacing: .3em; text-transform: uppercase; text-align: center; padding: 10px; border-radius: 14px; border: 1px solid var(--line); background: rgba(0,0,0,.3); color: #fff; font-weight: 700; }
+.roomcode { font-size: 46px; font-weight: 800; letter-spacing: .25em; text-align: center; padding: 8px 0 12px; color: #ffc23d; font-variant-numeric: tabular-nums; }
+.oseats { display: grid; gap: 6px; }
+.oseat { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 12px; background: rgba(0,0,0,.22); }
+.oseat.free { color: var(--ink2); }
+.oseat .dot { width: 10px; height: 10px; border-radius: 50%; background: #6b6290; flex: none; } .oseat .dot.on { background: #3ad06a; box-shadow: 0 0 8px #3ad06a; }
+.oresult { padding-left: 1.4em; display: grid; gap: 6px; } .oresult li { padding: 8px 10px; border-radius: 10px; background: rgba(0,0,0,.22); }
+.oresult li span { float: right; color: var(--ink2); } .oresult li.me { box-shadow: inset 0 0 0 2px #ffc23d; }
+p.ok { color: #3ad06a; } p.bad { color: #ff6b6b; }
+.netbar { position: fixed; left: 50%; top: calc(8px + var(--safe-t, 0px)); transform: translateX(-50%); z-index: 60; padding: 8px 16px; border-radius: 20px; background: #b3261e; color: #fff; font-weight: 700; font-size: 14px; box-shadow: 0 4px 14px rgba(0,0,0,.4); }
+.netbar[hidden] { display: none; }
