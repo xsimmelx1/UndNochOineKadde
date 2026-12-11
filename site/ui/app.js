@@ -860,7 +860,7 @@ function settings() {
     <input type="file" id="file" accept="application/json,.json" hidden>
     <h3>Über UNOK</h3><p><b>Datenschutz:</b> UNOK sammelt keine Daten, hat keine Werbung und kein Tracking. Es gibt kein Konto. Der Spielstand bleibt im Speicher dieses Browsers bzw. dieser App.</p>
     <p><b>Lizenzen:</b> Eigener Code und eigene Grafik. Schrift „Fredoka“ unter SIL Open Font License 1.1. Klänge: Aufnahmen von Kenney (kenney.nl) unter CC0.</p><p><button class="btn ghost small" data-lic>Lizenztexte anzeigen</button></p>
-    <p class="note">UNOK – UndNochOineKadde · Version 0.25.2</p>`);
+    <p class="note">UNOK – UndNochOineKadde · Version 0.25.3</p>`);
   s.querySelector("[data-lic]").onclick = async () => {
     let txt = "";
     for (const f of ["assets/LIZENZEN.txt", "assets/fonts/OFL.txt"]) { try { txt += (await (await fetch(f)).text()) + "\n\n"; } catch { /* offline ohne Cache */ } }

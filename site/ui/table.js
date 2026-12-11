@@ -86,7 +86,7 @@ export function startTable(opts) {
   T = { s, opts, n: cfg.players.length, gen: 0, timers: [], busy: false, botRng: makeRng(botSeed), handEls: new Map(), turnTimer: null,
     paused: false, deferred: [], pendingAdvance: false, turnKey: null, turnLeft: 0, timeouts: 0, autoplay: false, sayAt: {}, discFrom: new Map(),
     // Partie-Uhr: läuft ab der ersten aufgedeckten Karte, steht in der Pause; Restzeit wird beim Speichern mitgegeben
-    clockLeft: cfg.matchTime ? Math.max(0, opts.clockLeft ?? cfg.matchTime * 1000) : 0, clockOn: !!cfg.matchTime && s.discard.length > 0, clockTimer: null };
+    clockLeft: cfg.matchTime ? Math.max(0, opts.clockLeft ?? cfg.matchTime * 1000) : 0, clockOn: !!cfg.matchTime && !!opts.resumeLog?.length && s.discard.length > 0, clockTimer: null };   // neue Partie: erst ab der Startkarte (Ereignis „start“)
   T.timeUp = T.clockOn && T.clockLeft <= 0;
   buildDom();
   if (cfg.matchTime) startClock();
