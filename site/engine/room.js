@@ -1,0 +1,186 @@
+// Spielraum mit Uhr: führt eine Partie allein – ohne Bildschirm, mit eingespeister Zeit (now in ms).
+// Für den späteren Server (und Tests): Eingaben prüfen, Bots ziehen lassen, „Letzte!“-Fenster, Zugzeit, Auto-Play und
+// Partie-Uhr. Zeitpunkte wie am Tisch (table.js): Bots denken 0,5–1 s, das Ruf-Fenster dauert 3 s, Bots erwischen je
+// nach Stufe nach 0,9–2,9 s, passt nichts, zieht das Spiel nach 0,9 s selbst, zwei verpasste Züge schalten Auto-Play an.
+// Kein Pausieren (am echten Tisch warten die anderen nicht). Animationen kennt der Raum nicht: Die Zugzeit bekommt dafür
+// einen Zuschlag (grace), die Partie beginnt erst nach der Startanzeige (intro).
+// Ablauf: createRoom(...) → room.initial (Austeilen) · room.act(p, aktion, now) · room.tick(now) · room.nextAt()
+// Jede Antwort ist die Liste der Ereignisse; was ein Sitz davon sehen darf, liefert room.outFor(ev, p) (net.js).
+import { newGame, apply, legal, view, team, playable } from "./game.js";
+import { decide, wantsCall, wantsCatch, wantsJump, wantsRage, stageOf } from "./bots.js";
+import { makeRng } from "./rng.js";
+import { seatView, eventsFor } from "./net.js";
+
+export const ROOM_TIMES = { intro: 4000, think: [500, 1000], jumpHuman: [1500, 2700], jumpBot: [300, 600], lapse: 3000, autoDraw: 900, auto: 1600, grace: 1500, finalTurn: 6 };
+// Erwischen: Stufe 1: 1,7–2,9 s · 4: 1,3–2,5 s · 7: 0,9–2,0 s (wie am Tisch)
+const catchDelay = (lv, r) => { const k = stageOf(lv) - 1, lo = 1700 - k * 800 / 6, hi = 2900 - k * 150; return lo + r * (hi - lo); };
+const INT = x => Number.isInteger(x);
+
+// Eingabe eines Spielers prüfen und auf erlaubte Felder kürzen; null = abgelehnt (nichts wird protokolliert)
+export function sanitize(s, p, a) {
+  if (!a || typeof a !== "object" || typeof a.t !== "string" || !INT(p) || p < 0 || p >= s.hands.length) return null;
+  if (a.t === "resign") return s.finished ? null : { t: "resign", p };
+  if (s.finished || s.out[p]) return null;
+  if (a.t === "rage") {
+    if (s.cfg.rage === false || s.cur !== p || s.pend || !INT(a.q) || a.q === p || a.q < 0 || a.q >= s.hands.length || s.out[a.q] || !s.hands[p].includes(a.id)) return null;
+    return { t: "rage", p, q: a.q, id: a.id };
+  }
+  const L = legal(s, p);
+  switch (a.t) {
+    case "play": case "jump": case "pick": {
+      if (!L.some(x => x.t === a.t && x.id === a.id)) return null;
+      const out = { t: a.t, p, id: a.id };
+      if (a.t === "play" && INT(a.color) && a.color >= 0 && a.color < 4) out.color = a.color;
+      return out;
+    }
+    case "color": return L.some(x => x.t === "color" && x.color === a.color) ? { t: "color", p, color: a.color } : null;
+    case "target": return L.some(x => x.t === "target" && x.q === a.q) ? { t: "target", p, q: a.q } : null;
+    case "give": {
+      if (!L.some(x => x.t === "give") || !Array.isArray(a.ids) || a.ids.length > s.hands[p].length) return null;
+      const ids = [...new Set(a.ids)]; if (!ids.every(id => s.hands[p].includes(id))) return null;
+      return { t: "give", p, ids };
+    }
+    case "draw": case "keep": case "call": case "catch": case "challenge":
+      return L.some(x => x.t === a.t) ? { t: a.t, p } : null;
+    default: return null;                                           // lapse, timeup u. a. setzt nur der Raum selbst
+  }
+}
+
+export function createRoom({ cfg, seed, botSeed = seed, now = 0, turnTime = 0, times = {}, restore = null }) {
+  const T = { ...ROOM_TIMES, ...times };
+  const levels = cfg.players.map(x => x.bot || null);                // null = Mensch
+  const n = cfg.players.length;
+  let s, initial;
+  if (restore) {
+    ({ s } = newGame({ ...cfg, snap: false }, seed)); for (const a of restore.log) apply(s, a); s.snap = !!cfg.snap; initial = [];
+  } else ({ s, ev: initial } = newGame(cfg, seed));
+  // Bot-Zufall: aus dem Seed, nach dem Wiederherstellen an der Log-Länge weitergedreht (wie am Tisch)
+  const rng = makeRng(botSeed.slice(32, 56) + s.log.length.toString(16).padStart(8, "0"));
+  const R = {
+    readyAt: restore?.readyAt ?? now + T.intro,
+    clockStart: restore?.clockStart ?? null,
+    timeouts: restore?.timeouts ? [...restore.timeouts] : Array(n).fill(0),
+    auto: restore?.auto ? [...restore.auto] : Array(n).fill(false),
+    jobs: new Map(), lo: null, loId: restore?.loId ?? 0, loAt: restore?.loAt ?? 0,
+  };
+  if (restore && s.lastOpen) R.lo = s.lastOpen;
+  const isBot = p => !!levels[p];
+  const between = ([a, b]) => a + rng.float() * (b - a);
+  const clockEnd = () => (cfg.matchTime && R.clockStart != null ? R.clockStart + cfg.matchTime * 1000 : Infinity);
+  const finalMinute = now => cfg.matchTime && R.clockStart != null && clockEnd() - now <= 60000;
+  const actor = () => (s.pend ? s.pend.p : s.cur);
+  const turnKey = () => { const p = actor(); return `${s.turn}:${s.cur}:${s.pend?.type || ""}:${s.log.filter(a => a.p === p && a.t !== "call").length}`; };
+
+  // Neu planen: welche Zeitaufträge gelten im jetzigen Zustand? Bestehende behalten ihren Zeitpunkt (und ihre Entscheidung)
+  function plan(now) {
+    const want = new Map(), base = Math.max(now, R.readyAt);
+    const keep = (key, make) => { if (R.jobs.has(key)) want.set(key, R.jobs.get(key)); else { const j = make(); want.set(key, j || { kind: "none" }); } };
+    if (!s.finished) {
+      if (cfg.matchTime && R.clockStart != null) keep("timeup", () => ({ kind: "timeup", at: clockEnd() }));
+      if (s.lastOpen) {
+        const owner = s.lastOpen.p, id = R.loId;
+        keep(`lapse:${id}`, () => ({ kind: "lapse", p: owner, at: R.loAt + T.lapse }));
+        for (let q = 0; q < n; q++) {
+          if (!isBot(q) || q === owner || s.out[q] || (cfg.teams && team(s, q) === team(s, owner))) continue;
+          keep(`catch:${id}:${q}`, () => (wantsCatch(view(s, q), rng, levels[q]) ? { kind: "catch", p: q, at: R.loAt + catchDelay(levels[q], rng.float()) } : null));
+        }
+      } else {
+        const p = actor(), tk = turnKey();
+        if (cfg.rules?.jumpIn && !s.pend && !s.stack) keep(`jump:${s.log.length}`, () => {
+          for (let q = 0; q < n; q++) {
+            if (!isBot(q) || q === s.cur || s.out[q]) continue;
+            const j = wantsJump(view(s, q), rng, levels[q]);
+            if (j) return { kind: "act", a: { ...j, p: q }, at: base + between(isBot(p) ? T.jumpBot : T.jumpHuman) };
+          }
+          return null;
+        });
+        if (isBot(p)) keep(`bot:${tk}:${s.log.length}`, () => ({ kind: "bot", p, at: base + between(T.think) }));
+        else if (R.auto[p]) keep(`auto:${tk}:${s.log.length}`, () => ({ kind: "auto", p, at: base + T.auto }));
+        else {
+          if (!s.pend && !s.stack && !playable(s, p).length) keep(`adraw:${s.log.length}`, () => ({ kind: "act", a: { t: "draw", p }, at: base + T.autoDraw }));
+          let secs = turnTime; if (secs && finalMinute(now)) secs = Math.min(secs, T.finalTurn);
+          if (secs) keep(`turn:${tk}`, () => ({ kind: "timeout", p, at: base + secs * 1000 + T.grace }));
+        }
+      }
+    }
+    R.jobs = want;
+  }
+  // eine Aktion anwenden und Folgen nachhalten (Uhr startet mit der Startkarte, Ruf-Fenster öffnet sich)
+  function run(a, now) {
+    const ev = apply(s, a);
+    if (R.clockStart == null && s.discard.length) R.clockStart = Math.max(now, R.readyAt);
+    if (s.lastOpen && s.lastOpen !== R.lo) { R.loId++; R.loAt = Math.max(now, R.readyAt); }
+    R.lo = s.lastOpen;
+    return ev;
+  }
+  function botMove(p, now) {
+    const ev = [], lv = levels[p];
+    let v = view(s, p);
+    if (v.hand.length === 2 && v.legal.some(a => a.t === "call") && wantsCall(v, rng, lv)) ev.push(...run({ t: "call", p }, now));   // still, wie am Tisch
+    v = view(s, p);
+    const rage = s.cfg.rage === false ? null : wantsRage(v, rng, lv);
+    ev.push(...run(rage ? { ...rage, p } : { ...decide(v, rng, lv), p }, now));
+    return ev;
+  }
+  function autoMove(p, now) {                                        // wie am Tisch: ruft nicht, prüft kein +4, behält Gezogenes
+    let a = s.pend?.type === "drawn" ? { t: "keep" } : decide(view(s, p), rng, "mittel");
+    if (a.t === "challenge") a = { t: "draw" };
+    return run({ ...a, p }, now);
+  }
+  function fire(j, now) {
+    switch (j.kind) {
+      case "timeup": return run({ t: "timeup" }, now);
+      case "lapse": return s.lastOpen?.p === j.p ? run({ t: "lapse", p: j.p }, now) : [];
+      case "catch": return s.lastOpen && s.lastOpen.p !== j.p ? run({ t: "catch", p: j.p }, now) : [];
+      case "bot": return actor() === j.p ? botMove(j.p, now) : [];
+      case "auto": return actor() === j.p ? autoMove(j.p, now) : [];
+      case "timeout": if (actor() !== j.p) return [];
+        if (++R.timeouts[j.p] >= 2) R.auto[j.p] = true;
+        return [{ e: "timeout", p: j.p, auto: R.auto[j.p] }, ...autoMove(j.p, now)];
+      case "act": { const a = sanitize(s, j.a.p, j.a); return a ? run(a, now) : []; }
+      default: return [];
+    }
+  }
+  if (!restore && s.discard.length) R.clockStart = R.readyAt;         // Startkarte liegt (sonst: Startauswahl, Uhr später)
+  plan(now);
+
+  const room = {
+    get state() { return s; },
+    initial,
+    // Eingabe von Sitz p; abgelehnt → { ok: false } und nichts ändert sich
+    act(p, a, now) {
+      const clean = sanitize(s, p, a);
+      if (!clean) return { ok: false, ev: [] };
+      if (!isBot(p)) { R.timeouts[p] = 0; R.auto[p] = false; }       // selbst gespielt: Auto-Play aus
+      const ev = run(clean, now); plan(now);
+      return { ok: true, ev: [...ev, ...room.tick(now)] };
+    },
+    // alle fälligen Zeitaufträge ausführen (in Zeitreihenfolge)
+    tick(now) {
+      const ev = [];
+      for (let guard = 0; guard < 500; guard++) {
+        let next = null;
+        for (const j of R.jobs.values()) if (j.kind !== "none" && j.at <= now && (!next || j.at < next.at)) next = j;
+        if (!next) break;
+        const job = { ...next }; next.kind = "none";                 // nicht doppelt ausführen
+        ev.push(...fire(job, job.at)); plan(job.at);
+        if (s.finished) break;
+      }
+      return ev;
+    },
+    nextAt() { let t = Infinity; for (const j of R.jobs.values()) if (j.kind !== "none" && j.at < t) t = j.at; return t; },
+    outFor: (ev, p) => eventsFor(ev, s, p),
+    // Sicht für Sitz p samt Uhren (Restzeiten in ms)
+    viewFor(p, now) {
+      const v = seatView(s, p), turn = [...R.jobs.values()].find(j => j.kind === "timeout" && j.p === p);
+      v.clockLeft = cfg.matchTime ? Math.max(0, Math.min(cfg.matchTime * 1000, clockEnd() - now)) : null;
+      v.turnLeft = turn ? Math.max(0, turn.at - T.grace - now) : null;
+      v.lastLeft = s.lastOpen ? Math.max(0, R.loAt + T.lapse - now) : null;
+      v.auto = R.auto[p];
+      return v;
+    },
+    // zum Speichern (z. B. im Server-Speicher): aus Seed + Protokoll lässt sich alles wieder aufbauen
+    save: () => ({ log: s.log.map(a => ({ ...a })), readyAt: R.readyAt, clockStart: R.clockStart, timeouts: [...R.timeouts], auto: [...R.auto], loId: R.loId, loAt: R.loAt }),
+  };
+  return room;
+}
