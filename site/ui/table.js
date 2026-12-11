@@ -377,7 +377,7 @@ function renderSnap(sn) {
     const el = $(`.seat[data-seat="${p}"]`); if (!el) continue;
     const k = sn.hands[p].length;
     el.classList.toggle("out", sn.out[p]);
-    el.classList.toggle("turn", sn.cur === p && !s.finished);
+    el.classList.toggle("turn", sn.cur === p && !s.finished && !T.dealing);
     const cnt = el.querySelector(".cnt");
     if (cnt.textContent !== String(k)) { const grew = +cnt.textContent < k; cnt.textContent = k; if (T.ready) fx.pulse(cnt, grew ? 1.35 : 1.2); }
     cnt.classList.toggle("one", k === 1);
@@ -407,7 +407,7 @@ function renderSnap(sn) {
     if (partner) { fan.setAttribute("role", "img"); fan.setAttribute("aria-label", `Karten von ${T.opts.names[p]}: ` + ids.map(id => cardLabel(T.s.cards[id])).join(", ")); }
     if (T.ready) added.forEach(fx.popIn);
   }
-  $("#meinfo").classList.toggle("turn", sn.cur === ME && !s.finished);
+  $("#meinfo").classList.toggle("turn", sn.cur === ME && !s.finished && !T.dealing);   // beim Austeilen ist noch niemand dran
   const mc = $("#meinfo .cnt"), mk = sn.hands[ME].length;
   if (mc.textContent !== String(mk)) { const grew = +mc.textContent < mk; mc.textContent = mk; if (T.ready) fx.pulse(mc, grew ? 1.35 : 1.2); }
   mc.classList.toggle("one", mk === 1); mc.setAttribute("aria-label", `${mk} Karte${mk === 1 ? "" : "n"} auf deiner Hand`);
@@ -657,7 +657,8 @@ function humanTurn() {
   clearInterval(T.turnTimer);
   let last = Date.now();
   T.turnTimer = setInterval(() => {
-    const now = Date.now(), dt = now - last; last = now;
+    const now = Date.now(), dt = Math.min(500, now - last); last = now;   // wie die Partie-Uhr: Hintergrund zählt nicht
+
     if (T.paused || T.busy) return;
     T.turnLeft = Math.max(0, T.turnLeft - dt);
     const f = T.turnLeft / (secs * 1000), sec = Math.ceil(T.turnLeft / 1000);
@@ -783,7 +784,9 @@ function startClock() {
   let last = Date.now(), lastSec = -1;
   renderClock();
   T.clockTimer = setInterval(() => {
-    const now = Date.now(), dt = now - last; last = now;
+    // höchstens ein kurzer Schritt: im Hintergrund friert das Handy den Takt ein – beim Zurückkommen zählt die Zeit
+    // weg sonst auf einen Schlag mit ab, auch wenn die Partie pausiert war
+    const now = Date.now(), dt = Math.min(500, now - last); last = now;
     if (!T || !T.clockOn || T.paused || T.s.finished || T.timeUp) return;
     const before = T.clockLeft;
     T.clockLeft = Math.max(0, T.clockLeft - dt);
@@ -1022,6 +1025,7 @@ async function animate(e) {
   if (e.e !== "deal" && T.glP && !T.gl) { await Promise.race([T.glP, new Promise(r => setTimeout(r, 4000))]); if (!T) return; }
   switch (e.e) {
     case "deal": {
+      T.dealing = true;                                             // Zwischenstand nennt Sitz 0 als „dran“ – das bist du: nicht leuchten lassen
       const empty = { ...sn, hands: sn.hands.map(() => []), top: [] };
       renderSnap(empty);
       await intro(); if (!T) return;
@@ -1049,17 +1053,18 @@ async function animate(e) {
         if (S) jobs.push(fx.wait(k * 34).then(() => { pile--; if (k % 4 === 3 && T?.gl === S) { S.setDraw(pile); T.glDraw = pile; } }));
         // eigene Karten: fliegen in der Szene vom Stapel zur Hand und drehen sich dabei um
         if (S && p === ME) { const id = sn.hands[ME][r], el = T.handEls.get(id);
-          jobs.push(fx.wait(k * 34).then(() => T?.gl === S && S.fly({ pile: true }, { rect: el ? above(fx.rectOf(el), DROP) : handTarget() }, T.s.cards[id], fx.dur(420), { onLand: () => dropIn(el, DROP), hold: fx.dur(30) }))); continue; }
+          jobs.push(fx.wait(k * 34).then(() => T?.gl === S && S.fly({ pile: true }, { rect: el ? above(fx.rectOf(el), DROP) : handTarget() }, T.s.cards[id], fx.dur(420), { onLand: () => dropIn(el, DROP) }))); continue; }
         jobs.push(fx.fly(BACK_SVG, pr(), target(p), { ms: 420, delay: k * 34, arc: -70, rot0: ((k * 47) % 70) - 35, rot: p === ME ? 0 : 10, flipTo: p === ME ? faceHtml(sn.hands[ME][r]) : null }));
       }
       await Promise.all(jobs);
       if (S && T) T.handEls.forEach(el => { el.style.visibility = ""; });
+      if (T && T.s.cfg.rules?.draft) T.dealing = false;             // Startauswahl: gleich geht's mit dem Angebot los
       break;
     }
     case "start":
       if (T.gl) await T.gl.fly({ pile: true }, { disc: { ...discPose(e.card), i: Math.max(0, sn.top.lastIndexOf(e.card)) } }, T.s.cards[e.card], fx.dur(460), { keep: true });
       else await fx.fly(BACK_SVG, pr(), discTarget(e.card), { ms: 420, rot: discPose(e.card).rot, flipTo: faceHtml(e.card), lay: fx.TILT });
-      snd("card", cardSub(e.card)); if (T) T.clockOn = !!T.s.cfg.matchTime; break;
+      snd("card", cardSub(e.card)); if (T) { T.clockOn = !!T.s.cfg.matchTime; T.dealing = false; } break;
     case "play": case "jump": {
       // „jump“ meldet nur das Reinwerfen (ohne Karte) – Flug und Klang kommen mit dem folgenden „play“
       if (e.e === "jump") { fx.bubble("Reingeworfen!", seatRect(e.p), "gold"); break; }
@@ -1125,7 +1130,7 @@ async function animate(e) {
         try {
           await Promise.all(ids.map((id, i) => fx.wait(i * 60).then(() => {
             if (!T) return; const el = els[i], r = el ? above(fx.rectOf(el), DROP) : to;
-            if (S && T.gl === S) return S.fly({ pile: true }, { rect: r }, T.s.cards[id], fx.dur(FLY), { onLand: () => dropIn(el, DROP), hold: fx.dur(30) });
+            if (S && T.gl === S) return S.fly({ pile: true }, { rect: r }, T.s.cards[id], fx.dur(FLY), { onLand: () => dropIn(el, DROP) });
             return fx.fly(BACK_SVG, pr(), r, { ms: FLY, arc: -25, flipTo: faceHtml(id) }).then(() => dropIn(el, DROP));
           })));
         } finally { els.forEach(el => el && (el.style.visibility = "")); }

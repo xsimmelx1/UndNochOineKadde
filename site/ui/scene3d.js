@@ -595,18 +595,23 @@ export async function createScene(host, { theme = "wiese", mat = "none", cam = {
 
   // Austeilen: eine Karte fliegt im Bogen vom Stapel in den Fächer eines Mitspielers und richtet sich dabei auf
   const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), Q = () => new THREE.Quaternion();
+  // Ziel ist der Platz, den die Karte nach dem Landen im Fächer hat (rechts außen) – nicht die Fächermitte: sonst stapeln
+  // sich die Karten dort und springen erst beim Neuauslegen auseinander. Mehrere Karten gleichzeitig unterwegs: je ein Platz weiter.
   function dealTo(id, ms = 420) {
     const hand = groups.seats.get(id)?.children[0]; if (!hand) return Promise.resolve();
     groups.draw.updateMatrixWorld(); hand.updateMatrixWorld();
     const c = flyCard(); scene.add(c);
+    const fl = fans.get(id) || { n: 0, angle: 0, pend: 0 }; fl.pend = (fl.pend || 0) + 1; fans.set(id, fl);
+    const nNew = Math.min(fl.n + fl.pend, 12), slot = fanLocal(id, fl.angle, nNew).mats[nNew - 1];
     const p0 = groups.draw.localToWorld(new THREE.Vector3(0, drawTh + CT, 0)), q0 = groups.draw.getWorldQuaternion(Q()).multiply(Q().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0)));
-    const p1 = hand.localToWorld(new THREE.Vector3(0, CH / 2, 0)), q1 = hand.getWorldQuaternion(Q()), s0 = groups.draw.scale.x, s1 = hand.getWorldScale(V()).x;
+    const p1 = V(), q1 = Q(), sv = V(); new THREE.Matrix4().multiplyMatrices(hand.matrixWorld, slot).decompose(p1, q1, sv);
+    const s0 = groups.draw.scale.x, s1 = sv.x;
     const lift = .45 + p0.distanceTo(p1) * .05;               // flacher Bogen, bleibt unter den Profilbildern
     const step = k => { const e = 1 - Math.pow(1 - k, 3);
       c.position.lerpVectors(p0, p1, e); c.position.y += Math.sin(Math.PI * e) * lift;
       c.quaternion.slerpQuaternions(q0, q1, Math.min(1, e * 1.15)); c.scale.setScalar(s0 + (s1 - s0) * e); };
     step(0);
-    return tween(ms, step).then(() => scene.remove(c));
+    return tween(ms, step).then(() => { scene.remove(c); fl.pend = Math.max(0, fl.pend - 1); });
   }
   // Lagen, zwischen denen Karten fliegen: Ziehstapel (Rückseite oben), Fächer eines Mitspielers (Rückseite zu uns),
   // Platz auf der Ablage (Bild oben) und ein Bildschirm-Rechteck der eigenen Hand (Karte steht zur Kamera, gleich groß wie dort)
@@ -825,6 +830,7 @@ export async function createScene(host, { theme = "wiese", mat = "none", cam = {
   }
 
   // Mitspieler: Karten stehend vor dem Platz, leicht nach hinten gelehnt, zum Spieler gedreht (wir sehen die Rückseiten)
+  const fans = new Map();                                            // je Platz: Kartenzahl im Fächer, Winkel, Karten im Anflug
   function setSeat(id, angle, n) {
     reshadow();
     let g = groups.seats.get(id);
@@ -834,42 +840,70 @@ export async function createScene(host, { theme = "wiese", mat = "none", cam = {
       const side = Math.abs(angle) > 40, a = angle * Math.PI / 180 * (side ? .97 : 1), ch = chairProto().clone(), cr = R + (side ? 3.9 : 4.2);
       ch.position.set(Math.sin(a) * cr, FLOOR, -Math.cos(a) * cr); ch.rotation.y = -a; ch.scale.setScalar(1.0); ch.updateMatrix(); scene.add(ch); groups.chairs.set(id, ch);
     }
-    g.traverse(o => o.isInstancedMesh && o.dispose()); g.clear();      // Puffer des alten Fächers freigeben
-    const a = angle * Math.PI / 180, rad = RS * (Math.abs(angle) > 40 ? 0.84 : 0.7), HS = 1.65;
+    const a = angle * Math.PI / 180, rad = RS * (Math.abs(angle) > 40 ? 0.84 : 0.7);
     g.position.set(Math.sin(a) * rad, 0, -Math.cos(a) * rad);
     // Blickrichtung: seitliche Spieler schauen quer über den Tisch (nicht zur Kamera), ihre Karten erscheinen schmal
     g.rotation.y = -a * (Math.abs(angle) > 40 ? 1.3 : 1);
+    const isSide = Math.abs(angle) > 40, s = isSide ? Math.sign(angle) : 0;
+    let hand = g.children[0];
+    const old = hand?.children[0]?.isInstancedMesh ? hand.children[0] : null, y0 = hand ? hand.position.y : 0;
+    const oldMats = old ? Array.from({ length: old.count }, (_, i) => { const m = new THREE.Matrix4(); old.getMatrixAt(i, m); return m; }) : [];
+    if (!hand) { hand = new THREE.Group(); g.add(hand); }
+    hand.rotation.set(isSide ? -0.08 : -0.42, -s * 2.5 * Math.PI / 180, 0); hand.position.set(SEAT_SHIFT[id] ?? 0, 0, 0); hand.scale.setScalar(isSide ? 1.5 : 1.45);
+    if (old) { hand.remove(old); old.dispose(); }                  // Puffer des alten Fächers freigeben
+    const { mats } = fanLocal(id, angle, n), show = mats.length, prev = fans.get(id);
+    fans.set(id, { n: show, angle, pend: prev?.pend || 0 });
+    let inst = null;
+    if (show) {
+      inst = new THREE.InstancedMesh(cardGeo, fanMats, show); inst.castShadow = inst.receiveShadow = true;
+      mats.forEach((m, i) => inst.setMatrixAt(i, m)); inst.instanceMatrix.needsUpdate = true;
+      inst.computeBoundingBox(); inst.computeBoundingSphere(); hand.add(inst);
+    }
+    // Neigung und Auffächern drücken die unteren Ecken unter die Tischplatte: ganze Hand so weit anheben, dass nichts im Tisch steckt
+    g.updateMatrixWorld(true);
+    const lo = show ? new THREE.Box3().setFromObject(hand).min.y : 0.04;
+    if (lo < 0.04) hand.position.y += 0.04 - lo;
+    const y1 = hand.position.y;
+    // Gewachsen oder geschrumpft: die schon gehaltenen Karten rücken in 0,16 s an ihren neuen Platz (statt zu springen);
+    // eine neue Karte (rechts außen) ist schon dort, wo sie gelandet ist
+    if (inst && oldMats.length && oldMats.length !== show) {
+      const from = mats.map((m, i) => oldMats[Math.min(i, oldMats.length - 1)]), keepN = Math.min(oldMats.length, show);
+      const pa = V(), qa = Q(), sa = V(), pb = V(), qb = Q(), sb = V(), pm = V(), qm = Q(), sm = V(), mm = new THREE.Matrix4();
+      inst.frustumCulled = false;
+      tween(160, k => {
+        if (inst.parent !== hand) return;                            // inzwischen neu ausgelegt
+        const e = easeIO(k);
+        for (let i = 0; i < show; i++) {
+          if (i >= keepN) { inst.setMatrixAt(i, mats[i]); continue; }
+          from[i].decompose(pa, qa, sa); mats[i].decompose(pb, qb, sb);
+          pm.lerpVectors(pa, pb, e); qm.slerpQuaternions(qa, qb, e); sm.lerpVectors(sa, sb, e); inst.setMatrixAt(i, mm.compose(pm, qm, sm));
+        }
+        inst.instanceMatrix.needsUpdate = true; hand.position.y = y0 + (y1 - y0) * e;
+      }).then(() => { if (inst.parent === hand) { inst.frustumCulled = true; reshadow(); } });
+    }
+  }
+  // Lage jeder Karte eines Fächers mit n Karten (höchstens 12), bezogen auf die Hand-Gruppe des Platzes
+  function fanLocal(id, angle, n) {
     // Gehaltener Fächer: Karten auf einem leichten Bogen (Enden näher am Spieler), in der Kartenebene leicht aufgefächert.
     // Seitlich dreht sich jede Karte nach vorn hin mehr zur Kamera: hinten fast hochkant und schmal, vorn fast frontal.
-    const isSide = Math.abs(angle) > 40, s = isSide ? Math.sign(angle) : 0;   // s: Richtung „nach vorn“ auf der lokalen x-Achse
-    const show = Math.min(n, 12), kmax = Math.max(1, (show - 1) / 2);
+    const isSide = Math.abs(angle) > 40;
+    const show = Math.min(n, 12);
     // Fächer wird nie länger als bei fünf bis sechs Karten: mehr Karten rücken nur enger zusammen (sonst reichte er quer über den Tisch)
     const base = CW * (isSide ? 0.56 : 0.46), spread = (isSide ? 2 : 3) * Math.PI / 180, step = Math.min(base, base * 4.5 / Math.max(1, show - 1));
     // Bogen: jede Karte steht tangential auf einem Kreis (Enden weiter hinten); die rechte Karte liegt immer
     // eine Kartendicke weiter außen = obenauf. So schneiden sich die Karten nirgends.
     const dPhi = (isSide ? Math.min(4.2, 25 / Math.max(1, show - 1)) : Math.min(4.5, 30 / Math.max(1, show - 1))) * Math.PI / 180;
-    const rho = step / dPhi, GAP = 0.028;
-    const hand = new THREE.Group(); hand.rotation.set(isSide ? -0.08 : -0.42, -s * 2.5 * Math.PI / 180, 0); hand.position.x = SEAT_SHIFT[id] ?? 0; hand.scale.setScalar(isSide ? 1.5 : 1.45); g.add(hand);
-    // alle Karten eines Fächers als eine vervielfältigte Form: 2 Zeichenaufrufe statt 2 je Karte
-    if (show) {
-      const lay = new THREE.Group(), spots = [];
-      for (let i = 0; i < show; i++) {
-        const k = i - (show - 1) / 2, phi = k * dPhi, r = rho + (i - (show - 1) / 2) * GAP;
-        const pivot = new THREE.Group();
-        pivot.position.set(Math.sin(phi) * r, 0.05, Math.cos(phi) * r - rho);
-        pivot.rotation.z = -k * spread;
-        pivot.rotation.y = phi;
-        const m = new THREE.Object3D(); m.position.y = CH / 2; pivot.add(m); lay.add(pivot); spots.push(m);
-      }
-      lay.updateMatrixWorld(true);
-      const inst = new THREE.InstancedMesh(cardGeo, fanMats, show); inst.castShadow = inst.receiveShadow = true;
-      spots.forEach((m, i) => inst.setMatrixAt(i, m.matrixWorld)); inst.instanceMatrix.needsUpdate = true;
-      inst.computeBoundingBox(); inst.computeBoundingSphere(); hand.add(inst);
+    const rho = step / dPhi, GAP = 0.028, mats = [];
+    for (let i = 0; i < show; i++) {
+      const k = i - (show - 1) / 2, phi = k * dPhi, r = rho + (i - (show - 1) / 2) * GAP;
+      const pivot = new THREE.Group();
+      pivot.position.set(Math.sin(phi) * r, 0.05, Math.cos(phi) * r - rho);
+      pivot.rotation.z = -k * spread;
+      pivot.rotation.y = phi;
+      const m = new THREE.Object3D(); m.position.y = CH / 2; pivot.add(m); pivot.updateMatrixWorld(true);
+      mats.push(m.matrixWorld.clone());
     }
-    // Neigung und Auffächern drücken die unteren Ecken unter die Tischplatte: ganze Hand so weit anheben, dass nichts im Tisch steckt
-    g.updateMatrixWorld(true);
-    const lo = new THREE.Box3().setFromObject(hand).min.y;
-    if (lo < 0.04) hand.position.y += 0.04 - lo;
+    return { mats };
   }
 
   // Zeiger: weißes Dreieck außen am Ring, zeigt auf den Spieler am Zug (id "me" = unten)
