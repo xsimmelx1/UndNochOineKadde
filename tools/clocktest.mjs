@@ -25,7 +25,7 @@ try {
   // (die App sichert beim Verlassen selbst die Restzeit – darum erst in die Lobby, dann den Stand ändern)
   await b.q(`location.hash = "#lobby"; true`); await sleep(800);
   check(await b.q(`!document.querySelector(".table")`), "Tisch beim Wechsel in die Lobby geschlossen");
-  await b.q(`(() => { const p = JSON.parse(localStorage.getItem("fk:profil")); p.running.clockLeft = 58000; localStorage.setItem("fk:profil", JSON.stringify(p)); return true; })()`);
+  await b.q(`(() => { const p = JSON.parse(localStorage.getItem("fk:profil")); const r = p.running; r.clockLeft = 58000; if (r.room) r.room.clockStart = r.room.at - (r.cfg.matchTime * 1000 - 58000); localStorage.setItem("fk:profil", JSON.stringify(p)); return true; })()`);
   await b.cmd("Page.reload", { ignoreCache: true }); await sleep(1500);
   if (await b.q(`!!document.querySelector("[data-resume]")`)) await b.tap("[data-resume]", { wait: 1200 });
   const r0 = secs(await clock());
@@ -56,7 +56,7 @@ try {
   await b.tap(`[data-mode="grund"]`, { wait: 600 }); await b.tap("[data-start]", { wait: 3500 });
   n = 0; while (n < 2) { const r2 = await humanStep(b); if (r2 === "done") break; if (!["wait", "idle", "modal?"].includes(r2)) n++; await sleep(400); }
   await b.q(`location.hash = "#lobby"; true`); await sleep(800);
-  await b.q(`(() => { const p = JSON.parse(localStorage.getItem("fk:profil")); p.running.clockLeft = 8000; localStorage.setItem("fk:profil", JSON.stringify(p)); return true; })()`);
+  await b.q(`(() => { const p = JSON.parse(localStorage.getItem("fk:profil")); p.running.clockLeft = 8000; delete p.running.room; localStorage.setItem("fk:profil", JSON.stringify(p)); return true; })()`);
   await b.cmd("Page.reload", { ignoreCache: true }); await sleep(1500);
   if (await b.q(`!!document.querySelector("[data-resume]")`)) await b.tap("[data-resume]", { wait: 800 });
   let sawPts = false, sawFaces = false; t0 = Date.now(); r = "";

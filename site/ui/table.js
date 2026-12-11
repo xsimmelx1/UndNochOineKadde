@@ -1,7 +1,8 @@
 // Der Spieltisch: verbindet Engine, Bots, Animationen und Eingaben. Sitz 0 ist immer der Mensch.
-import { newGame, apply, legal, view, canPlay, playable, snapshot, team } from "../engine/game.js";
-import { decide, wantsCall, wantsCatch, wantsJump, wantsRage, stageOf, stageName, levelName } from "../engine/bots.js";
-import { makeRng } from "../engine/rng.js";
+import { team } from "../engine/game.js";
+import { stageName, levelName } from "../engine/bots.js";
+import { localLink } from "../engine/link.js";
+import { createClient } from "../engine/client.js";
 import { COLOR_NAMES, KIND_NAMES, KIND_HELP, isWild, drawValue, cardLabel, cardPoints, buildDeck } from "../engine/cards.js";
 import { cardSvg, BACK_SVG, PAL, shapeSvg, LOGO_SVG } from "./cardart.js";
 import * as fx from "./fx.js";
@@ -71,33 +72,66 @@ const SAY_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-widt
 
 let T = null;   // aktueller Tisch
 
-// opts: { cfg, seed, title, sub, levels[], names[], resumeLog, settings, onAction(s), onEnd(s), onInfo(), payout(s) → Abrechnung { gain, delta } je Sitz }
+// opts: { cfg, seed, title, sub, levels[], names[], restore (Raum-Speicherstand) | resumeLog + clockLeft (ältere Stände), settings,
+//         onAction(save) – nach jeder Nachricht des Raums, onEnd(s) – voller Endstand, onInfo(), payout(s) → Abrechnung { gain, delta } je Sitz }
+// Der Tisch spielt nicht mehr selbst: Bots, Zeitfenster, Zugzeit und Partie-Uhr führt der Spielraum (engine/room.js) über die
+// Verbindung (engine/link.js). Der Tisch kennt nur, was dieser Sitz sehen darf (engine/client.js) – genau wie später online.
 export function startTable(opts) {
   stopTable();
   const cfg = { ...opts.cfg, snap: true };
-  let s, ev;
-  if (opts.resumeLog?.length) {
-    ({ s } = newGame({ ...cfg, snap: false }, opts.seed));
-    for (const a of opts.resumeLog) apply(s, a);
-    s.snap = true; ev = [];
-  } else ({ s, ev } = newGame(cfg, opts.seed));
-  // Bot-Zufall: aus dem Seed, nach dem Fortsetzen an der Log-Länge weitergedreht (keine Wiederholung derselben Würfe)
-  const botSeed = opts.seed.slice(32, 56) + (opts.resumeLog?.length || 0).toString(16).padStart(8, "0");
-  T = { s, opts, n: cfg.players.length, gen: 0, timers: [], busy: false, botRng: makeRng(botSeed), handEls: new Map(), turnTimer: null,
-    paused: false, deferred: [], pendingAdvance: false, turnKey: null, turnLeft: 0, timeouts: 0, autoplay: false, sayAt: {}, discFrom: new Map(),
-    // Partie-Uhr: läuft ab der ersten aufgedeckten Karte, steht in der Pause; Restzeit wird beim Speichern mitgegeben
-    clockLeft: cfg.matchTime ? Math.max(0, opts.clockLeft ?? cfg.matchTime * 1000) : 0, clockOn: !!cfg.matchTime && !!opts.resumeLog?.length && s.discard.length > 0, clockTimer: null };   // neue Partie: erst ab der Startkarte (Ereignis „start“)
-  T.timeUp = T.clockOn && T.clockLeft <= 0;
+  let restore = opts.restore?.log ? opts.restore : opts.resumeLog?.length ? legacyRestore(cfg, opts) : null;
+  // nach dem Neuladen spielst du wieder selbst (wie bisher): Auto-Play und verpasste Züge zurücksetzen
+  if (restore?.auto) restore = { ...restore, auto: restore.auto.map((x, q) => q !== ME && x), timeouts: (restore.timeouts || []).map((x, q) => (q === ME ? 0 : x)) };
+  // Wartezeiten wie früher am Tisch: mit dem Spieltempo skaliert; Bots denken erst, wenn die Animation fertig ist (link.busy)
+  const P = ms => fx.pace(ms);
+  const times = { intro: 0, grace: 0, think: [P(500), P(1000)], jumpHuman: [P(1500), P(2700)], jumpBot: [P(300), P(600)], autoDraw: P(900), auto: P(1600) };
+  const link = localLink({ cfg, seed: opts.seed, seat: ME, turnTime: opts.settings?.turnTime || 0, times, restore });
+  const cl = createClient({ cfg });
+  T = { link, cl, cfg, s: null, opts, n: cfg.players.length, gen: 0, timers: [], busy: false, handEls: new Map(), turnTimer: null,
+    paused: false, deferred: [], pendingAdvance: false, turnKey: null, turnLeft: 0, turnNew: false, autoplay: false, sayAt: {}, discFrom: new Map(),
+    // neue Partie: Raumzeit steht beim Austeilen (Uhr erst ab der Startkarte, Ereignis „start“)
+    dealing: !restore, clockLeft: cfg.matchTime ? cfg.matchTime * 1000 : 0, clockOn: false, clockTimer: null };
+  cl.view = link.view(); T.s = facade(cl.view); syncClock(cl.view);
   buildDom();
   if (cfg.matchTime) startClock();
-  if (ev.length) run(ev); else { renderSnap(snapshot(s)); T.ready = true; advance(); }
+  syncLink();
+  link.on(onMsg);
+  link.start();
   if (!T.blinking) setTimeout(() => T && !T.blinking && blinkLoop(T), 2500);
   autoPause();
   return T;
 }
+// Spielstand älterer Versionen: nur Protokoll und Restzeit der Uhr
+function legacyRestore(cfg, opts) {
+  const full = (cfg.matchTime || 0) * 1000, left = full ? Math.max(0, Math.min(full, opts.clockLeft ?? full)) : 0;
+  return { log: opts.resumeLog, at: 0, readyAt: 0, clockStart: full && left < full ? left - full : null };
+}
+// Sitz-Sicht in der Form, die der Tisch vom vollen Spielstand gewohnt ist (fremde Hände: nur Anzahl, Ablage: die obersten Karten)
+const facade = v => ({ ...v, cfg: T.cfg, cards: T.cl.cards, discard: v.top });
+function syncClock(v) {
+  if (!T || !T.cfg.matchTime) return;
+  if (v.clockLeft != null) T.clockLeft = v.clockLeft;
+  T.clockOn = !T.dealing && v.discardN > 0;
+}
+// Raumzeit steht, solange pausiert ist oder noch ausgeteilt wird
+function syncLink() { if (!T) return; if (T.paused || T.dealing) T.link.pause(); else T.link.resume(); }
+// Nachricht des Raums: neuer Stand + Ereignisse zum Abspielen
+function onMsg(m) {
+  if (!T) return;
+  if (m.t !== "ev") { if (!T.busy) controls(); return; }            // abgewiesen (z. B. Doppeltipp): Stand bleibt
+  const ev = T.cl.take(m), v = T.cl.view;
+  T.s = facade(v); syncClock(v);
+  T.turnOn = v.turnLeft != null; T.turnLeft = v.turnLeft ?? 0; T.turnNew = true;
+  setAutoplay(!!v.auto);
+  try { T.opts.onAction?.(T.link.save()); } catch (err) { console.error(err); }
+  clearTimers(); T.gen++;
+  if (!T.paused && ev.length) modal.close();                       // Auswahl-Dialoge schließen, Pause-Dialoge nicht
+  run(ev);
+}
+export const tableSave = () => T?.link.save();
 export function stopTable() {
   if (!T) return;
-  clearTimers(); T.gen++; clearInterval(T.turnTimer); clearInterval(T.clockTimer); T.gl?.dispose(); T.handRO?.disconnect(); T = null;
+  clearTimers(); T.gen++; clearInterval(T.turnTimer); clearInterval(T.clockTimer); T.link.close(); T.gl?.dispose(); T.handRO?.disconnect(); T = null;
   document.body.classList.remove("tablemode");
   document.getElementById("layer").innerHTML = "";
   document.querySelectorAll("body > .bubble, body > .wave").forEach(el => el.remove());
@@ -106,7 +140,7 @@ export function stopTable() {
 // Laufende Timer werden mit ihrer Restzeit angehalten (z. B. das 3-s-Ruf-Fenster) und danach fortgesetzt.
 function pause(on) {
   if (!T || T.paused === on) return;
-  T.paused = on;
+  T.paused = on; syncLink();
   const now = Date.now();
   if (on) { for (const j of T.timers) { clearTimeout(j.id); j.left = Math.max(0, j.at - now); T.deferred.push(j); } T.timers = []; return; }
   const due = T.deferred.filter(d => d.g === T.gen).sort((a, b) => a.left - b.left); T.deferred = [];
@@ -136,7 +170,7 @@ addEventListener("pagehide", () => T?.opts.onSuspend?.());          // Restzeit 
 PORTRAIT?.addEventListener?.("change", autoPause);
 addEventListener("resize", () => { cardWC = 0; if (T && !T.busy) renderHand(T.s.hands[ME]); requestAnimationFrame(placeGl); });
 export const tableState = () => T?.s;
-export const tableClock = () => (T?.s.cfg.matchTime ? Math.round(T.clockLeft) : undefined);
+export const tableClock = () => (T?.cfg.matchTime ? Math.round(T.clockLeft) : undefined);
 
 // ---------- DOM ----------
 const $ = sel => document.querySelector(sel);
@@ -184,7 +218,7 @@ function buildDom() {
     <div class="emotes" id="emotes" hidden role="menu" aria-label="Sprüche"><div class="em-ph">${PHRASES.map(t => `<button role="menuitem" data-say="${esc(t)}">${esc(t)}</button>`).join("")}</div><div class="em-em">${EMOJI.map(t => `<button role="menuitem" data-say="${t}" aria-label="Emoji ${t}">${t}</button>`).join("")}</div></div>
     <button class="autoplay" id="autoplay" hidden><span class="ap-dot"></span>Auto-Play spielt für dich · <b>Selbst spielen</b></button>
   </div>`;
-  $("#autoplay").onclick = () => setAutoplay(false);
+  $("#autoplay").onclick = () => T?.link.send({ t: "self" });
   $("#tSay").onclick = () => toggleEmotes();
   $("#emotes").querySelectorAll("[data-say]").forEach(b => b.onclick = () => sendEmote(b.dataset.say));
   $("#drawpile").onclick = () => tapDraw();
@@ -279,7 +313,7 @@ async function initGl() {
     await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))));
   } catch (err) {
     console.error(err);
-    if (T === t) { tbl.classList.remove("gl"); renderSnap(t.lastSnap || snapshot(t.s)); }
+    if (T === t) { tbl.classList.remove("gl"); renderSnap(t.lastSnap || t.cl.snap()); }
   }
 }
 // Zurück zum flachen Tisch (Gerät zu langsam): Szene weg, Anker wieder dem CSS überlassen
@@ -290,7 +324,7 @@ function dropGl(t) {
   document.querySelectorAll(".seat").forEach(el => Object.assign(el.style, { left: "", top: "", right: "", transform: "" }));
   const mid = $(".mid"); if (mid) Object.assign(mid.style, { left: "", top: "" });
   const dp = $("#drawpile"); if (dp) Object.assign(dp.style, { left: "", top: "", width: "", height: "" });
-  renderSnap(t.lastSnap || snapshot(t.s));
+  renderSnap(t.lastSnap || t.cl.snap());
 }
 function syncGl(sn) {
   const S = T?.gl; if (!S) return;
@@ -541,7 +575,7 @@ function showPlayable() {
 function uiState() {
   const out = { play: new Set(), jump: new Set(), myTurn: false, acts: [] };
   if (!T || T.busy || T.s.finished) return out;
-  const L = legal(T.s, ME);
+  const L = T.cl.legal;
   out.acts = L;
   const pd = T.s.pend;
   out.myTurn = (pd ? pd.p === ME : T.s.cur === ME) && !T.s.lastOpen;
@@ -560,25 +594,25 @@ function later(ms, f) {
 }
 const think = (base = 1) => fx.pace((500 + Math.random() * 500) * base);
 
-function act(a, o = {}) {
+// Eigener Zug: an den Raum schicken; die Antwort (Ereignisse + neue Sicht) kommt über onMsg zurück
+function act(a) {
   if (!T || T.s.finished && a.t !== "resign") return;
-  if (a.p === ME && !o.auto) { T.timeouts = 0; if (T.autoplay) setAutoplay(false, true); }
   if (T.busy && a.t === "pick") return;                          // Doppeltipp auf Angebotskarten
-  clearTimers(); T.gen++;
-  if (!T.paused) modal.close();                                   // Auswahl-Dialoge schließen, Pause-Dialoge nicht
-  const ev = apply(T.s, { ...a });
-  T.opts.onAction?.(T.s);
-  run(ev);
+  const { p, ...rest } = a;
+  T.link.send(rest);
 }
 async function run(ev) {
   const t = T, g = t.gen;
-  t.busy = true; controls();
+  t.busy = true; t.link.busy(true); controls();
   for (const e of ev) {
     while (t.paused && T === t && t.gen === g) await new Promise(r => setTimeout(r, 200));   // Pause: nach dem laufenden Ereignis stehen bleiben
     if (T !== t || t.gen !== g) return; try { await animate(e); } catch (err) { console.error(err); } }
   if (T !== t || t.gen !== g) return;
+  // Austeilen vorbei (auch falls eine Animation scheiterte): Raumzeit läuft
+  if (t.dealing && (t.s.discardN > 0 || t.s.pend?.type === "pick")) { t.dealing = false; t.clockOn = !!t.cfg.matchTime && t.s.discardN > 0; syncLink(); }
   t.busy = false; t.ready = true;
-  renderSnap(snapshot(t.s));
+  renderSnap(t.cl.snap());
+  t.link.busy(false);                                             // erst jetzt läuft die Bedenkzeit der Bots
   advance();
 }
 
@@ -587,22 +621,14 @@ function advance() {
   const { s } = T;
   controls();
   if (T.paused) { T.pendingAdvance = true; return; }
-  if (s.finished) { later(fx.pace(900), () => T.opts.onEnd(s)); return; }
-  if (T.timeUp) return timeUp();
-  if (s.lastOpen) return lastWindow();
+  if (s.finished) { later(fx.pace(900), () => T.opts.onEnd(full())); return; }
+  if (s.lastOpen) return;                                         // „Letzte!“-Fenster: Rufen/Erwischen über den Knopf, Ablauf im Raum
   const actor = s.pend ? s.pend.p : s.cur;
-  // Bots werfen ggf. rein
-  if (s.cfg.rules?.jumpIn && !s.pend && !s.stack) {
-    for (let q = 1; q < T.n; q++) {
-      if (q === s.cur || s.out[q]) continue;
-      const j = wantsJump(view(s, q), T.botRng, T.opts.levels[q]);
-      if (j) { later(actor === ME ? fx.pace(1500 + Math.random() * 1200) : think(0.6), () => act({ ...j, p: q })); break; }
-    }
-  }
   if (actor === ME) return humanTurn();
   botRing(actor, `${s.turn}:${actor}`);
-  later(think(), () => botAct(actor));
 }
+// voller Stand nach dem Ende (Abrechnung); vorher nur die eigene Sicht
+const full = () => T.link.final() || T.s;
 
 // Zugzeit-Ring am Bot: startet mit jedem neuen Zug von vorn (auch wenn derselbe Bot gleich wieder dran ist)
 function botRing(p, key) {
@@ -611,58 +637,32 @@ function botRing(p, key) {
   tb.style.setProperty("--turn-s", `${finalMinute() ? Math.min(6, tt) : tt}s`);
   r.style.animation = "none"; void r.offsetWidth; r.style.animation = "";
 }
-function botAct(p) {
-  const { s } = T;
-  const lv = T.opts.levels[p];
-  let v = view(s, p);
-  if (v.hand.length === 2 && v.legal.some(a => a.t === "call") && wantsCall(v, T.botRng, lv)) {
-    apply(s, { t: "call", p });                                  // Ruf ist still, erst beim Legen sichtbar
-  }
-  v = view(s, p);
-  const rage = wantsRage(v, T.botRng, lv);                       // Wutmodus: erst werfen (danach ist der Bot normal weiter dran)
-  if (rage) return act({ ...rage, p });
-  act({ ...decide(v, T.botRng, lv), p });
-}
-
-// „Letzte!“-Fenster: 3 Sekunden. Bots erwischen mit Verzögerung je nach Stufe; der Mensch kann rufen oder erwischen.
-function lastWindow() {
-  const { s } = T, owner = s.lastOpen.p;
-  for (let q = 1; q < T.n; q++) {
-    if (q === owner || s.out[q] || (s.cfg.teams && team(s, q) === team(s, owner))) continue;   // den eigenen Partner erwischt man nicht
-    const lv = T.opts.levels[q];
-    if (!wantsCatch(view(s, q), T.botRng, lv)) continue;
-    const k = stageOf(lv) - 1, lo = 1700 - k * 800 / 6, hi = 2900 - k * 150;   // Stufe 1: 1,7–2,9 s · 4: 1,3–2,5 s · 7: 0,9–2,0 s
-    later(lo + Math.random() * (hi - lo), () => { if (T.s.lastOpen?.p === owner) act({ t: "catch", p: q }); });
-  }
-  later(3000, () => { if (T.s.lastOpen?.p === owner) { apply(T.s, { t: "lapse", p: owner }); T.opts.onAction?.(T.s); controls(); renderSnap(snapshot(T.s)); advance(); } });
-}
 
 function humanTurn() {
   const { s } = T, pd = s.pend;
-  if (T.autoplay && !s.out[ME]) { $("#timer").hidden = true; later(fx.pace(1600), autoMove); return; }   // Original: 2 s je Auto-Zug
+  if (T.autoplay && !s.out[ME]) { $("#timer").hidden = true; return; }   // Auto-Play zieht der Raum (2 s je Zug wie im Original)
   if (pd?.type === "color") return colorPicker(null);
   if (pd?.type === "target") return targetPicker(pd.why);
   if (pd?.type === "give") return givePicker(pd.n);
   if (pd?.type === "pick") renderOffer();
-  // Derselbe Zug (z. B. nach „Letzte!“) läuft mit der Restzeit weiter, statt neu zu starten
-  const key = `${s.turn}:${s.cur}:${pd?.type || ""}:${s.log.filter(a => a.p === ME && a.t !== "call").length}`;
-  const fresh = key !== T.turnKey;
+  const key = `${s.turn}:${s.cur}:${pd?.type || ""}`;
+  const fresh = key !== T.turnKey; T.turnKey = key;
   if (fresh) { showPlayable(); fx.hop([...document.querySelectorAll("#hand .c.ok")]); }
   // +4 bekommen: Frage „Hatte X noch eine Karte der Farbe?“ (wie im Original); „Karte drauflegen“ schließt sie
   if (pd?.type === "stack" && pd.canChallenge && T.askDone !== key && !modal.isOpen()) challengeAsk(pd, key);
-  // Passt keine Karte, zieht das Spiel nach kurzer Pause selbst (wie im Original)
-  if (!pd && !s.stack && !playable(s, ME).length) later(fx.pace(900), () => { if (!T.busy && T.s.cur === ME && !T.s.pend && !T.s.lastOpen && !T.s.finished) act({ t: "draw", p: ME }, { auto: true }); });
-  let secs = T.opts.settings?.turnTime || 0;
-  if (secs && finalMinute()) secs = Math.min(secs, 6);              // letzte Minute: 5 (+1) s wie im Original
-  if (!secs || s.out[ME]) return;
-  if (fresh) { T.turnKey = key; T.turnLeft = secs * 1000; T.turnSecs = secs; T.hurried = false; }
+  // Passt keine Karte, zieht der Raum nach kurzer Pause selbst (wie im Original). Zugzeit: Restzeit kommt vom Raum
+  // (derselbe Zug, z. B. nach „Letzte!“, läuft mit der Restzeit weiter); hier wird nur angezeigt und heruntergezählt.
+  const tm = $("#timer");
+  if (!T.turnOn || s.out[ME]) { tm.hidden = true; return; }
+  let secs = T.opts.settings?.turnTime || 10;
+  if (finalMinute()) secs = Math.min(secs, 6);                     // letzte Minute: 5 (+1) s wie im Original
+  if (T.turnNew) { T.turnNew = false; T.turnSecs = Math.max(secs, Math.ceil(T.turnLeft / 1000)); T.hurried = T.turnLeft <= T.turnSecs * 1000 - 5000; }
   secs = T.turnSecs || secs;
-  const tm = $("#timer"); tm.hidden = false; tm.querySelector("span").textContent = Math.ceil(T.turnLeft / 1000);
+  tm.hidden = false; tm.querySelector("span").textContent = Math.ceil(T.turnLeft / 1000);
   clearInterval(T.turnTimer);
   let last = Date.now();
   T.turnTimer = setInterval(() => {
     const now = Date.now(), dt = Math.min(500, now - last); last = now;   // wie die Partie-Uhr: Hintergrund zählt nicht
-
     if (T.paused || T.busy) return;
     T.turnLeft = Math.max(0, T.turnLeft - dt);
     const f = T.turnLeft / (secs * 1000), sec = Math.ceil(T.turnLeft / 1000);
@@ -670,34 +670,17 @@ function humanTurn() {
     if (tm.querySelector("span").textContent !== String(sec)) { tm.querySelector("span").textContent = sec; if (sec <= 3 && T.turnLeft > 0) { snd("clock", { sub: "turn" }); fx.shake($("#meinfo .avatar")); } }
     $("#meinfo")?.classList.toggle("hurry", f <= .25 && T.turnLeft > 0);
     if (secs >= 10 && !T.hurried && T.turnLeft <= secs * 1000 - 5000) { T.hurried = true; fx.bubble("Beeil dich!", seatRect(ME), "gold"); }
-    if (!T.turnLeft) {
-      clearInterval(T.turnTimer); T.turnKey = null; T.timeouts++;
-      // Erster verpasster Zug: Hinweis und automatischer Zug; ab dem zweiten in Folge übernimmt Auto-Play
-      if (T.timeouts >= 2) setAutoplay(true); else fx.bubble("Zeit! Automatischer Zug", seatRect(ME), "gold");
-      autoMove();
-    }
+    if (!T.turnLeft) { clearInterval(T.turnTimer); T.turnTimer = null; }   // Zeit um: den automatischen Zug macht der Raum
   }, 200);
 }
 
 // ---------- Auto-Play ----------
-function autoMove() {
-  if (!T || T.busy || T.s.finished) return;
-  const { s } = T, pd = s.pend;
-  if ((pd ? pd.p : s.cur) !== ME || s.lastOpen) return;
-  modal.close();
-  // Wie im Original: Der Auto-Zug ruft nicht „Letzte!“, prüft kein +4 und behält eine gezogene Karte (Zwangsspiel legt sie ohnehin)
-  let a = pd?.type === "drawn" ? { t: "keep" } : decide(view(s, ME), T.botRng, "mittel");
-  if (a.t === "challenge") a = { t: "draw" };
-  act({ ...a, p: ME }, { auto: true });
-}
-function setAutoplay(on, quiet) {
+// Zeigt nur an, was der Raum meldet: nach zwei verpassten Zügen in Folge spielt er für dich; „Selbst spielen“ schaltet es ab
+function setAutoplay(on) {
   if (!T || T.autoplay === on) return;
   T.autoplay = on;
   $("#autoplay").hidden = !on;
-  if (on) return;                                                  // die Leiste „Auto-Play spielt für dich“ ist Hinweis genug
-  T.timeouts = 0;
-  // Zurück am Zug: normale Zugzeit startet frisch
-  if (!quiet && !T.busy && !T.paused && !T.s.finished && (T.s.pend ? T.s.pend.p : T.s.cur) === ME && !T.s.lastOpen) { T.turnKey = null; humanTurn(); }
+  if (!on) T.turnKey = null;                                       // zurück am Zug: wie ein frischer Zug zeigen
 }
 
 // ---------- Sprüche ----------
@@ -791,7 +774,7 @@ function startClock() {
     // höchstens ein kurzer Schritt: im Hintergrund friert das Handy den Takt ein – beim Zurückkommen zählt die Zeit
     // weg sonst auf einen Schlag mit ab, auch wenn die Partie pausiert war
     const now = Date.now(), dt = Math.min(500, now - last); last = now;
-    if (!T || !T.clockOn || T.paused || T.s.finished || T.timeUp) return;
+    if (!T || !T.clockOn || T.paused || T.s.finished || !T.clockLeft) return;
     const before = T.clockLeft;
     T.clockLeft = Math.max(0, T.clockLeft - dt);
     renderClock();
@@ -799,7 +782,6 @@ function startClock() {
     const sec = Math.ceil(T.clockLeft / 1000);
     if (sec <= 10 && sec !== lastSec && sec > 0) { snd("clock", { sub: "match" }); fx.stamp(`<span class="num">${sec}</span>`, fx.rectOf($("#discard")), { cls: "ghost" + (sec <= 3 ? " red" : ""), size: sec <= 3 ? 150 : 120, ms: 900 }); }
     lastSec = sec;
-    if (!T.clockLeft) { T.timeUp = true; if (!T.busy) timeUp(); }
   }, 250);
 }
 function renderClock() {
@@ -808,10 +790,6 @@ function renderClock() {
   const sp = el.querySelector("span"); if (sp.textContent !== txt) sp.textContent = txt;
   el.classList.toggle("low", sec <= 60); el.classList.toggle("crit", sec <= 10);
   el.setAttribute("aria-label", `Restzeit der Partie: ${txt}`);
-}
-function timeUp() {
-  if (!T || T.s.finished) return;
-  act({ t: "timeup" }, { auto: true });
 }
 
 // ---------- Eingaben ----------
@@ -1062,13 +1040,13 @@ async function animate(e) {
       }
       await Promise.all(jobs);
       if (S && T) T.handEls.forEach(el => { el.style.visibility = ""; });
-      if (T && T.s.cfg.rules?.draft) T.dealing = false;             // Startauswahl: gleich geht's mit dem Angebot los
+      if (T && T.s.cfg.rules?.draft) { T.dealing = false; syncLink(); }   // Startauswahl: gleich geht's mit dem Angebot los
       break;
     }
     case "start":
       if (T.gl) await T.gl.fly({ pile: true }, { disc: { ...discPose(e.card), i: Math.max(0, sn.top.lastIndexOf(e.card)) } }, T.s.cards[e.card], fx.dur(460), { keep: true });
       else await fx.fly(BACK_SVG, pr(), discTarget(e.card), { ms: 420, rot: discPose(e.card).rot, flipTo: faceHtml(e.card), lay: fx.TILT });
-      snd("card", cardSub(e.card)); if (T) { T.clockOn = !!T.s.cfg.matchTime; T.dealing = false; } break;
+      snd("card", cardSub(e.card)); if (T) { T.dealing = false; T.clockOn = !!T.cfg.matchTime; syncLink(); } break;
     case "play": case "jump": {
       // „jump“ meldet nur das Reinwerfen (ohne Karte) – Flug und Klang kommen mit dem folgenden „play“
       if (e.e === "jump") { fx.bubble("Reingeworfen!", seatRect(e.p), "gold"); break; }
@@ -1199,6 +1177,7 @@ async function animate(e) {
     case "called": case "call": react(e.p, "joy", 1400); if (e.p !== ME) callFx(e.p); await fx.wait(e.p !== ME ? 450 : 250); break;
     case "challenge": await challengeShow(e); if (e.ok) botSay(e.off, BOT_SAY.challenged, 0.4); break;
     case "offer": renderSnap(sn); break;
+    case "timeout": if (e.p === ME && !e.auto) fx.bubble("Zeit! Automatischer Zug", seatRect(ME), "gold"); break;   // ab dem zweiten in Folge: Auto-Play-Leiste
     case "pick": {
       const el = $(`#offer .c[data-id="${e.id}"]`);
       const from = fx.rectOf(el);
@@ -1287,7 +1266,7 @@ async function reveal(e, sn) {
 // Chips fliegen genau so, wie abgerechnet wird: von jedem, der zahlt, anteilig zu jedem, der bekommt
 // (am Vierertisch auch zu Platz 2); an jedem Platz steht danach der Betrag. Ohne Einsatz fliegen keine Chips.
 async function chipRain(e) {
-  let st = null; try { st = T.opts.payout?.(T.s); } catch { st = null; }
+  let st = null; try { st = T.opts.payout?.(full()); } catch { st = null; }
   const g = st?.gain, shown = st?.delta;                          // Beträge wie auf der Ergebnisseite (nach Tischgebühr)
   if (!g || !shown?.some(x => x)) return;
   await fx.wait(450); if (!T) return;

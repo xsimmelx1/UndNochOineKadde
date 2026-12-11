@@ -13,7 +13,7 @@ import { randomHex, commitment, gameSeed } from "../engine/rng.js";
 import { buildDeck, KIND_NAMES, KIND_HELP, cardPoints, COLOR_NAMES, isWild } from "../engine/cards.js";
 import { cardSvg, LOGO_SVG, PAL, installDefs, shapeSvg, setBack, backSvg } from "./cardart.js";
 import { COSMETICS, MAT_COLORS, FACES, faceSeed, lookOf, unlockedSet, newlyUnlocked, isUnlocked, KIND_NAMES as COS_NAMES } from "../engine/cosmetics.js";
-import { startTable, stopTable, rulesHtml, tableState, tableClock, warmCards } from "./table.js";
+import { startTable, stopTable, rulesHtml, tableState, tableClock, tableSave, warmCards } from "./table.js";
 import * as store from "./store.js";
 import * as fx from "./fx.js";
 import * as modal from "./modal.js";
@@ -479,16 +479,18 @@ function openTable() {
   topbar("none");
   const t = tableOf(run), m = MODES[run.mode], cap = Math.min(maxLoss(t), run.chips0 ?? P.wallet.chips);
   startTable({
-    cfg: run.cfg, seed: run.seed, resumeLog: run.log, clockLeft: run.clockLeft, names: run.names, levels: run.levels, settings: { ...P.settings, turnTime: turnTimeFor(run.cfg) },
+    cfg: run.cfg, seed: run.seed, restore: run.room ? { ...run.room, log: run.log } : null, resumeLog: run.log, clockLeft: run.clockLeft, names: run.names, levels: run.levels, settings: { ...P.settings, turnTime: turnTimeFor(run.cfg) },
     look: lookOf(P), faces: [faceSeed(P.name, lookOf(P).face), ...run.names.slice(1)],
     title: run.tourney ? `Turnier – ${tourneyLabel(P.tourney)}` : m.name, sub: run.daily ? (run.counted ? "gewertet – erster Versuch heute" : "Übung – zählt nicht") : t.comeback ? `Comeback ×${t.m} · ohne Gebühr · max. −${fmt(cap)}` : t.m ? `×${t.m} · Gebühr ${fmt(fee(t.m))} · max. −${fmt(cap)}` : "ohne Einsatz",
     resignNote: run.daily && run.counted ? "Aufgeben zählt als heutiger Versuch mit 0 Punkten." : run.tourney ? "Aufgeben zählt im Turnier als letzter Platz." : t.m ? `Aufgeben zählt als letzter Platz und kostet bis zu ${fmt(cap)} Chips.` : "Aufgeben zählt als letzter Platz (ohne Erfahrung).",
-    onAction: s => { run.log = s.log; run.clockLeft = tableClock(); save(); },
+    // Raum-Stand sichern (Protokoll + Uhren); das Protokoll bleibt zusätzlich einzeln (Aufgeben, ältere Stände)
+    onAction: d => { const { log, ...room } = d; run.log = log; run.room = room; run.clockLeft = tableClock(); save(); },
     // Seite wird verlassen/verdeckt: nur die Restzeit sichern – und nur, wenn im Speicher noch genau diese Partie liegt
     // (sonst überschriebe ein alter Tab einen neueren Stand)
     onSuspend: () => {
       if (P.running !== run) return;
       try { if (JSON.parse(localStorage.getItem(store.STORE_KEY))?.running?.seed !== run.seed) return; } catch { return; }
+      const d = tableSave(); if (d) { const { log, ...room } = d; run.log = log; run.room = room; }
       run.clockLeft = tableClock(); save();
     },
     onEnd: s => finishGame(s),
@@ -865,7 +867,7 @@ function settings() {
     <input type="file" id="file" accept="application/json,.json" hidden>
     <h3>Über UNOK</h3><p><b>Datenschutz:</b> UNOK sammelt keine Daten, hat keine Werbung und kein Tracking. Es gibt kein Konto. Der Spielstand bleibt im Speicher dieses Browsers bzw. dieser App.</p>
     <p><b>Lizenzen:</b> Eigener Code und eigene Grafik. Schrift „Fredoka“ unter SIL Open Font License 1.1. Klänge: Aufnahmen von Kenney (kenney.nl) unter CC0.</p><p><button class="btn ghost small" data-lic>Lizenztexte anzeigen</button></p>
-    <p class="note">UNOK – UndNochOineKadde · Version 0.26.0</p>`);
+    <p class="note">UNOK – UndNochOineKadde · Version 0.27.0</p>`);
   s.querySelector("[data-lic]").onclick = async () => {
     let txt = "";
     for (const f of ["assets/LIZENZEN.txt", "assets/fonts/OFL.txt"]) { try { txt += (await (await fetch(f)).text()) + "\n\n"; } catch { /* offline ohne Cache */ } }

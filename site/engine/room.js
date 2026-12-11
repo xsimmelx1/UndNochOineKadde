@@ -6,7 +6,7 @@
 // einen Zuschlag (grace), die Partie beginnt erst nach der Startanzeige (intro).
 // Ablauf: createRoom(...) → room.initial (Austeilen) · room.act(p, aktion, now) · room.tick(now) · room.nextAt()
 // Jede Antwort ist die Liste der Ereignisse; was ein Sitz davon sehen darf, liefert room.outFor(ev, p) (net.js).
-import { newGame, apply, legal, view, team, playable } from "./game.js";
+import { newGame, apply, legal, view, team, playable, snapshot } from "./game.js";
 import { decide, wantsCall, wantsCatch, wantsJump, wantsRage, stageOf } from "./bots.js";
 import { makeRng } from "./rng.js";
 import { seatView, eventsFor } from "./net.js";
@@ -36,7 +36,9 @@ export function sanitize(s, p, a) {
     case "color": return L.some(x => x.t === "color" && x.color === a.color) ? { t: "color", p, color: a.color } : null;
     case "target": return L.some(x => x.t === "target" && x.q === a.q) ? { t: "target", p, q: a.q } : null;
     case "give": {
-      if (!L.some(x => x.t === "give") || !Array.isArray(a.ids) || a.ids.length > s.hands[p].length) return null;
+      if (!L.some(x => x.t === "give")) return null;
+      if (a.ids == null) return { t: "give", p, ids: null };          // „Automatisch“: die Regel wählt die Karten
+      if (!Array.isArray(a.ids) || a.ids.length > s.hands[p].length) return null;
       const ids = [...new Set(a.ids)]; if (!ids.every(id => s.hands[p].includes(id))) return null;
       return { t: "give", p, ids };
     }
@@ -119,7 +121,7 @@ export function createRoom({ cfg, seed, botSeed = seed, now = 0, turnTime = 0, t
   function botMove(p, now) {
     const ev = [], lv = levels[p];
     let v = view(s, p);
-    if (v.hand.length === 2 && v.legal.some(a => a.t === "call") && wantsCall(v, rng, lv)) ev.push(...run({ t: "call", p }, now));   // still, wie am Tisch
+    if (v.hand.length === 2 && v.legal.some(a => a.t === "call") && wantsCall(v, rng, lv)) run({ t: "call", p }, now);   // still: erst beim Legen sichtbar (wie am Tisch)
     v = view(s, p);
     const rage = s.cfg.rage === false ? null : wantsRage(v, rng, lv);
     ev.push(...run(rage ? { ...rage, p } : { ...decide(v, rng, lv), p }, now));
@@ -139,7 +141,7 @@ export function createRoom({ cfg, seed, botSeed = seed, now = 0, turnTime = 0, t
       case "auto": return actor() === j.p ? autoMove(j.p, now) : [];
       case "timeout": if (actor() !== j.p) return [];
         if (++R.timeouts[j.p] >= 2) R.auto[j.p] = true;
-        return [{ e: "timeout", p: j.p, auto: R.auto[j.p] }, ...autoMove(j.p, now)];
+        return [{ e: "timeout", p: j.p, auto: R.auto[j.p], ...(s.snap ? { snap: snapshot(s) } : {}) }, ...autoMove(j.p, now)];
       case "act": { const a = sanitize(s, j.a.p, j.a); return a ? run(a, now) : []; }
       default: return [];
     }
@@ -152,6 +154,13 @@ export function createRoom({ cfg, seed, botSeed = seed, now = 0, turnTime = 0, t
     initial,
     // Eingabe von Sitz p; abgelehnt → { ok: false } und nichts ändert sich
     act(p, a, now) {
+      // „Selbst spielen“: Auto-Play aus, ohne zu ziehen oder zu legen (nicht im Protokoll); die Zugzeit beginnt neu
+      if (a?.t === "self" && INT(p) && p >= 0 && p < n && !isBot(p) && !s.finished) {
+        if (!R.auto[p]) return { ok: false, ev: [] };
+        R.auto[p] = false; R.timeouts[p] = 0;
+        for (const [k, j] of R.jobs) if ((j.kind === "auto" || j.kind === "timeout") && j.p === p) R.jobs.delete(k);
+        plan(now); return { ok: true, ev: room.tick(now) };
+      }
       const clean = sanitize(s, p, a);
       if (!clean) return { ok: false, ev: [] };
       if (!isBot(p)) { R.timeouts[p] = 0; R.auto[p] = false; }       // selbst gespielt: Auto-Play aus
@@ -170,6 +179,13 @@ export function createRoom({ cfg, seed, botSeed = seed, now = 0, turnTime = 0, t
         if (s.finished) break;
       }
       return ev;
+    },
+    // Wartende Aufträge (Bots, Fenster, Zugzeit) um ms verschieben – nicht die Partie-Uhr. Für den Tisch im selben
+    // Programm: solange er Karten fliegen lässt, soll niemand weiterspielen (wie früher am Tisch); die Uhr läuft weiter.
+    shift(ms) {
+      if (!(ms > 0)) return;
+      for (const j of R.jobs.values()) if (j.kind !== "none" && j.kind !== "timeup") j.at += ms;
+      if (s.lastOpen) R.loAt += ms;
     },
     nextAt() { let t = Infinity; for (const j of R.jobs.values()) if (j.kind !== "none" && j.at < t) t = j.at; return t; },
     outFor: (ev, p) => eventsFor(ev, s, p),

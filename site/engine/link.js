@@ -14,7 +14,7 @@ export const realClock = () => ({
 });
 
 export function localLink({ cfg, seed, botSeed = seed, seat = 0, turnTime = 0, times = {}, restore = null, clock = realClock() }) {
-  let virt = restore?.at ?? 0, base = clock.now(), paused = false, closed = false, timer = null;
+  let virt = restore?.at ?? 0, base = clock.now(), paused = false, closed = false, timer = null, busyAt = null;
   const now = () => (paused ? virt : virt + (clock.now() - base));
   const room = createRoom({ cfg, seed, botSeed, now: now(), turnTime, times, restore });
   const subs = new Set();
@@ -24,10 +24,10 @@ export function localLink({ cfg, seed, botSeed = seed, seat = 0, turnTime = 0, t
   // nächsten Zeitauftrag des Raums abwarten (Bots, „Letzte!“-Fenster, Zugzeit, Partie-Uhr)
   function schedule() {
     if (timer != null) { clock.clear(timer); timer = null; }
-    if (paused || closed || room.state.finished) return;
+    if (paused || closed || busyAt != null || room.state.finished) return;
     const at = room.nextAt(); if (at === Infinity) return;
     timer = clock.set(() => {
-      timer = null; if (paused || closed) return;
+      timer = null; if (paused || closed || busyAt != null) return;
       const ev = room.tick(now()); if (ev.length) emit(ev);
       schedule();
     }, Math.max(0, at - now()));
@@ -42,8 +42,16 @@ export function localLink({ cfg, seed, botSeed = seed, seat = 0, turnTime = 0, t
       if (closed || room.state.finished) return false;
       const r = room.act(seat, a, now());
       if (!r.ok) { send({ t: "reject", a }); return false; }
-      if (r.ev.length) emit(r.ev);
+      emit(r.ev);                                                    // auch ohne Ereignis: die Sicht hat sich geändert (z. B. Auto-Play aus)
       schedule(); return true;
+    },
+    // Nur im selben Programm: der Tisch spielt gerade Ereignisse ab. Solange ruht alles außer der Partie-Uhr;
+    // danach rücken die wartenden Aufträge um genau diese Zeit nach hinten (Bots denken erst nach dem Flug nach).
+    busy(on) {
+      if (closed) return;
+      if (on) { if (busyAt == null) { busyAt = now(); if (timer != null) { clock.clear(timer); timer = null; } } return; }
+      if (busyAt == null) return;
+      room.shift(now() - busyAt); busyAt = null; schedule();
     },
     pause() { if (paused || closed) return; virt = now(); paused = true; if (timer != null) { clock.clear(timer); timer = null; } },
     resume() { if (!paused || closed) return; base = clock.now(); paused = false; schedule(); },

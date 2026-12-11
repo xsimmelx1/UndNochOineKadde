@@ -117,3 +117,59 @@ test("Abweisen: fremder Zug, unerlaubte Karte, Server-Aktion – Antwort reject,
   assert.equal(link.peek().log.length, n0, "nichts protokolliert");
   assert.equal(got.filter(m => m.t === "reject").length, 6);
 });
+
+test("Tisch spielt ab (busy): niemand zieht, Uhr läuft weiter; danach denken Bots erst ab Ende der Animation", () => {
+  const cfg = buildConfig("grund", { players: Array.from({ length: 4 }, (_, p) => ({ name: "S" + p, bot: "4" })), matchTime: 180 });
+  const clock = fakeClock(), link = localLink({ cfg, seed: seed("busy"), seat: 0, clock, times: { intro: 0, think: [800, 800] } });
+  // wie der Tisch: bei jeder Nachricht mit Ereignissen 1,5 s Animation; währenddessen darf nichts kommen
+  let busyUntil = null, ends = [], gaps = [], during = 0, clocks = [];
+  link.on(m => {
+    if (busyUntil != null) { during++; return; }
+    if (ends.length) gaps.push(clock.now() - ends.at(-1));
+    if (!m.ev.length) return;
+    const c0 = m.view.clockLeft; link.busy(true); busyUntil = clock.now() + 1500;
+    clock.set(() => { clocks.push(c0 - link.view().clockLeft); busyUntil = null; ends.push(clock.now()); link.busy(false); }, 1500);
+  });
+  link.start();
+  for (let i = 0; i < 2000 && gaps.length < 25 && !link.final(); i++) if (!clock.step()) break;
+  assert.equal(during, 0, "während der Animation kam ein Zug");
+  assert.ok(gaps.length >= 20, "zu wenige Züge: " + gaps.length);
+  assert.ok(gaps.every(g => g >= 799), "Bot hat nicht die volle Denkzeit nach der Animation: " + gaps.join(","));
+  assert.ok(clocks.length && clocks.every(d => d >= 1499), "Uhr lief während der Animation nicht weiter");
+});
+
+test("Selbst spielen: schaltet Auto-Play ab (ohne Zug), danach läuft die Zugzeit neu; ohne Auto-Play abgewiesen", () => {
+  const cfg = buildConfig("grund", { players: players(4), matchTime: 0 });
+  const clock = fakeClock(), link = localLink({ cfg, seed: seed("self"), seat: 0, turnTime: 10, clock, times: { intro: 0 } });
+  const msgs = []; link.on(m => msgs.push(m)); link.start();
+  assert.equal(link.send({ t: "self" }), false, "ohne Auto-Play nichts abzuschalten");
+  for (let i = 0; i < 3000 && !link.view().auto && !link.final(); i++) clock.step();
+  assert.equal(link.view().auto, true, "nach zwei Zeitüberschreitungen Auto-Play");
+  const log0 = link.peek().log.length;
+  assert.equal(link.send({ t: "self" }), true);
+  assert.equal(link.view().auto, false); assert.equal(link.peek().log.length, log0, "nicht im Protokoll");
+  assert.equal(msgs.at(-1).view.auto, false, "Sicht wurde geschickt");
+});
+
+test("Karten abgeben „Automatisch“ (ids: null) wird angenommen", () => {
+  const cfg = buildConfig("ueberleben", { players: players(4), matchTime: 0 });
+  let done = 0;
+  for (let g = 0; g < 6 && !done; g++) {
+    const clock = fakeClock(), link = localLink({ cfg, seed: seed("give" + g), seat: 0, turnTime: 0, clock, times: { intro: 0 } }), cl = createClient({ cfg });
+    link.on(m => { cl.take(m); if (cl.pend?.type === "give" && cl.pend.p === 0) { assert.equal(link.send({ t: "give", ids: null }), true); done++; }
+      else if (cl.legal.length) clock.set(() => { const a = choose(cl); if (a && cl.legal.length) link.send(a); }, 300); });
+    link.start();
+    for (let i = 0; i < 50000 && !link.final() && !done; i++) if (!clock.step()) break;
+  }
+  assert.ok(done > 0, "keine Abgabe vorgekommen");
+});
+
+test("Mit snap trägt jedes Ereignis einen Zwischenstand (auch die des Raums, z. B. timeout)", () => {
+  const cfg = { ...buildConfig("grund", { players: players(4), matchTime: 0 }), snap: true };
+  const clock = fakeClock(), link = localLink({ cfg, seed: seed("snapall"), seat: 0, turnTime: 5, clock, times: { intro: 0 } });
+  const seen = []; link.on(m => m.ev && seen.push(...m.ev)); link.start();
+  for (let i = 0; i < 4000 && !link.final(); i++) if (!clock.step()) break;
+  assert.ok(seen.some(e => e.e === "timeout"), "kein timeout vorgekommen");
+  const miss = seen.filter(e => !e.snap).map(e => e.e);
+  assert.deepEqual([...new Set(miss)], []);
+});

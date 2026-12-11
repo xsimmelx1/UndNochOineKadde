@@ -144,6 +144,13 @@ function cleanTourney(t) {
   return r;
 }
 // Laufende Partie nur übernehmen, wenn sie sich vollständig nachspielen lässt – sonst wäre sie weder fortsetzbar noch aufzugeben
+// Raum-Stand einer laufenden Partie (engine/room.js save() ohne Protokoll): Zeiten in ms Raumzeit
+function cleanRoom(x, n) {
+  x = obj(x, null); if (!x) return undefined;
+  const t = v => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+  return { at: t(x.at), readyAt: t(x.readyAt), clockStart: x.clockStart == null ? null : t(x.clockStart), loId: int(x.loId), loAt: t(x.loAt),
+    timeouts: Array.from({ length: n }, (_, i) => int(arr(x.timeouts)[i])), auto: Array.from({ length: n }, (_, i) => arr(x.auto)[i] === true) };
+}
 function cleanRunning(r) {
   r = obj(r, null);
   if (!r || typeof r.seed !== "string" || !Array.isArray(r.log) || !obj(r.cfg, null) || !Array.isArray(r.cfg.players) || !MODES[r.mode]) return null;
@@ -151,7 +158,7 @@ function cleanRunning(r) {
   const ladder = MODES[r.mode].ladder || null, n = r.cfg.players.length;
   return { ...r, ladder, tableIdx: ladder && LADDERS[ladder][r.tableIdx] ? r.tableIdx : 0, comeback: !!ladder && r.comeback === true, gameNo: int(r.gameNo), tourney: r.tourney === true,
     serverSeed: str(r.serverSeed, "", 128), commit: str(r.commit, "", 128), playerSeed: str(r.playerSeed), started: num(r.started, Date.now()),
-    chips0: r.chips0 == null ? undefined : int(r.chips0), clockLeft: r.clockLeft == null ? undefined : int(r.clockLeft, 0, 0, 3600_000),
+    chips0: r.chips0 == null ? undefined : int(r.chips0), room: cleanRoom(r.room, n), clockLeft: r.clockLeft == null ? undefined : int(r.clockLeft, 0, 0, 3600_000),
     ...(typeof r.daily === "string" && DAY.test(r.daily) ? { daily: r.daily, counted: r.counted === true } : { daily: undefined, counted: undefined }),
     names: Array.from({ length: n }, (_, i) => str(arr(r.names)[i], i ? "Bot" : "Du", 16)), levels: Array.from({ length: n }, (_, i) => str(arr(r.levels)[i], "mittel", 12)) };
 }
