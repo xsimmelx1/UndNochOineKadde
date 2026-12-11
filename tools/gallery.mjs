@@ -118,6 +118,9 @@ for (const [w, h, size] of SIZES) {
       await b.tap('[data-go="klaenge"]', { wait: 900 }); await snap("klaenge"); await snap("klaenge-unten", { scrollBottom: true });
       await b.tap('.sfx-subs[data-g="hit"] summary', { optional: true, wait: 400 }); await snap("klaenge-unterklaenge");
       await b.tap(`#topbar [data-go="trophaeen"]`, { optional: true, wait: 700 }); await snap("trophaeen"); await snap("trophaeen-unten", { scrollBottom: true });
+      await b.q(`location.hash = "raetsel"; true`); await sleep(700); await snap("raetsel"); await snap("raetsel-unten", { scrollBottom: true });
+      await b.tap('[data-pz="zwei-1"]', { wait: 600 }); await snap("raetsel-tisch");
+      await b.tap("[data-hint]", { wait: 400 }); await snap("raetsel-tipp");
     });
     for (const f of b.tapFails) findings.push(`${size} · Tippen: ${f}`);
     for (const e of b.realErrors()) findings.push(`${size} · Konsole: ${e}`);

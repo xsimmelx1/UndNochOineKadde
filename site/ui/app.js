@@ -5,10 +5,11 @@ import { levelOf, expFor, expNeed, recordGame, checkAchievements, ACHIEVEMENTS, 
 import { newGame, apply, team, handPoints } from "../engine/game.js";
 import { STAGES, stageName } from "../engine/bots.js";
 import { rateGame, pickStages, skillEdge, STAGE_ELO, SKILL } from "../engine/skill.js";
+import { PUZZLES, CHAPTERS, buildPuzzle, puzzleAct, hint as puzzleHint } from "../engine/puzzle.js";
 import { DAILY_DECK, DAILY_POINTS, dayKey, dailyFair, dailyNames, dailyScore, recordDaily, dailySummary } from "../engine/daily.js";
 import { randomHex, commitment, gameSeed } from "../engine/rng.js";
-import { buildDeck, KIND_NAMES, KIND_HELP, cardPoints } from "../engine/cards.js";
-import { cardSvg, LOGO_SVG, PAL, installDefs } from "./cardart.js";
+import { buildDeck, KIND_NAMES, KIND_HELP, cardPoints, COLOR_NAMES, isWild } from "../engine/cards.js";
+import { cardSvg, LOGO_SVG, PAL, installDefs, shapeSvg } from "./cardart.js";
 import { startTable, stopTable, rulesHtml, tableState, tableClock, warmCards } from "./table.js";
 import * as store from "./store.js";
 import * as fx from "./fx.js";
@@ -46,6 +47,7 @@ const ICON = {
   road: `<svg viewBox="0 0 24 24" fill="none" stroke="#ffd98a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21l3-18M19 21L16 3M12 5v2M12 11v2M12 17v2"/></svg>`,
   gift: `<svg viewBox="0 0 24 24" fill="none" stroke="#ffc23d" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="5" rx="1"/><path d="M5 13v8h14v-8M12 8v13M12 8c-2-4-6-4-6-1.5S9 8 12 8c3 0 6 0 6-1.5S14 4 12 8"/></svg>`,
   coins: `<svg viewBox="0 0 24 24" fill="none" stroke="#9ff5c8" stroke-width="2" stroke-linecap="round"><ellipse cx="9" cy="7" rx="6" ry="3"/><path d="M3 7v4c0 1.7 2.7 3 6 3s6-1.3 6-3V7"/><path d="M9 17c0 1.7 2.7 3 6 3s6-1.3 6-3v-4c0-1.7-2.7-3-6-3"/></svg>`,
+  puzzle: `<svg viewBox="0 0 24 24" fill="none" stroke="#9ef0c4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h4a2 2 0 1 1 4 0h4v4a2 2 0 1 1 0 4v4H4v-4a2 2 0 1 0 0-4z"/></svg>`,
   shield: `<svg viewBox="0 0 24 24" fill="none" stroke="#f7a8ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg>`,
 };
 
@@ -116,7 +118,8 @@ function route() {
   if (pendingResult) { const d = pendingResult; pendingResult = null; stopTable(); modal.close(); results(d); return; }
   const r = (location.hash || "#lobby").slice(1);
   if (r !== "tisch") { stopTable(); modal.close(); }
-  ({ lobby, profil, regeln, fair: fairness, einst: settings, klaenge: sounds, turnier, trophaeen, tisch: () => (tableState() ? null : resume() || redirect("lobby")) }[r] || lobby)();
+  if (r.startsWith("raetsel-")) return puzzleView(r.slice(8));
+  ({ lobby, profil, regeln, fair: fairness, einst: settings, klaenge: sounds, turnier, trophaeen, raetsel: puzzleList, tisch: () => (tableState() ? null : resume() || redirect("lobby")) }[r] || lobby)();
 }
 
 // ---------- Lobby ----------
@@ -152,6 +155,7 @@ function lobby() {
       <button class="tile" data-go="turnier">${ICON.cup}Turnier</button>
       <button class="tile" data-go="trophaeen">${ICON.road}Trophäen</button>
       <button class="tile" data-go="profil">${ICON.user}Profil</button>
+      <button class="tile" data-go="raetsel">${ICON.puzzle}Rätsel</button>
       <button class="tile" data-go="regeln">${ICON.book}Regeln</button>
       <button class="tile" data-go="fair">${ICON.shield}Fairness</button>
     </nav>
@@ -172,6 +176,84 @@ function lobby() {
     const got = claimSupply(P.wallet); if (!got) return;
     save(); snd("chip", { sub: "gift" }); fx.confetti({ n: 40, chips: true, x: e.clientX, y: e.clientY }); lobby();
   };
+}
+
+// ---------- Rätsel „Letzter Zug“ ----------
+const PZ_NAMES = ["Ada", "Bo"];
+const chapterOpen = i => i === 0 || CHAPTERS[i - 1].list.filter((_, j) => P.puzzles.solved[`${CHAPTERS[i - 1].key}-${j + 1}`]).length >= 3;
+function puzzleList() {
+  topbar();
+  const solved = PUZZLES.filter(p => P.puzzles.solved[p.id]).length;
+  const s = screen(`${backLink}<h2>Rätsel: Letzter Zug</h2>
+    <p>Lege <b>alle Karten in einem einzigen Zug</b> ab – mit den echten Spielregeln. Jedes Rätsel ist geprüft lösbar. ${solved} von ${PUZZLES.length} gelöst · ★ = ohne Tipp.</p>
+    ${CHAPTERS.map((ch, i) => { const open = chapterOpen(i), n = ch.list.filter((_, j) => P.puzzles.solved[`${ch.key}-${j + 1}`]).length;
+      return `<h3>${i + 1}. ${ch.name} <small>${n}/${ch.list.length}</small></h3><p class="hint-s">${open ? ch.help : `Öffnet sich, wenn du 3 Rätsel aus „${CHAPTERS[i - 1].name}“ gelöst hast.`}</p>
+      <div class="pz-grid">${ch.list.map((_, j) => { const id = `${ch.key}-${j + 1}`, r = P.puzzles.solved[id];
+        return `<button class="pz-btn ${r ? "done" : ""}" data-pz="${id}" ${open ? "" : "disabled"} aria-label="Rätsel ${j + 1}${r ? ", gelöst" : ""}"><b>${j + 1}</b><small>${r ? (r.hint ? "✓" : "★") : ""}</small></button>`; }).join("")}</div>`; }).join("")}`);
+  s.querySelectorAll("[data-pz]").forEach(b => b.onclick = () => go("raetsel-" + b.dataset.pz));
+}
+let PZ = null;                                            // { id, path, st, msg, hinted, hintId }
+function puzzleView(id) {
+  const pz = PUZZLES.find(p => p.id === id), ci = CHAPTERS.findIndex(c => c.key === pz?.ch);
+  if (!pz || !chapterOpen(ci)) return redirect("raetsel");
+  topbar();
+  if (!PZ || PZ.id !== id) PZ = { id, path: [], st: "go", msg: "", hinted: false, hintId: null };
+  const s = buildPuzzle(pz); let last = { st: "go" };
+  for (const a of PZ.path) last = puzzleAct(s, a);
+  const ch = CHAPTERS[ci], top = s.cards[s.discard.at(-1)], col = s.color;
+  const hand = [...s.hands[0]].sort((a, b) => { const x = s.cards[a], y = s.cards[b]; return (x.c < 0 ? 9 : x.c) - (y.c < 0 ? 9 : y.c) || x.k.localeCompare(y.k) || (x.v ?? 0) - (y.v ?? 0); });
+  const over = PZ.st !== "go", next = PUZZLES[PUZZLES.indexOf(pz) + 1];
+  const scr = screen(`<div class="pz">
+    <div class="pz-top"><button class="back" data-go="raetsel">‹ Rätsel</button><b>${ch.name} ${pz.no}/${ch.list.length}</b><small>${esc(ch.help)}</small></div>
+    <div class="pz-mid">
+      <div class="pz-opp">${s.hands.slice(1).map((h, i) => `<div class="pz-o"><span class="avatar sm">${faceSvg(PZ_NAMES[i])}</span><b>${PZ_NAMES[i]}</b><small>${h.length} Karten</small></div>`).join("")}</div>
+      <div class="pz-pile"><div class="c">${cardSvg(top)}</div><span class="pz-col" style="background:linear-gradient(145deg,${PAL[col].a},${PAL[col].b})"><svg viewBox="-12 -12 24 24">${shapeSvg(col, 9, 'fill="#fff"')}</svg>${COLOR_NAMES[col]}</span></div>
+      <div class="pz-side"><p class="pz-msg ${PZ.st}" aria-live="polite">${PZ.msg || `Du bist dran. Noch ${hand.length} Karte${hand.length === 1 ? "" : "n"}.`}</p>
+        <div class="pz-btns">${PZ.st === "won" ? `<button class="btn ghost small" data-reset>Nochmal</button>` + (next ? `<button class="btn gold small" data-next>Nächstes Rätsel</button>` : `<button class="btn gold small" data-go="raetsel">Zur Übersicht</button>`) : `<button class="btn ghost small" data-undo ${PZ.path.length ? "" : "disabled"}>Zurück</button><button class="btn ghost small" data-reset ${PZ.path.length ? "" : "disabled"}>Neu</button><button class="btn ghost small" data-hint ${over ? "disabled" : ""}>Tipp</button>`}</div></div>
+    </div>
+    <div class="pz-hand">${hand.map(h => `<button class="c pz-c ${h === PZ.hintId ? "pz-hint" : ""}" data-id="${h}" ${over ? "disabled" : ""} aria-label="${esc(cardLabelOf(s.cards[h]))}">${cardSvg(s.cards[h])}</button>`).join("")}</div>
+  </div>`, "pzscr");
+  void last;
+  const act = a => {
+    const t = buildPuzzle(pz); for (const x of PZ.path) puzzleAct(t, x);
+    const r = puzzleAct(t, a);
+    if (r.st === "bad") { fx.shake(scr.querySelector(`[data-id="${a.id}"]`)); return; }
+    PZ.path.push(a); PZ.hintId = null; snd("card");
+    if (r.st === "won") return solvedPuzzle(pz);
+    if (r.st === "lost") { PZ.st = "lost"; PZ.msg = r.why === "challenge" ? "Geprüft! Du hattest noch eine Karte der liegenden Farbe – die +4 war nicht erlaubt. 4 Strafkarten, Zug weg." : `Der Zug ist an ${PZ_NAMES[t.cur - 1] || "den Gegner"} gegangen. Nimm den Zug zurück oder fang neu an.`; }
+    else PZ.msg = "";
+    puzzleView(id);
+  };
+  scr.querySelectorAll(".pz-c").forEach(b => b.onclick = () => {
+    const cid = +b.dataset.id, c = s.cards[cid];
+    if (!isWild(c)) return act({ id: cid });
+    const sh = modal.open(`<h2>Farbe wählen</h2><div class="colors wheel">${[0, 1, 2, 3].map(k => `<button data-c="${k}" style="background:linear-gradient(145deg,${PAL[k].a},${PAL[k].b})"><svg viewBox="-12 -12 24 24">${shapeSvg(k, 10, 'fill="#fff"')}</svg>${COLOR_NAMES[k]}</button>`).join("")}
+      <button class="wheel-x" data-x aria-label="Abbrechen"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>`, { center: true, cls: "bare" });
+    sh.querySelectorAll("[data-c]").forEach(x => x.onclick = () => { modal.close(); act({ id: cid, color: +x.dataset.c }); });
+    sh.querySelector("[data-x]").onclick = () => modal.close();
+  });
+  scr.querySelector("[data-undo]")?.addEventListener("click", () => { PZ.path.pop(); PZ.st = "go"; PZ.msg = ""; PZ.hintId = null; puzzleView(id); });
+  scr.querySelector("[data-reset]")?.addEventListener("click", () => { PZ = null; puzzleView(id); });
+  scr.querySelector("[data-hint]")?.addEventListener("click", () => {
+    const h = puzzleHint(pz, PZ.path); PZ.hinted = true;
+    if (!h) { PZ.msg = "Von hier aus geht es nicht mehr auf – nimm einen Zug zurück."; PZ.hintId = null; }
+    else { PZ.hintId = h.id; const c = s.cards[h.id]; PZ.msg = `Tipp: ${esc(cardLabelOf(c))}${h.color != null ? ` und dann <b>${COLOR_NAMES[h.color]}</b> wählen` : ""}.`; }
+    puzzleView(id);
+  });
+  scr.querySelector("[data-next]")?.addEventListener("click", () => { const ni = CHAPTERS.findIndex(c => c.key === next.ch); go(chapterOpen(ni) ? "raetsel-" + next.id : "raetsel"); });
+}
+const cardLabelOf = c => (c.c >= 0 ? COLOR_NAMES[c.c] + " " : "") + (c.k === "n" ? c.v : KIND_NAMES[c.k]) + (c.k === "dclear" ? "/" + COLOR_NAMES[c.c2] : "");
+function solvedPuzzle(pz) {
+  const was = P.puzzles.solved[pz.id];
+  P.puzzles.solved[pz.id] = { hint: (was ? was.hint : true) && PZ.hinted, t: was?.t || Date.now() };   // einmal ohne Tipp gelöst bleibt ★
+  P.stats.puzzles = Object.keys(P.puzzles.solved).length;
+  P.stats.puzzlesClean = Object.values(P.puzzles.solved).filter(x => !x.hint).length;
+  const achs = checkAchievements(P); for (const a of achs) P.wallet.chips += a.reward;
+  save();
+  PZ.st = "won";
+  PZ.msg = `<b>Geschafft!</b> ${PZ.hinted ? "Mit Tipp gelöst – ohne Tipp gibt es den ★." : "Ohne Tipp – ★."}${achs.map(a => `<br>Erfolg: <b>${esc(a.name)}</b> · +${a.reward} Chips`).join("")}`;
+  snd("win"); fx.confetti({ n: 70 });
+  puzzleView(pz.id);
 }
 
 // ---------- Tagesdeck ----------
@@ -525,6 +607,7 @@ function regeln() {
     <h3>Stufenturnier</h3><p>Start mit ${TOURNEY.start} Punkten, je Partie ${TOURNEY.delta.map(d => (d > 0 ? "+" : "") + d).join(" / ")} nach Platz. Nach Runde 1–8 musst du mindestens ${TOURNEY.targets.join(" / ")} haben. Dann Halbfinale (Platz 1–2 kommen weiter) und Finale. Jede Partie dauert ${TOURNEY.time} s mit ${TOURNEY.hand} Startkarten, danach zählen die Handpunkte. Preise: ${TOURNEY.prizes.map(fmt).join(" / ")} Chips, Halbfinale ${TOURNEY.semiPrize}. Kein Startgeld, Neustart gratis.</p>
     <h3>Decks</h3><table class="t"><tr><th>Deck</th><th class="r">Karten</th><th>Inhalt</th></tr>${decks}</table>
     <h3>Alle Karten</h3>${kinds.map(k => `<div class="cardrow"><div class="c">${cardSvg(sample(k))}</div><div><b>${KIND_NAMES[k]}</b>${KIND_HELP[k] || ""}${["n"].includes(k) ? "" : ` <small>(${cardPoints(sample(k))} Punkte)</small>`}</div></div>`).join("")}
+    <h3>Rätsel „Letzter Zug“</h3><p>Lege alle Karten in einem einzigen Zug ab – mit genau diesen Regeln. Die Gegner prüfen jede +4, „Letzte!“ wird automatisch gerufen. Jedes Rätsel ist vom Computer nachgerechnet lösbar. Ohne Tipp gelöst gibt es einen ★. Ein Kapitel öffnet sich, wenn du 3 Rätsel des vorigen gelöst hast.</p>
     <h3>Bots</h3><p>Sieben Stufen. Sie sehen nur ihre eigene Hand, die offenen Karten und wie viele Karten jeder hat. Ab Stufe 5 merken sie sich, was alle am Tisch gesehen haben: Wer bei einer Farbe ziehen musste, hat sie vermutlich nicht. Das vergessen sie wieder, sobald derjenige Strafkarten bekommt oder Karten tauscht.</p>
     <table class="t"><tr><th>Stufe</th><th class="r">Zufallszüge</th><th class="r">„Letzte!“</th><th class="r">Erwischen</th><th class="r">+4 prüfen</th><th class="r">Stärke</th></tr>${Object.entries(STAGES).map(([k, x]) => `<tr><td>${k} ${x.name}</td><td class="r">${Math.round(x.rand * 100)} %</td><td class="r">${Math.round(x.call * 100)} %</td><td class="r">${Math.round(x.catch * 100)} %</td><td class="r">${Math.round(x.challenge * 100)} %</td><td class="r">${fmt(STAGE_ELO[k])}</td></tr>`).join("")}</table>
     <p>„Stärke“ ist gemessen: je Stufe 8000 Partien gegen drei Bots der Stufe 4 (= 1000). Ehrlich gesagt: Bei diesem Spiel entscheidet viel das Glück – über Stufe 4 hinaus werden Bots beim Kartenlegen kaum besser, nur aufmerksamer (rufen, erwischen, prüfen, schneller reagieren).</p>
@@ -669,7 +752,7 @@ function settings() {
     <input type="file" id="file" accept="application/json,.json" hidden>
     <h3>Über UNOK</h3><p><b>Datenschutz:</b> UNOK sammelt keine Daten, hat keine Werbung und kein Tracking. Es gibt kein Konto. Der Spielstand bleibt im Speicher dieses Browsers bzw. dieser App.</p>
     <p><b>Lizenzen:</b> Eigener Code und eigene Grafik. Schrift „Fredoka“ unter SIL Open Font License 1.1. Klänge: Aufnahmen von Kenney (kenney.nl) unter CC0.</p><p><button class="btn ghost small" data-lic>Lizenztexte anzeigen</button></p>
-    <p class="note">UNOK – UndNochOineKadde · Version 0.21.0</p>`);
+    <p class="note">UNOK – UndNochOineKadde · Version 0.22.0</p>`);
   s.querySelector("[data-lic]").onclick = async () => {
     let txt = "";
     for (const f of ["assets/LIZENZEN.txt", "assets/fonts/OFL.txt"]) { try { txt += (await (await fetch(f)).text()) + "\n\n"; } catch { /* offline ohne Cache */ } }

@@ -27,7 +27,7 @@ export const newStats = () => ({
   played: 0, specials: 0, drawn: 0, maxHand: 0, maxDrawOnce: 0, calls: 0, catches: 0, caught: 0,
   challengesWon: 0, challengesLost: 0, stackMax: 0, chipsWon: 0, chipsLost: 0, feesPaid: 0,
   bigWin: 0, bigLoss: 0, perfect: 0, comeback: 0, survivals: 0, teamWins: 0, tournaments: 0, tournamentWins: 0,
-  dailyPlayed: 0, dailyWins: 0, dailyBest: 0,
+  dailyPlayed: 0, dailyWins: 0, dailyBest: 0, puzzles: 0, puzzlesClean: 0,
   modes: {}, history: [],
 });
 
@@ -60,7 +60,7 @@ export function recordGame(stats, r) {
   return won;
 }
 
-// ---------- Erfolge (45, einige belohnen Pech) ----------
+// ---------- Erfolge (48, einige belohnen Pech) ----------
 const A = (key, name, desc, test, reward) => ({ key, name, desc, test, reward });
 export const ACHIEVEMENTS = [
   A("first", "Erste Runde", "Spiele deine erste Partie", s => s.games >= 1, 50),
@@ -102,6 +102,9 @@ export const ACHIEVEMENTS = [
   A("daily1", "Tagesdeck", "Spiele ein gewertetes Tagesdeck", s => s.dailyPlayed >= 1, 100),
   A("dailyWin", "Tagessieger", "Gewinne ein gewertetes Tagesdeck", s => s.dailyWins >= 1, 200),
   A("daily10", "Kalenderblatt", "Spiele 10 gewertete Tagesdecks (beliebige Tage)", s => s.dailyPlayed >= 10, 300),
+  A("puzzle5", "Knobler", "Löse 5 Rätsel", s => s.puzzles >= 5, 150),
+  A("puzzleClean10", "Ohne Hilfe", "Löse 10 Rätsel ohne Tipp", s => s.puzzlesClean >= 10, 300),
+  A("puzzleAll", "Rätselmeister", "Löse alle 25 Rätsel", s => s.puzzles >= 25, 600),
   A("tour1", "Turnierneuling", "Spiele ein Stufenturnier zu Ende", s => s.tournaments >= 1, 200),
   A("tourWin", "Champion", "Gewinne ein Stufenturnier", s => s.tournamentWins >= 1, 1000),
   A("level10", "Alles offen", "Erreiche Level 10", (s, p) => p.level >= 10, 500),
