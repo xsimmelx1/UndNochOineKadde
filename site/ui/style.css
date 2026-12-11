@@ -1200,3 +1200,10 @@ h4.opt { margin: 12px 0 6px; font-size: 13.5px; font-weight: 600; color: var(--i
 .q .bar { margin: 0; } .q-r { font-weight: 700; color: #ffd56a; font-size: 14px; }
 .q.done { background: rgba(61,187,108,.16); border-color: rgba(120,230,160,.45); } .q.done .q-t small { color: #b8f5c9; }
 @media (orientation: portrait) { .lobby .gift.quest { grid-column: 1 / -1; order: 3; } }
+/* Modus-Sterne & Rückmeldung */
+.mstars { color: #ffd56a; letter-spacing: 1px; font-style: normal; text-shadow: 0 1px 2px rgba(0,0,0,.5); }
+.mstars i { font-style: normal; color: rgba(255,255,255,.28); }
+.mode .mstars { position: absolute; top: 9px; left: 11px; font-size: 15px; background: rgba(0,0,0,.35); border-radius: 99px; padding: 1px 8px; }
+.su-stars .mstars { font-size: 14px; } .unlock .mstars { font-size: 15px; }
+.fb { margin: 8px 0; padding: 8px 12px; border-radius: 14px; background: rgba(255,240,215,.08); border: 1px solid rgba(255,220,170,.22); font-size: 13.5px; }
+.fb summary { font-weight: 700; cursor: pointer; } .fb p { margin: 6px 0 0; line-height: 1.35; }

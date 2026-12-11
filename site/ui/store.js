@@ -14,7 +14,7 @@ export const VERSION = 3;
 export function freshProfile() {
   return { v: VERSION, name: "Du", wallet: newWallet(), exp: 0, stats: newStats(), achievements: {}, trophies: newTrophies(),
     settings: { sound: true, speed: "normal", turnTime: 10, matchTime: 180, chat: true, botLevel: "passend", playerSeed: "", theme: "stube", fullscreen: true },
-    skill: newSkill(), daily: newDaily(), puzzles: { solved: {} }, quests: newQuests(), fair: [], tourney: null, running: null, gameNo: 0, last: { mode: "grund", table: {}, house: {}, specials: [] }, created: Date.now() };
+    skill: newSkill(), daily: newDaily(), puzzles: { solved: {} }, quests: newQuests(), stars: {}, fair: [], tourney: null, running: null, gameNo: 0, last: { mode: "grund", table: {}, house: {}, specials: [] }, created: Date.now() };
 }
 // Es gibt genau ein Profil-Objekt; Import/Zurücksetzen ersetzen seinen Inhalt, nicht das Objekt (die App hält eine Referenz darauf)
 const mem = {};
@@ -64,7 +64,7 @@ function migrate(p) {
   const achievements = {};
   for (const [k, v] of Object.entries(obj(p.achievements, {}))) if (typeof v === "number") achievements[k] = v;
   return { ...f, v: VERSION, created: num(p.created, now), name: typeof p.name === "string" && p.name.trim() ? p.name.trim().slice(0, 16) : f.name, wallet, exp: int(p.exp), stats,
-    achievements, settings, fair, trophies: cleanTrophies(p.trophies), running: cleanRunning(p.running), tourney: cleanTourney(p.tourney), skill: cleanSkill(p.skill), daily: cleanDaily(p.daily), puzzles: cleanPuzzles(p.puzzles), quests: cleanQuests(p.quests), gameNo: int(p.gameNo), last: cleanLast(p.last, f.last) };
+    achievements, settings, fair, trophies: cleanTrophies(p.trophies), running: cleanRunning(p.running), tourney: cleanTourney(p.tourney), skill: cleanSkill(p.skill), daily: cleanDaily(p.daily), puzzles: cleanPuzzles(p.puzzles), quests: cleanQuests(p.quests), stars: cleanStars(p.stars), gameNo: int(p.gameNo), last: cleanLast(p.last, f.last) };
 }
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 function cleanDaily(d) {
@@ -74,6 +74,11 @@ function cleanDaily(d) {
     if (obj(r, null)) days[k] = { score: int(r.score, 0, 0, 100000), place: int(r.place, 3, 0, 3) };
   const b = obj(d.best, null), best = b && DAY.test(b.day) ? { score: int(b.score, 0, 0, 100000), day: b.day } : null;
   return { days, best };
+}
+function cleanStars(z) {
+  const o = obj(z, {}), out = {};
+  for (const k of Object.keys(MODES)) { const v = int(o[k], 0, 0, 3); if (v && !MODES[k].dailyDeck) out[k] = v; }
+  return out;
 }
 function cleanQuests(z) {
   const q = obj(z, {}), out = newQuests();

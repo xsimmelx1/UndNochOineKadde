@@ -6,6 +6,7 @@ import { newGame, apply, team, handPoints } from "../engine/game.js";
 import { STAGES, stageName } from "../engine/bots.js";
 import { rateGame, pickStages, skillEdge, STAGE_ELO, SKILL } from "../engine/skill.js";
 import { questOf, refreshQuests, progressQuests } from "../engine/quests.js";
+import { reviewGame, luckOf, starsFor } from "../engine/review.js";
 import { PUZZLES, CHAPTERS, buildPuzzle, puzzleAct, hint as puzzleHint } from "../engine/puzzle.js";
 import { DAILY_DECK, DAILY_POINTS, dayKey, dailyFair, dailyNames, dailyScore, recordDaily, dailySummary } from "../engine/daily.js";
 import { randomHex, commitment, gameSeed } from "../engine/rng.js";
@@ -138,7 +139,7 @@ function lobby() {
   const modes = Object.entries(MODES).map(([k, m]) => {
     const [g, cards] = MODE_ART[k], lock = L.level < m.level;
     return `<button class="mode ${lock ? "locked" : ""}" data-mode="${k}" style="--m1:${g[0]};--m2:${g[1]}">
-      ${lock ? `<span class="lock">ab Level ${m.level}</span>` : ""}
+      ${lock ? `<span class="lock">ab Level ${m.level}</span>` : P.stars[k] ? `<span class="mstars" aria-label="${P.stars[k]} von 3 Sternen">${starStr(P.stars[k])}</span>` : ""}
       <div class="art">${cards.map((c, i) => `<div class="mini" style="right:${8 + i * 26}px;top:${10 + i * 6}px;transform:rotate(${i ? -14 : 12}deg)">${cardSvg({ v: 0, ...c })}</div>`).join("")}</div>
       <b>${m.name}</b><small>${m.dailyDeck ? dailyLobbyText() : k === "woche" ? "Diese Woche: " + WEEKLY[weekIndex()].name : k === "tag" ? `${DAY_NAMES[dayIndex()]}: ${DAY_RULES[dayIndex()].name}` : m.short}</small></button>`;
   }).join("");
@@ -262,6 +263,27 @@ function solvedPuzzle(pz) {
   puzzleView(pz.id);
 }
 
+// ---------- Rückmeldung & Sterne ----------
+const starStr = k => "★".repeat(k) + `<i>${"★".repeat(3 - k)}</i>`;
+const num1 = x => (Math.round(x * 10) / 10).toLocaleString("de-DE");
+function feedbackHtml(r, s, run, won, teams) {
+  const lines = [], L = luckOf(r);
+  // 1. Abstand
+  if (!teams && !s.out[0] && s.endReason !== "survivor") {
+    if (won) { const nx = Math.min(...r.opp.map(q => r.end[q])); lines.push(nx <= 1 ? `Knapp: ${esc(run.names[r.opp.find(q => r.end[q] === nx)])} hatte nur noch ${nx} Karte.` : `Deutlich: Alle anderen hatten noch mindestens ${nx} Karten.`); }
+    else if (r.end[0] > 0) lines.push(`Dir fehlten noch <b>${r.end[0]} Karte${r.end[0] === 1 ? "" : "n"}</b>.`);
+  }
+  // 2. Glück – nur Zählbares
+  lines.push(`Startblatt: ${r.start[0]} Sonder-/Jokerkarten (Gegner Ø ${num1(L.startOpp)}) · von Gegnern aufgezwungen: ${r.forced[0]} Karten (Gegner Ø ${num1(L.forcedOpp)}). ${L.score < 0 ? "<b>Das Glück war eher gegen dich.</b>" : L.score > 0 ? "<b>Das Glück war eher auf deiner Seite.</b>" : "Glück etwa ausgeglichen."}`);
+  // 3. Eigene Strafkarten / verschenkte Züge
+  const own = [];
+  if (r.caught[0]) own.push(`„Letzte!“ vergessen: ${r.caught[0] / 2}-mal erwischt (+${r.caught[0]} Karten)`);
+  if (r.challenge[0]) own.push(`+4-Prüfung verloren: +${r.challenge[0]} Karten`);
+  if (r.drewWithPlay[0] >= 2) own.push(`${r.drewWithPlay[0]}-mal gezogen, obwohl eine Karte gepasst hätte`);
+  lines.push(own.length ? "Selbst verursacht: " + own.join(" · ") + "." : "Keine Strafkarten durch eigene Fehler.");
+  return `<details class="fb" open><summary>Wie lief’s?</summary>${lines.map(x => `<p>${x}</p>`).join("")}</details>`;
+}
+
 // ---------- Wochenaufgaben ----------
 const questCtx = () => ({ modes: Object.values(MODES).filter(m => lvl().level >= m.level).length, daily: lvl().level >= MODES.tagesdeck.level,
   puzzlesLeft: PUZZLES.length - Object.keys(P.puzzles.solved).length });
@@ -336,6 +358,7 @@ async function setupSheet(modeKey, preset = null) {
       ${m.custom ? `<h3>Sonderkarten</h3><div class="toggles">${SPECIALS.map(x => `<button class="tg ${sel.specials.includes(x.key) ? "on" : ""}" data-sp="${x.key}"><div><b>${x.name}</b><small>${KIND_HELP[x.key] || ""}</small></div><span class="sw"></span></button>`).join("")}</div>` : ""}
       <h3>Gegner</h3><div class="seg">${["leicht", "gemischt", "stark", "passend"].map(b => `<button class="${sel.bots === b ? "sel" : ""}" data-b="${b}">${b[0].toUpperCase() + b.slice(1)}</button>`).join("")}</div>
       <p class="hint-s su-bots">${botsHint(sel.bots)}</p>
+      <p class="hint-s su-stars">Sterne hier: <span class="mstars in">${starStr(P.stars[modeKey] || 0)}</span> – für einen Sieg gegen Gegner, die alle mindestens Stufe 3 (★), 5 (★★) oder 7 (★★★) haben.</p>
       <details><summary class="muted" style="font-size:13px">Fairness-Fingerabdruck dieser Partie</summary>
         <p style="font-size:13px">Das Deck wird aus einem geheimen Seed gemischt. Sein SHA-256-Fingerabdruck steht schon jetzt fest; nach der Partie wird der Seed gezeigt und du kannst alles nachrechnen.</p>
         <div class="hash">${fair.commit}</div>
@@ -493,6 +516,17 @@ function finishGame(s) {
   // Wochenaufgaben: nur gezählte, nicht aufgegebene Partien
   const quests = count && !(resigned && !s.out[0]) ? questEvent({ t: "game", won: wonGame, place, teams, mode: run.mode, m: t.m, daily: !!daily?.counted,
     specials: me.specials, calls: me.calls, catches: me.catches, maxHand: me.maxHand }) : [];
+  // Modus-Sterne: Sieg gegen Gegner ab Stufe 3/5/7 (nicht im Tagesdeck – dort sind die Bots fest)
+  let star = null;
+  if (count && wonGame && !MODES[run.mode]?.dailyDeck) {
+    const opp = [...Array(n).keys()].filter(q => q && !(teams && team(s, q) === team(s, 0))).map(q => run.levels?.[q] ?? run.cfg.players[q]?.bot);
+    const got = starsFor(opp), had = P.stars[run.mode] || 0;
+    if (got > had) { P.stars[run.mode] = got; star = { from: had, to: got }; }
+    P.stats.stars = Object.values(P.stars).reduce((a, b) => a + b, 0); P.stats.star3 = Object.values(P.stars).filter(v => v >= 3).length;
+  }
+  // Ehrliche Rückmeldung (nicht bei Aufgabe)
+  let review = null;
+  if (!(resigned && !s.out[0])) try { review = reviewGame(run.cfg, run.seed, s.log); } catch { review = null; }
   const achs = checkAchievements(P);
   for (const a of achs) P.wallet.chips += a.reward;
   const h = P.stats.history.at(-1); if (count && h) h.chips = P.wallet.chips;   // Verlauf mit dem Stand nach Belohnungen
@@ -502,14 +536,14 @@ function finishGame(s) {
   P.fair = P.fair.slice(0, 20);
   save();
   // Ergebnis erscheint auf dem Eintrag vor dem Tisch (Lobby/Turnier): kein Tisch im Verlauf, keine wirkungslosen „Zurück“-Drücke
-  const data = { s, st, run, t, before, gain, Lb, La, unlocks, achs, won, place, tour, tro, skill, daily, quests };
+  const data = { s, st, run, t, before, gain, Lb, La, unlocks, achs, won, place, tour, tro, skill, daily, quests, star, review };
   if (tischPushed && location.hash === "#tisch") {
     tischPushed = false; pendingResult = data; history.back();
     setTimeout(() => { if (pendingResult === data) { pendingResult = null; history.replaceState(null, "", "#lobby"); results(data); } }, 600);
   } else { tischPushed = false; if (location.hash === "#tisch") history.replaceState(null, "", "#lobby"); results(data); }
 }
 
-function results({ s, st, run, t, before, gain, Lb, La, unlocks, achs, won, place, tour, tro, skill, daily, quests = [] }) {
+function results({ s, st, run, t, before, gain, Lb, La, unlocks, achs, won, place, tour, tro, skill, daily, quests = [], star = null, review = null }) {
   topbar();
   const n = s.hands.length, teams = !!s.cfg.teams;
   const title = s.endReason === "resign" && !s.out[0] ? "Aufgegeben" : won ? (teams ? "Team-Sieg!" : "Gewonnen!") : teams ? "Team verloren" : `${place + 1}. Platz`;
@@ -525,7 +559,8 @@ function results({ s, st, run, t, before, gain, Lb, La, unlocks, achs, won, plac
       <small>${tro.delta > 0 ? `Sieg +${TROPHY.win}${tro.first ? " · erster Sieg heute ×2" : ""}${tro.bonus ? ` · Tisch-Bonus +${tro.bonus}` : ""}` : tro.loss ? `Niederlage −${tro.loss}${tro.floor ? ` · unter ${fmt(tro.floor)} fällst du nicht mehr` : ""}` : tro.floor && P.trophies.cur === tro.floor && place > 1 ? `Stufe ${fmt(tro.floor)} ist gesichert` : "Platz 2: keine Trophäen verloren"}</small></div>` : ""}
     <p><b>+${gain} EXP</b> · Level ${L.level}${La > Lb ? " – Aufstieg!" : ""}${skill ? ` · Spielstärke ${fmt(Math.round(skill.r))} <small class="${Math.round(skill.delta) >= 0 ? "pos" : "neg"}">(${Math.round(skill.delta) >= 0 ? "+" : "−"}${Math.abs(Math.round(skill.delta))})</small>` : ""}</p><div class="bar"><i style="width:${(L.into / L.need * 100).toFixed(0)}%"></i></div>
     ${daily ? `<div class="dd-res"><b>Tagesdeck: ${daily.score} Punkte</b> <small>${daily.counted ? (P.daily.best?.day === daily.key && P.daily.best.score === daily.score && Object.keys(P.daily.days).length > 1 ? "gewertet · neuer Rekord!" : "gewertet") : "Übung – gewertet bleibt " + (P.daily.days[daily.key]?.score ?? 0)}</small>${daily.counted ? `<button class="btn ghost small" data-share>Teilen</button>` : ""}</div>` : ""}
-    <div class="unlocks">${unlocks.map(u => `<div class="unlock">Neu frei: <b>${esc(u.what)}</b></div>`).join("")}
+    ${review ? feedbackHtml(review, s, run, won, teams) : ""}
+    <div class="unlocks">${star ? `<div class="unlock">Neuer Stern in „${esc(MODES[run.mode].name)}“: <b class="mstars in">${starStr(star.to)}</b></div>` : ""}${unlocks.map(u => `<div class="unlock">Neu frei: <b>${esc(u.what)}</b></div>`).join("")}
       ${tro.road.map(r => `<div class="unlock">Trophäenstraße: <b>${fmt(r.at)}</b>${r.medal ? ` – Medaille <b>${r.medal}</b>` : ""} · +${fmt(r.reward)} Chips</div>`).join("")}
       ${quests.map(q => `<div class="unlock">Wochenaufgabe geschafft: <b>${esc(q.text)}</b> · +${q.reward} Chips</div>`).join("")}
       ${achs.map(a => `<div class="unlock">Erfolg: <b>${esc(a.name)}</b> – ${esc(a.desc)} · +${a.reward} Chips</div>`).join("")}
@@ -640,6 +675,7 @@ function regeln() {
     <h3>Decks</h3><table class="t"><tr><th>Deck</th><th class="r">Karten</th><th>Inhalt</th></tr>${decks}</table>
     <h3>Alle Karten</h3>${kinds.map(k => `<div class="cardrow"><div class="c">${cardSvg(sample(k))}</div><div><b>${KIND_NAMES[k]}</b>${KIND_HELP[k] || ""}${["n"].includes(k) ? "" : ` <small>(${cardPoints(sample(k))} Punkte)</small>`}</div></div>`).join("")}
     <h3>Rätsel „Letzter Zug“</h3><p>Lege alle Karten in einem einzigen Zug ab – mit genau diesen Regeln. Die Gegner prüfen jede +4, „Letzte!“ wird automatisch gerufen. Jedes Rätsel ist vom Computer nachgerechnet lösbar. Ohne Tipp gelöst gibt es einen ★. Ein Kapitel öffnet sich, wenn du 3 Rätsel des vorigen gelöst hast.</p>
+    <h3>Sterne & Rückmeldung</h3><p>Jeder Modus hat 3 Sterne: Gewinne gegen Gegner, die alle mindestens Stufe 3 (★), Stufe 5 (★★) oder Stufe 7 (★★★) haben – am einfachsten mit „Stark“. Nach jeder Partie zeigt „Wie lief’s?“ nur Zählbares aus dem Protokoll: wie viele Karten dir fehlten, dein Startblatt und aufgezwungene Karten im Vergleich zu den Gegnern (Glück) und Strafkarten durch eigene Fehler.</p>
     <h3>Bots</h3><p>Sieben Stufen. Sie sehen nur ihre eigene Hand, die offenen Karten und wie viele Karten jeder hat. Ab Stufe 5 merken sie sich, was alle am Tisch gesehen haben: Wer bei einer Farbe ziehen musste, hat sie vermutlich nicht. Das vergessen sie wieder, sobald derjenige Strafkarten bekommt oder Karten tauscht.</p>
     <table class="t"><tr><th>Stufe</th><th class="r">Zufallszüge</th><th class="r">„Letzte!“</th><th class="r">Erwischen</th><th class="r">+4 prüfen</th><th class="r">Stärke</th></tr>${Object.entries(STAGES).map(([k, x]) => `<tr><td>${k} ${x.name}</td><td class="r">${Math.round(x.rand * 100)} %</td><td class="r">${Math.round(x.call * 100)} %</td><td class="r">${Math.round(x.catch * 100)} %</td><td class="r">${Math.round(x.challenge * 100)} %</td><td class="r">${fmt(STAGE_ELO[k])}</td></tr>`).join("")}</table>
     <p>„Stärke“ ist gemessen: je Stufe 8000 Partien gegen drei Bots der Stufe 4 (= 1000). Ehrlich gesagt: Bei diesem Spiel entscheidet viel das Glück – über Stufe 4 hinaus werden Bots beim Kartenlegen kaum besser, nur aufmerksamer (rufen, erwischen, prüfen, schneller reagieren).</p>
@@ -784,7 +820,7 @@ function settings() {
     <input type="file" id="file" accept="application/json,.json" hidden>
     <h3>Über UNOK</h3><p><b>Datenschutz:</b> UNOK sammelt keine Daten, hat keine Werbung und kein Tracking. Es gibt kein Konto. Der Spielstand bleibt im Speicher dieses Browsers bzw. dieser App.</p>
     <p><b>Lizenzen:</b> Eigener Code und eigene Grafik. Schrift „Fredoka“ unter SIL Open Font License 1.1. Klänge: Aufnahmen von Kenney (kenney.nl) unter CC0.</p><p><button class="btn ghost small" data-lic>Lizenztexte anzeigen</button></p>
-    <p class="note">UNOK – UndNochOineKadde · Version 0.23.0</p>`);
+    <p class="note">UNOK – UndNochOineKadde · Version 0.24.0</p>`);
   s.querySelector("[data-lic]").onclick = async () => {
     let txt = "";
     for (const f of ["assets/LIZENZEN.txt", "assets/fonts/OFL.txt"]) { try { txt += (await (await fetch(f)).text()) + "\n\n"; } catch { /* offline ohne Cache */ } }
