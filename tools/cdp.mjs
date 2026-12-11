@@ -18,9 +18,11 @@ export async function open({w = 844, h = 390, port = 9333, gpu = false, dpr = 1,
   const t = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(x => x.type === "page");
   const ws = new WebSocket(t.webSocketDebuggerUrl); await new Promise(r => ws.onopen = r);
   let id = 0; const pend = new Map(), errors = [];
+  const hooks = [], on = f => hooks.push(f);                         // weitere CDP-Ereignisse (z. B. Page.screencastFrame)
   ws.onmessage = ev => { const m = JSON.parse(ev.data); if (m.id && pend.has(m.id)) { pend.get(m.id)(m); pend.delete(m.id); }
     if (m.method === "Runtime.exceptionThrown") errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
-    if (m.method === "Runtime.consoleAPICalled" && m.params.type === "error") errors.push(m.params.args.map(a => a.value || a.description).join(" ")); };
+    if (m.method === "Runtime.consoleAPICalled" && m.params.type === "error") errors.push(m.params.args.map(a => a.value || a.description).join(" "));
+    if (m.method) for (const f of hooks) f(m); };
   const cmd = (method, params = {}) => new Promise(r => { const i = ++id; pend.set(i, r); ws.send(JSON.stringify({id: i, method, params})); });
   const q = async e => (await cmd("Runtime.evaluate", {expression: e, awaitPromise: true, returnByValue: true})).result?.result?.value;
   await cmd("Runtime.enable"); await cmd("Page.enable");
@@ -142,6 +144,6 @@ export async function open({w = 844, h = 390, port = 9333, gpu = false, dpr = 1,
   const shot = async file => { await sleep(250); const r = await cmd("Page.captureScreenshot", {format: "png"}); writeFileSync(file, Buffer.from(r.result.data, "base64")); };
   const realErrors = () => [...new Set(errors)].filter(e => !/github|401|Failed to fetch|ERR_|sessionStorage/.test(e));
   const close = () => { ws.close(); proc.once("exit", () => { try { rmSync(prof, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch {} }); proc.kill(); };
-  return {cmd, q, click, tap, tapAt, tapPick, playPick, tapFails, key, type, jsClick, audit, shot, errors, realErrors, close};
+  return {cmd, on, q, click, tap, tapAt, tapPick, playPick, tapFails, key, type, jsClick, audit, shot, errors, realErrors, close};
 }
 export async function goto(b, url, wait = 1500) { await b.cmd("Page.navigate", { url }); await sleep(wait); }

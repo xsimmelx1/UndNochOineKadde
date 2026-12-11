@@ -728,7 +728,7 @@ function say(p, text) {
 // Wutmodus: sehr schneller Wurf, deutlich am Stapel vorbei und genau auf ein Gesicht gezielt → Ziel-Platz, sonst null
 function rageTarget(d, e) {
   const s = T.s;
-  if (s.cur !== ME || s.pend || T.busy || T.paused || s.finished) return null;
+  if (s.cfg.rage === false || s.cur !== ME || s.pend || T.busy || T.paused || s.finished) return null;
   const [ox, oy, ot] = d.pts[0], mx = e.clientX - ox, my = e.clientY - oy, v = Math.hypot(mx, my) / Math.max(8, e.timeStamp - ot);
   if (v < (window.__rageV || 1.5) || Math.hypot(e.clientX - d.x, e.clientY - d.y) < 110) return null;   // __rageV: nur für Tests (langsamer Testbrowser)
   const dir = Math.atan2(my, mx), off = r => { const a = Math.atan2(r.top + r.height / 2 - e.clientY, r.left + r.width / 2 - e.clientX) - dir; return Math.abs(Math.atan2(Math.sin(a), Math.cos(a))); };

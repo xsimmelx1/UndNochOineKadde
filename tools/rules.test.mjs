@@ -486,7 +486,7 @@ test("Partie-Uhr: Nachspielen mit timeup im Log ergibt dieselbe Wertung", () => 
   assert.equal(r.finished, true); assert.deepEqual(r.ranking, s.ranking);
 });
 
-test("Wutmodus: Wurf ins Gesicht – Karte bleibt, 2 Strafkarten, Zug geht weiter; fremder Zug/eigenes Gesicht wirkungslos; immer an", async () => {
+test("Wutmodus: Wurf ins Gesicht – Karte bleibt, 2 Strafkarten, Zug geht weiter; fremder Zug/eigenes Gesicht wirkungslos; mit cfg.rage === false aus", async () => {
   const s = setup({ hands: [[N(0, 1), N(1, 2)], [N(3, 3)], [N(2, 2)], [N(3, 4)]], top: N(0, 5) });
   const id = s.hands[0][1];
   const ev = apply(s, { t: "rage", p: 0, q: 2, id });
@@ -497,8 +497,27 @@ test("Wutmodus: Wurf ins Gesicht – Karte bleibt, 2 Strafkarten, Zug geht weite
   apply(s, { t: "rage", p: 0, q: 0, id });                                 // auf sich selbst
   assert.equal(s.hands[0].length, 4);
   const t = setup({ hands: [[N(0, 1)], [N(3, 3)], [N(2, 2)], [N(3, 4)]], top: N(0, 5) });
-  apply(t, { t: "rage", p: 0, q: 1, id: t.hands[0][0] });                  // ohne Hausregel: gilt trotzdem
+  apply(t, { t: "rage", p: 0, q: 1, id: t.hands[0][0] });                  // altes cfg ohne Feld: gilt wie früher (Nachspielen alter Partien)
   assert.equal(t.hands[0].length, 3);
+  const u = setup({ hands: [[N(0, 1)], [N(3, 3)], [N(2, 2)], [N(3, 4)]], top: N(0, 5) }); u.cfg = { ...u.cfg, rage: false };
+  apply(u, { t: "rage", p: 0, q: 1, id: u.hands[0][0] });                  // außerhalb Eskalation: wirkungslos
+  assert.equal(u.hands[0].length, 1);
+});
+
+test("Wutmodus nur in Eskalation: buildConfig setzt cfg.rage, ohne Wut keine Wutwürfe der Bots", async () => {
+  const { buildConfig, MODES } = await import("../site/engine/modes.js");
+  for (const k of Object.keys(MODES)) assert.equal(buildConfig(k).rage, k === "eskalation", k);
+  const { playOut } = await import("../site/engine/runner.js");
+  let rages = 0;
+  for (let g = 0; g < 40; g++) {
+    const cfg = buildConfig("doppel", { players: [0, 1, 2, 3].map(p => ({ name: "B" + p, bot: "1" })) });
+    const { s } = playOut(cfg, String(g).padStart(64, "a"));
+    rages += s.log.filter(a => a.t === "rage").length; assert.ok(s.anger.every(x => x === null));
+  }
+  assert.equal(rages, 0);
+  let esk = 0;
+  for (let g = 0; g < 40; g++) { const { s } = playOut(buildConfig("eskalation", { players: [0, 1, 2, 3].map(p => ({ name: "B" + p, bot: "1" })) }), String(g).padStart(64, "b")); esk += s.log.filter(a => a.t === "rage").length; }
+  assert.ok(esk > 0, "in Eskalation werfen wütende Bots weiter");
 });
 
 test("Wutmodus: wer 4+ Karten kassiert, ist sauer auf den Leger – Bot wirft dann manchmal, Wut verraucht nach dem Zug", async () => {

@@ -101,7 +101,8 @@ function drawCards(s, ev, p, n, why) {
   ev.push({ e: "draw", p, ids, why });
   if (why !== "turn" && ids.length) s.miss[p] = 0;               // neue Karten unbekannter Farbe
   // Wut (Wutmodus): wer auf einen Schlag 4+ Strafkarten bekommt, ist sauer auf den, der zuletzt gelegt hat
-  if (ids.length >= 4 && why !== "turn" && why !== "rage" && s.lastBy !== p) s.anger[p] = { n: ids.length, from: s.lastBy };
+  // cfg.rage === false: Wutmodus aus (gibt es nur in Eskalation); fehlt das Feld (alte Partien), gilt er wie früher
+  if (s.cfg.rage !== false && ids.length >= 4 && why !== "turn" && why !== "rage" && s.lastBy !== p) s.anger[p] = { n: ids.length, from: s.lastBy };
   if (s.lastOpen && s.lastOpen.p === p && s.hands[p].length !== 1) s.lastOpen = null;
   checkKnockout(s, ev, p);
   // Wie im Original: Reicht der Stapel auch nach dem Mischen nicht, endet die Partie sofort (Wertung nach Handpunkten).
@@ -311,7 +312,7 @@ export function apply(s, a) {
       // Wutmodus: Karte einem Mitspieler ins Gesicht geworfen – sie prallt ab und kommt zurück, dafür 2 Strafkarten.
       // Nur am eigenen Zug ohne offene Entscheidung; der Zug geht danach normal weiter
       const q = a.q;
-      if (s.cur !== p || s.pend || s.out[p] || !s.hands[p].length) break;
+      if (s.cfg.rage === false || s.cur !== p || s.pend || s.out[p] || !s.hands[p].length) break;
       if (!Number.isInteger(q) || q === p || q < 0 || q >= s.hands.length || s.out[q]) break;
       const id = s.hands[p].includes(a.id) ? a.id : s.hands[p][0];
       s.anger[p] = null; s.stats[p].rages = (s.stats[p].rages || 0) + 1;

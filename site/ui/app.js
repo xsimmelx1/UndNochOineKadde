@@ -1,5 +1,5 @@
 // App-Hülle: Lobby, Tischwahl, Ergebnis, Profil, Regeln & Zahlen, Fairness, Einstellungen, Stufenturnier.
-import { MODES, WEEKLY, HOUSE_RULES, RAGE_HELP, SPECIALS, buildConfig, weekIndex, DAY_RULES, DAY_NAMES, dayIndex, dayRulesText } from "../engine/modes.js";
+import { MODES, WEEKLY, HOUSE_RULES, SPECIALS, buildConfig, weekIndex, DAY_RULES, DAY_NAMES, dayIndex, dayRulesText } from "../engine/modes.js";
 import { LADDERS, fee, maxLoss, settle, supplyState, claimSupply, dailyState, claimDaily, canEnter, START_CHIPS, FEE_FACTOR, MIN_LOSS, SUPPLY, DAILY } from "../engine/economy.js";
 import { levelOf, expFor, expNeed, recordGame, checkAchievements, ACHIEVEMENTS, UNLOCKS, unlocked, EXP_FFA, EXP_TEAM, TOURNEY, newTourney, tourneyResult, tourneyPrize, applyTrophies, TROPHY, BONUS_MIN, ROAD, medalOf, trophyFloor } from "../engine/progress.js";
 import { newGame, apply, team, handPoints } from "../engine/game.js";
@@ -694,7 +694,6 @@ function regeln() {
     <p>Bei nur noch einer Karte rufst du <b>„Letzte!“</b> – schon vorher mit 2 Karten, wenn eine davon passt. Vergessen? Dann können dich die anderen 3 Sekunden lang erwischen: +2 Karten. Automatisch gerufen wird, wenn du eine gerade gezogene Karte legst oder nach einem Handtausch 1 Karte hast. Das Auto-Play ruft nicht für dich.</p>
     <p><b>+4-Prüfung:</b> Ein Joker +4 darf man nur legen, wenn man keine Karte der Farbe hat, die vorher lag. Wer ihn abbekommt, wird gefragt: „Hatte der Leger noch eine Karte dieser Farbe?“ <b>Nein</b> – du ziehst 4. <b>Ja, prüfen</b> – das Spiel schaut nach, seine Karten bleiben verdeckt: Hatte er eine (Treffer), zieht er 4 und du bist normal dran. Hatte er keine (daneben), ziehst du 6 und setzt aus. Läuft deine Zugzeit ab, wird nicht geprüft.</p>
     <p><b>Stapeln</b> (wenn an): ${HOUSE_RULES.find(h => h.key === "stack").help}</p>
-    <p><b>Wutmodus</b> (immer an): ${RAGE_HELP}</p>
     <p><b>Werfen:</b> Karte antippen legt sie – oder greif sie, zieh sie nach oben und lass sie mit Schwung los: Sie fliegt von dort auf den Stapel.</p>
     <h3>Wertung</h3><p>Zahlkarte = Augenwert, farbige Aktionskarte = 20, schwarze Karte = 50. Platz 2–4 nach Handpunkten (bei Gleichstand: weniger Karten, dann Sitz). Aufgeben zählt als letzter Platz und bringt keine Erfahrung (Ausnahme Überleben: Wer schon ausgeschieden ist, beendet die Partie mit seinem Platz). Auf dem Übungstisch zählt eine aufgegebene Partie nicht, beendet aber eine Siegesserie.</p>
     <h3>Abrechnung</h3><p>Platz 3 zahlt Handpunkte × M, mindestens ${MIN_LOSS.third} × M. Platz 4 zahlt Handpunkte × M, mindestens ${MIN_LOSS.fourth} × M. Kein Verlust ist größer als der Einlass des Tischs oder dein Guthaben.</p>
@@ -722,10 +721,11 @@ function regeln() {
 }
 
 // ---------- Klänge anpassen ----------
+const SFX_HIDDEN = new Set(["rage", "boom.rage"]);                 // Wutwurf: Überraschung in Eskalation, hier nicht aufgeführt
 const sfxOpen = new Set();
 // Gruppen der Klänge-Seite (was nicht genannt ist, landet unter „Weitere“)
 const SFX_CATS = [["Karten legen & ziehen", ["card", "deal", "draw", "lift", "shuffle", "tick", "square"]],
-  ["Aktionskarten", ["skip", "reverse", "color", "hit", "boom", "swap", "trick", "bonus", "challenge", "rage"]],
+  ["Aktionskarten", ["skip", "reverse", "color", "hit", "boom", "swap", "trick", "bonus", "challenge"]],
   ["Rufe & Mitspieler", ["last", "callme", "caught", "say", "out"]], ["Uhr, Chips & Ende", ["clock", "minute", "chip", "win", "lose", "level"]], ["Menü", ["click"]]];                                            // aufgeklappte Unterklang-Gruppen (bleiben beim Neuzeichnen offen)
 async function sounds() {
   topbar();
@@ -739,14 +739,15 @@ async function sounds() {
       <div class="sfx-btns">${canRecord() ? `<button class="icon-btn sfx-rec" data-rec aria-label="${esc(labels[k])} aufnehmen">${MIC}</button>` : ""}<button class="icon-btn sfx-play" data-play aria-label="${esc(labels[k])} anhören" ${x.mode === "off" ? "disabled" : ""}>▶</button></div>
       <div class="seg sfx-seg" role="group" aria-label="${esc(labels[k])}">${[["std", sub ? "Wie oben" : "Standard"], ["own", "Eigener"], ["off", "Aus"]].map(([v, l]) => `<button data-v="${v}" class="${x.mode === v ? "sel" : ""}" aria-pressed="${x.mode === v}">${l}</button>`).join("")}</div>
       ${x.file ? `<div class="sfx-own"><label>Lautstärke <input type="range" min="0" max="150" step="5" value="${Math.round(x.vol * 100)}" data-vol aria-label="Lautstärke ${esc(labels[k])}"><output>${Math.round(x.vol * 100)} %</output></label><button class="sfx-var ${x.vary ? "on" : ""}" data-vary aria-pressed="${x.vary}"><span class="sw"></span>Variationen</button><button class="btn ghost small" data-file>Andere Datei</button></div>` : ""}</div>`; };
-  const group = ([k, label, hint, subs]) => {
+  const group = ([k, label, hint, subs0]) => {
+    const subs = subs0?.filter(([sk]) => !SFX_HIDDEN.has(k + "." + sk));
     labels[k] = label; (subs || []).forEach(([sk, sl]) => { labels[k + "." + sk] = `${label} – ${sl}`; });
     if (!subs) return row(k, label, hint);
     const set = subs.filter(([sk]) => S[k + "." + sk].mode !== "std").length;
     return `<div class="sfx-grp">${row(k, label, hint)}<details class="sfx-subs" data-g="${k}" ${sfxOpen.has(k) ? "open" : ""}>
       <summary>Feiner einstellen: ${subs.slice(0, 4).map(([, sl]) => esc(sl)).join(", ")}${subs.length > 4 ? " …" : ""}${set ? ` <span class="sfx-cnt">${set} angepasst</span>` : ""}</summary>
       ${subs.map(([sk, sl]) => row(k + "." + sk, esc(sl), "", true)).join("")}</details></div>`; };
-  const inCat = new Set(SFX_CATS.flatMap(([, ks]) => ks)), cats = [...SFX_CATS, ["Weitere", SOUNDS.map(x => x[0]).filter(k => !inCat.has(k))]];
+  const inCat = new Set(SFX_CATS.flatMap(([, ks]) => ks)), cats = [...SFX_CATS, ["Weitere", SOUNDS.map(x => x[0]).filter(k => !inCat.has(k) && !SFX_HIDDEN.has(k))]];
   const list = cats.filter(([, ks]) => ks.length).map(([t, ks]) => `<section class="sfx-cat"><h3>${t}</h3>${ks.map(k => SOUNDS.find(x => x[0] === k)).filter(Boolean).map(group).join("")}</section>`).join("");
   const nOwn = SOUND_KEYS.filter(k => S[k].mode === "own").length, nOff = SOUND_KEYS.filter(k => S[k].mode === "off").length;
   const s = screen(`<button class="back" data-go="einst">‹ Zurück</button><h2>Klänge anpassen</h2>
@@ -859,7 +860,7 @@ function settings() {
     <input type="file" id="file" accept="application/json,.json" hidden>
     <h3>Über UNOK</h3><p><b>Datenschutz:</b> UNOK sammelt keine Daten, hat keine Werbung und kein Tracking. Es gibt kein Konto. Der Spielstand bleibt im Speicher dieses Browsers bzw. dieser App.</p>
     <p><b>Lizenzen:</b> Eigener Code und eigene Grafik. Schrift „Fredoka“ unter SIL Open Font License 1.1. Klänge: Aufnahmen von Kenney (kenney.nl) unter CC0.</p><p><button class="btn ghost small" data-lic>Lizenztexte anzeigen</button></p>
-    <p class="note">UNOK – UndNochOineKadde · Version 0.25.1</p>`);
+    <p class="note">UNOK – UndNochOineKadde · Version 0.25.2</p>`);
   s.querySelector("[data-lic]").onclick = async () => {
     let txt = "";
     for (const f of ["assets/LIZENZEN.txt", "assets/fonts/OFL.txt"]) { try { txt += (await (await fetch(f)).text()) + "\n\n"; } catch { /* offline ohne Cache */ } }
