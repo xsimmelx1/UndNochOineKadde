@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { settle, LADDERS, fee, maxLoss, newWallet, claimSupply, supplyState, claimDaily, dailyState, START_CHIPS } from "../site/engine/economy.js";
+import { settle, LADDERS, fee, maxLoss, newWallet, claimSupply, supplyState, claimDaily, dailyState, START_CHIPS, COMEBACK, comebackOpen, PRACTICE, practiceState, claimPractice } from "../site/engine/economy.js";
 import { levelOf, expNeed, expFor, recordGame, newStats, checkAchievements, ACHIEVEMENTS, newTourney, tourneyResult, tourneyPrize } from "../site/engine/progress.js";
 
 const T1 = LADDERS.grund[1], T20 = LADDERS.grund[4];
@@ -150,4 +150,28 @@ test("Trophäenstraße: Stufen einmalig, Medaillen", () => {
   assert.deepEqual(applyTrophies(t, { m: 20, won: true, place: 0, n: 4, now: DAY }).road.map(x => x.at), []);   // 26+18=44
   assert.equal(medalOf(99), null); assert.equal(medalOf(100), "Bronze"); assert.equal(medalOf(60000), "Legende");
   assert.ok(ROAD.every((x, i) => !i || x.at > ROAD[i - 1].at));
+});
+
+test("Comeback-Tisch: nur unter 100, ×20 ohne Gebühr, Verlust höchstens das eigene Guthaben, Sieg bis 800", () => {
+  assert.equal(comebackOpen({ chips: 99 }), true); assert.equal(comebackOpen({ chips: 100 }), false);
+  assert.equal(maxLoss(COMEBACK), COMEBACK.entry);                   // keine Gebühr
+  // Sieg mit 40 Chips: Bots auf 3 und 4 zahlen je bis zum Deckel 400
+  const win = settle({ ranking: [0, 1, 2, 3], points: [0, 30, 200, 300], table: COMEBACK, balances: [40, Infinity, Infinity, Infinity] });
+  assert.equal(win.fee[0], 0); assert.ok(win.delta[0] >= 400 && win.delta[0] <= 800, "Sieg: " + win.delta[0]);
+  // Letzter mit 40 Chips: verliert genau die 40, nicht mehr
+  const lose = settle({ ranking: [1, 2, 3, 0], points: [300, 0, 30, 50], table: COMEBACK, balances: [40, Infinity, Infinity, Infinity] });
+  assert.equal(lose.delta[0], -40); assert.equal(lose.broke[0], true);
+  // mit 0 Chips: nichts zu verlieren
+  const zero = settle({ ranking: [1, 2, 3, 0], points: [300, 0, 30, 50], table: COMEBACK, balances: [0, Infinity, Infinity, Infinity] });
+  assert.equal(zero.delta[0], 0);
+});
+
+test("Übungssieg: +30, höchstens 5 pro Tag, am nächsten Tag wieder", () => {
+  const w = newWallet(), d1 = new Date(2026, 11, 11, 10), d2 = new Date(2026, 11, 12, 9);
+  assert.equal(practiceState(w, d1).left, PRACTICE.perDay);
+  let got = 0; for (let i = 0; i < 7; i++) got += claimPractice(w, d1);
+  assert.equal(got, PRACTICE.perDay * PRACTICE.reward); assert.equal(w.chips, START_CHIPS + 150);
+  assert.equal(practiceState(w, d1).left, 0);
+  assert.equal(practiceState(w, d2).left, PRACTICE.perDay);
+  assert.equal(claimPractice(w, d2), 30); assert.equal(w.practiceN, 1);
 });

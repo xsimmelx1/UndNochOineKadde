@@ -1,6 +1,6 @@
 // App-Hülle: Lobby, Tischwahl, Ergebnis, Profil, Regeln & Zahlen, Fairness, Einstellungen, Stufenturnier.
 import { MODES, WEEKLY, HOUSE_RULES, SPECIALS, buildConfig, weekIndex, DAY_RULES, DAY_NAMES, dayIndex, dayRulesText } from "../engine/modes.js";
-import { LADDERS, fee, maxLoss, settle, supplyState, claimSupply, dailyState, claimDaily, canEnter, START_CHIPS, FEE_FACTOR, MIN_LOSS, SUPPLY, DAILY } from "../engine/economy.js";
+import { LADDERS, fee, maxLoss, settle, supplyState, claimSupply, dailyState, claimDaily, canEnter, START_CHIPS, FEE_FACTOR, MIN_LOSS, SUPPLY, DAILY, COMEBACK, comebackOpen, PRACTICE, practiceState, claimPractice } from "../engine/economy.js";
 import { levelOf, expFor, expNeed, recordGame, checkAchievements, ACHIEVEMENTS, UNLOCKS, unlocked, EXP_FFA, EXP_TEAM, TOURNEY, newTourney, tourneyResult, tourneyPrize, applyTrophies, TROPHY, BONUS_MIN, ROAD, medalOf, trophyFloor } from "../engine/progress.js";
 import { newGame, apply, team, handPoints } from "../engine/game.js";
 import { STAGES, stageName } from "../engine/bots.js";
@@ -376,21 +376,23 @@ async function setupSheet(modeKey, preset = null) {
   if (P.running) return runningSheet();
   const same = P.last.mode === modeKey;                              // Hausregeln/Sonderkarten nur vom selben Modus übernehmen
   const ladder = m.ladder ? LADDERS[m.ladder] : null;
-  const sel = { table: preset?.table ?? P.last.table?.[modeKey] ?? (ladder ? 1 : 0), house: { ...(same ? P.last.house : {}) }, specials: [...(same ? P.last.specials || [] : [])], bots: "passend" };   // Gegner immer passend zur Spielstärke (keine Wahl)
+  const sel = { table: preset?.table ?? P.last.table?.[modeKey] ?? (ladder ? 1 : 0), house: { ...(same ? P.last.house : {}) }, specials: [...(same ? P.last.specials || [] : [])], bots: "passend", comeback: false };   // Gegner immer passend zur Spielstärke (keine Wahl)
   const ok = i => ladder[i] && ladder[i].level <= L.level && canEnter(P.wallet, ladder[i]);
   if (!Number.isInteger(sel.table) || sel.table < 0) sel.table = ladder ? 1 : 0;
   if (ladder && !ok(sel.table)) { let i = Math.min(sel.table, ladder.length - 1); while (i > 0 && !ok(i)) i--; sel.table = Math.max(0, i); }
+  // unter 100 Chips: Comeback-Tisch vorne in der Reihe und vorgewählt
+  const cbOpen = !!ladder && comebackOpen(P.wallet); if (cbOpen && (!preset || preset.comeback)) sel.comeback = true;
   const fair = await freshFair();
-  const gobox = t => `      <dl class="facts">${t.m ? `<dt>Gebühr</dt><dd>${fmt(fee(t.m))} Chips</dd><dt>Verlust höchstens</dt><dd>${fmt(Math.min(maxLoss(t), P.wallet.chips))} Chips</dd><dt>Abrechnung</dt><dd>${m.teams ? `Teampunkte × ${t.m}, je Verlierer mind. ${MIN_LOSS.team} × ${t.m}, Siegerteam teilt` : `Handpunkte × ${t.m}, Platz 3/4 mind. ${MIN_LOSS.third}/${MIN_LOSS.fourth} × ${t.m}`}</dd>` : `<dt>Einsatz</dt><dd>keiner</dd>`}
+  const gobox = t => `      <dl class="facts">${t.comeback ? `<dt>Comeback</dt><dd>nur unter ${COMEBACK.below} Chips</dd>` : ""}${t.m ? `<dt>Gebühr</dt><dd>${fmt(t.noFee ? 0 : fee(t.m))} Chips</dd><dt>Verlust höchstens</dt><dd>${fmt(Math.min(maxLoss(t), P.wallet.chips))} Chips</dd><dt>Abrechnung</dt><dd>${m.teams ? `Teampunkte × ${t.m}, je Verlierer mind. ${MIN_LOSS.team} × ${t.m}, Siegerteam teilt` : `Handpunkte × ${t.m}, Platz 3/4 mind. ${MIN_LOSS.third}/${MIN_LOSS.fourth} × ${t.m}`}</dd>` : `<dt>Einsatz</dt><dd>keiner</dd>`}
         <dt>Dein Guthaben</dt><dd>${fmt(P.wallet.chips)} Chips</dd></dl>
-      <button class="btn gold wide su-go" data-start>Spielen${t.m ? " ×" + t.m : ""}</button>`;
+      <button class="btn gold wide su-go" data-start>${t.comeback ? "Comeback" : "Spielen"}${t.m ? " ×" + t.m : ""}</button>`;
   const draw = () => {
-    const t = ladder ? ladder[sel.table] : { m: 0, entry: 0 };
+    const t = sel.comeback ? COMEBACK : ladder ? ladder[sel.table] : { m: 0, entry: 0 };
     const wk = m.weekly ? WEEKLY[weekIndex()] : null, dy = m.daily ? DAY_RULES[dayIndex()] : null;
     const html = `<div class="setup" style="--m1:${MODE_ART[modeKey][0][0]};--m2:${MODE_ART[modeKey][0][1]}"><div class="su-head"><button class="su-x" data-close aria-label="Zurück"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><div class="grow"><h2>${m.name}</h2><p>${wk ? `Diese Woche: <b>${wk.name}</b> – ${wk.extras.map(e => KIND_NAMES[e] || e).join(", ")}` : dy ? `Heute (${DAY_NAMES[dayIndex()]}): <b>${dy.name}</b> – ${dayRulesText(dy)}. Morgen gibt es andere Regeln.` : m.short}</p></div><span class="pill"><span class="chip-ico"></span>${fmt(P.wallet.chips)}</span></div>
-      <div class="su-ladder">${ladder ? `<h3>Tisch</h3><div class="ladder">${ladder.map((x, i) => {
+      <div class="su-ladder">${ladder ? `<h3>Tisch</h3><div class="ladder">${cbOpen ? `<button class="tbl cb ${sel.comeback ? "sel" : ""}" data-cb><span class="t-coins"><i></i></span><b>×${COMEBACK.m}</b><small class="t-min">Comeback</small><small>ohne Gebühr</small></button>` : ""}${ladder.map((x, i) => {
         const off = x.level > L.level || !canEnter(P.wallet, x);
-        return `<button class="tbl ${i === sel.table ? "sel" : ""} ${off ? "off" : ""}" data-t="${i}"><span class="t-coins">${"<i></i>".repeat(Math.min(5, 1 + Math.floor(i / 2)))}</span><b${x.m ? "" : ' class="u"'}>${x.m ? "×" + x.m : "Übung"}</b><small class="t-min">${x.m ? `<span class="chip-ico"></span>ab ${fmt(x.entry)}` : "ohne Einsatz"}</small><small>${x.m ? `Gebühr ${fmt(fee(x.m))}` : "&nbsp;"}</small>${x.level > L.level ? `<small>Level ${x.level}</small>` : ""}</button>`; }).join("")}</div>` : `<p class="muted">Ohne Einsatz – hier geht es nur um Ehre und Erfahrung.</p>`}</div>
+        return `<button class="tbl ${i === sel.table && !sel.comeback ? "sel" : ""} ${off ? "off" : ""}" data-t="${i}"><span class="t-coins">${"<i></i>".repeat(Math.min(5, 1 + Math.floor(i / 2)))}</span><b${x.m ? "" : ' class="u"'}>${x.m ? "×" + x.m : "Übung"}</b><small class="t-min">${x.m ? `<span class="chip-ico"></span>ab ${fmt(x.entry)}` : "ohne Einsatz"}</small><small>${x.m ? `Gebühr ${fmt(fee(x.m))}` : "&nbsp;"}</small>${x.level > L.level ? `<small>Level ${x.level}</small>` : ""}</button>`; }).join("")}</div>` : `<p class="muted">Ohne Einsatz – hier geht es nur um Ehre und Erfahrung.</p>`}</div>
       <div class="su-opts">      ${m.houseRules || m.custom ? `<h3>Hausregeln</h3><div class="toggles">${HOUSE_RULES.map(h => `<button class="tg ${sel.house[h.key] ? "on" : ""}" data-h="${h.key}"><div><b>${h.name}</b><small>${h.help}</small></div><span class="sw"></span></button>`).join("")}</div>` : ""}
       ${m.custom ? `<h3>Sonderkarten</h3><div class="toggles">${SPECIALS.map(x => `<button class="tg ${sel.specials.includes(x.key) ? "on" : ""}" data-sp="${x.key}"><div><b>${x.name}</b><small>${KIND_HELP[x.key] || ""}</small></div><span class="sw"></span></button>`).join("")}</div>` : ""}
       <p class="hint-s su-stars">Sterne hier: <span class="mstars in">${starStr(P.stars[modeKey] || 0)}</span> – für einen Sieg gegen Gegner, die alle mindestens Stufe 3 (★), 5 (★★) oder 7 (★★★) haben.</p>
@@ -402,17 +404,19 @@ async function setupSheet(modeKey, preset = null) {
     const sh = modal.open(html, { cls: "wide" });
     sh.querySelector("[data-close]").onclick = () => modal.close();
     // Tisch wählen: nur Markierung, Zahlen und Knopf erneuern – ein Neuaufbau würde die (seitlich scrollende) Tischreihe zurücksetzen
-    sh.querySelectorAll("[data-t]").forEach(b => b.onclick = () => { const x = ladder[+b.dataset.t]; if (x.level > L.level || !canEnter(P.wallet, x)) return; sel.table = +b.dataset.t;
-      sh.querySelectorAll("[data-t]").forEach(o => o.classList.toggle("sel", o === b));
+    const pick = (b, x) => {
+      sh.querySelectorAll("[data-t], [data-cb]").forEach(o => o.classList.toggle("sel", o === b));
       const tmp = document.createElement("div"); tmp.innerHTML = gobox(x);
-      sh.querySelector(".setup .facts").replaceWith(tmp.querySelector(".facts")); sh.querySelector("[data-start]").textContent = tmp.querySelector("[data-start]").textContent; });
+      sh.querySelector(".setup .facts").replaceWith(tmp.querySelector(".facts")); sh.querySelector("[data-start]").textContent = tmp.querySelector("[data-start]").textContent; };
+    sh.querySelectorAll("[data-t]").forEach(b => b.onclick = () => { const x = ladder[+b.dataset.t]; if (x.level > L.level || !canEnter(P.wallet, x)) return; sel.table = +b.dataset.t; sel.comeback = false; pick(b, x); });
+    sh.querySelector("[data-cb]")?.addEventListener("click", e => { sel.comeback = true; pick(e.currentTarget, COMEBACK); });
     sh.querySelectorAll("[data-h]").forEach(b => b.onclick = () => { sel.house[b.dataset.h] = !sel.house[b.dataset.h]; b.classList.toggle("on"); });
     sh.querySelectorAll("[data-sp]").forEach(b => b.onclick = () => { const k = b.dataset.sp; sel.specials = sel.specials.includes(k) ? sel.specials.filter(x => x !== k) : [...sel.specials, k]; b.classList.toggle("on"); });
     sh.querySelector("[data-start]").onclick = () => {
       const ps = sh.querySelector("#pseed")?.value.trim() || "";
       P.last = { mode: modeKey, table: { ...(P.last.table || {}), [modeKey]: sel.table }, house: sel.house, specials: sel.specials }; save();
       modal.close();
-      begin({ modeKey, tableIdx: sel.table, house: sel.house, specials: sel.specials, bots: sel.bots, playerSeed: ps });
+      begin({ modeKey, tableIdx: sel.table, comeback: sel.comeback, house: sel.house, specials: sel.specials, bots: sel.bots, playerSeed: ps });
     };
   };
   draw();
@@ -442,11 +446,12 @@ function resignRunning() {
 }
 let starting = false;
 async function begin(o) { if (starting) return; starting = true; try { await beginInner(o); } finally { starting = false; } }
-async function beginInner({ modeKey, tableIdx = 0, house = {}, specials = [], bots = "gemischt", playerSeed = "", tourney = false, daily = null }) {
+async function beginInner({ modeKey, tableIdx = 0, comeback = false, house = {}, specials = [], bots = "gemischt", playerSeed = "", tourney = false, daily = null }) {
   if (P.running) return runningSheet();
   const lad = MODES[modeKey].ladder ? LADDERS[MODES[modeKey].ladder] : null, L = lvl().level;
   if (L < MODES[modeKey].level) return;
   if (lad && (!lad[tableIdx] || lad[tableIdx].level > L || !canEnter(P.wallet, lad[tableIdx]))) tableIdx = 0;
+  comeback = !!(comeback && lad && !tourney && !daily && comebackOpen(P.wallet));   // nur unter 100 Chips (beim Start geprüft)
   // Tagesdeck: Seed aus dem Datum (für alle gleich, offen nachrechenbar), feste Bots und Namen, feste Uhr
   const dd = daily ? dailyFair(daily) : null;
   const fair = dd ? { serverSeed: dd.serverSeed, commit: await commitment(dd.serverSeed) } : pendingFair || await freshFair(); pendingFair = null;
@@ -458,7 +463,7 @@ async function beginInner({ modeKey, tableIdx = 0, house = {}, specials = [], bo
   const levels = dd ? [null, ...DAILY_DECK.stages] : botLevels(bots, 4, gameNo);
   const players = [{ name: P.name, bot: false }, ...botNames.map((nm, i) => ({ name: nm, bot: levels[i + 1] }))];
   const cfg = buildConfig(modeKey, { house, specials, players, matchTime: dd ? DAILY_DECK.matchTime : tourney ? TOURNEY.time : P.settings.matchTime, handSize: tourney ? TOURNEY.hand : 0 });
-  P.running = { mode: modeKey, tableIdx, ladder: MODES[modeKey].ladder, cfg, seed, serverSeed: fair.serverSeed, commit: fair.commit, playerSeed: pseed, gameNo, chips0: P.wallet.chips, log: [], names: [P.name, ...botNames], levels: [P.settings.botLevel, ...levels.slice(1)], tourney, started: Date.now(),
+  P.running = { mode: modeKey, tableIdx, comeback, ladder: MODES[modeKey].ladder, cfg, seed, serverSeed: fair.serverSeed, commit: fair.commit, playerSeed: pseed, gameNo, chips0: P.wallet.chips, log: [], names: [P.name, ...botNames], levels: [P.settings.botLevel, ...levels.slice(1)], tourney, started: Date.now(),
     ...(dd ? { daily, counted: !P.daily.days[daily] } : {}) };
   save();
   go("tisch");
@@ -468,7 +473,7 @@ function resume() { if (!P.running) return false; openTable(); return true; }
 // Mit Partie-Uhr gibt es immer eine Zugzeit (auch Tagesdeck/Turnier, deren Uhr nicht aus den Einstellungen kommt):
 // sonst ließe sich die Uhr durch Nichtstun ausnutzen. Ohne Uhr gilt die Einstellung, auch „Aus“.
 const turnTimeFor = cfg => cfg?.matchTime ? (P.settings.turnTime || 10) : P.settings.turnTime;
-function tableOf(run) { const l = run.ladder ? LADDERS[run.ladder] : null; return l ? l[run.tableIdx] || l[0] : { m: 0, entry: 0 }; }
+function tableOf(run) { if (run.comeback) return COMEBACK; const l = run.ladder ? LADDERS[run.ladder] : null; return l ? l[run.tableIdx] || l[0] : { m: 0, entry: 0 }; }
 function openTable() {
   const run = P.running; if (!run) return go("lobby");
   topbar("none");
@@ -476,7 +481,7 @@ function openTable() {
   startTable({
     cfg: run.cfg, seed: run.seed, resumeLog: run.log, clockLeft: run.clockLeft, names: run.names, levels: run.levels, settings: { ...P.settings, turnTime: turnTimeFor(run.cfg) },
     look: lookOf(P), faces: [faceSeed(P.name, lookOf(P).face), ...run.names.slice(1)],
-    title: run.tourney ? `Turnier – ${tourneyLabel(P.tourney)}` : m.name, sub: run.daily ? (run.counted ? "gewertet – erster Versuch heute" : "Übung – zählt nicht") : t.m ? `×${t.m} · Gebühr ${fmt(fee(t.m))} · max. −${fmt(cap)}` : "ohne Einsatz",
+    title: run.tourney ? `Turnier – ${tourneyLabel(P.tourney)}` : m.name, sub: run.daily ? (run.counted ? "gewertet – erster Versuch heute" : "Übung – zählt nicht") : t.comeback ? `Comeback ×${t.m} · ohne Gebühr · max. −${fmt(cap)}` : t.m ? `×${t.m} · Gebühr ${fmt(fee(t.m))} · max. −${fmt(cap)}` : "ohne Einsatz",
     resignNote: run.daily && run.counted ? "Aufgeben zählt als heutiger Versuch mit 0 Punkten." : run.tourney ? "Aufgeben zählt im Turnier als letzter Platz." : t.m ? `Aufgeben zählt als letzter Platz und kostet bis zu ${fmt(cap)} Chips.` : "Aufgeben zählt als letzter Platz (ohne Erfahrung).",
     onAction: s => { run.log = s.log; run.clockLeft = tableClock(); save(); },
     // Seite wird verlassen/verdeckt: nur die Restzeit sichern – und nur, wenn im Speicher noch genau diese Partie liegt
@@ -541,7 +546,10 @@ function finishGame(s) {
   }
   // Trophäen (nur Tische mit Einsatz); Aufgeben zählt als Niederlage
   const wonGame = !(resigned && !s.out[0]) && (teams ? teamWon : place === 0);
-  const tro = applyTrophies(P.trophies, { m: t.m, won: wonGame, place, n, teams });
+  const tro = applyTrophies(P.trophies, { m: t.comeback ? 1 : t.m, won: wonGame, place, n, teams });
+  // Übungssieg: kleine Chips-Belohnung (Tisch ohne Einsatz, nicht Tagesdeck/Turnier), höchstens 5× am Tag
+  let practice = null;
+  if (!t.m && !run.daily && !run.tourney && wonGame && count) { const got = claimPractice(P.wallet); practice = { got, left: practiceState(P.wallet).left }; }
   for (const r of tro.road) P.wallet.chips += r.reward;
   // Wochenaufgaben: nur gezählte, nicht aufgegebene Partien
   const quests = count && !(resigned && !s.out[0]) ? questEvent({ t: "game", won: wonGame, place, teams, mode: run.mode, m: t.m, daily: !!daily?.counted,
@@ -567,14 +575,14 @@ function finishGame(s) {
   P.fair = P.fair.slice(0, 20);
   save();
   // Ergebnis erscheint auf dem Eintrag vor dem Tisch (Lobby/Turnier): kein Tisch im Verlauf, keine wirkungslosen „Zurück“-Drücke
-  const data = { s, st, run, t, before, gain, Lb, La, unlocks, achs, won, place, tour, tro, skill, daily, quests, star, review, cos };
+  const data = { s, st, run, t, before, gain, Lb, La, unlocks, achs, won, place, tour, tro, skill, daily, quests, star, review, cos, practice };
   if (tischPushed && location.hash === "#tisch") {
     tischPushed = false; pendingResult = data; history.back();
     setTimeout(() => { if (pendingResult === data) { pendingResult = null; history.replaceState(null, "", "#lobby"); results(data); } }, 600);
   } else { tischPushed = false; if (location.hash === "#tisch") history.replaceState(null, "", "#lobby"); results(data); }
 }
 
-function results({ s, st, run, t, before, gain, Lb, La, unlocks, achs, won, place, tour, tro, skill, daily, quests = [], star = null, review = null, cos = [] }) {
+function results({ s, st, run, t, before, gain, Lb, La, unlocks, achs, won, place, tour, tro, skill, daily, quests = [], star = null, review = null, cos = [], practice = null }) {
   topbar();
   const n = s.hands.length, teams = !!s.cfg.teams;
   const title = s.endReason === "resign" && !s.out[0] ? "Aufgegeben" : won ? (teams ? "Team-Sieg!" : "Gewonnen!") : teams ? "Team verloren" : `${place + 1}. Platz`;
@@ -582,12 +590,13 @@ function results({ s, st, run, t, before, gain, Lb, La, unlocks, achs, won, plac
   const scr = screen(`<div class="result"><div class="res-l">
     <h2>${title}</h2><p style="text-align:center">${s.endReason === "survivor" ? `${s.winner === 0 ? "Du bist" : esc(run.names[s.winner]) + " ist"} als Letzter übrig geblieben.` : s.endReason === "empty" ? `${esc(run.names[s.winner])} hat alle Karten abgelegt.` : s.endReason === "time" ? "Zeit abgelaufen – gewertet nach Handpunkten (weniger ist besser)." : s.endReason === "deck" ? "Der Stapel ist leer – gewertet nach Handpunkten (weniger ist besser)." : ""}</p>
     ${t.m ? `<div class="gain"><span class="chip-ico"></span><span id="gainv" class="${st.delta[0] >= 0 ? "pos" : "neg"}">0</span></div><p style="text-align:center"><small>Guthaben: <span id="balv">${fmt(before)}</span> Chips${st.broke[0] ? " · Verlust auf dein Guthaben begrenzt" : ""}</small></p>` : ""}
+    ${practice ? `<p class="res-prac">${practice.got ? `<span class="chip-ico"></span> +${practice.got} Chips für den Übungssieg · heute noch ${practice.left}×` : `Übungsbonus für heute aufgebraucht (${PRACTICE.perDay}× ${PRACTICE.reward} Chips)`}</p>` : ""}
     </div><div class="res-r"><div class="ranks">${s.ranking.map((q, i) => `<div class="rank ${q === 0 ? "me" : ""}"><span class="pl">${i + 1}</span><span class="avatar sm ${q === 0 ? frameCls() : ""}">${q === 0 ? myFace() : faceSvg(run.names[q])}</span><div class="nm">${esc(run.names[q])}${q ? ` <span class="badge">Bot</span>` : ""}<small>${s.out[q] ? "ausgeschieden · " : ""}${s.hands[q].length} Karte${s.hands[q].length === 1 ? "" : "n"} · ${handPoints(s, q)} Punkt${handPoints(s, q) === 1 ? "" : "e"}${teams ? ` · Team ${team(s, q) + 1}` : ""}</small></div>${t.m ? `<span class="dl ${st.delta[q] >= 0 ? "pos" : "neg"}">${st.delta[q] >= 0 ? "+" : ""}${fmt(st.delta[q])}</span>` : ""}</div>`).join("")}</div>
     <details style="margin:10px 0"><summary class="muted">Fairness: geheimer Seed dieser Partie</summary><div class="hash" style="margin-top:6px">${esc(run.serverSeed)}</div>
       <p style="font-size:13px">Fingerabdruck vorher: ${esc(run.commit).slice(0, 16)}…</p><button class="btn ghost small" data-verify>Jetzt nachrechnen</button><p id="vres" style="font-size:14px"></p></details></div>
     <div class="res-m">
     ${t.m ? `<div class="trores ${tro.delta > 0 ? "pos" : tro.delta < 0 ? "neg" : ""}">${ICON.cup}<b>${tro.delta > 0 ? "+" : ""}${tro.delta}</b> <span>Trophäen · jetzt ${fmt(P.trophies.cur)}</span>
-      <small>${tro.delta > 0 ? `Sieg +${TROPHY.win}${tro.first ? " · erster Sieg heute ×2" : ""}${tro.bonus ? ` · Tisch-Bonus +${tro.bonus}` : ""}` : tro.loss ? `Niederlage −${tro.loss}${tro.floor ? ` · unter ${fmt(tro.floor)} fällst du nicht mehr` : ""}` : tro.floor && P.trophies.cur === tro.floor && place > 1 ? `Stufe ${fmt(tro.floor)} ist gesichert` : "Platz 2: keine Trophäen verloren"}</small></div>` : ""}
+      <small>${tro.delta > 0 ? `Sieg +${TROPHY.win}${tro.first ? " · erster Sieg heute ×2" : ""}${tro.bonus ? ` · Tisch-Bonus +${tro.bonus}` : ""}` : tro.loss ? `Niederlage −${tro.loss}${tro.floor ? ` · unter ${fmt(tro.floor)} fällst du nicht mehr` : ""}` : tro.floor && P.trophies.cur === tro.floor && place > 1 ? `Stufe ${fmt(tro.floor)} ist gesichert` : place === 1 ? "Platz 2: keine Trophäen verloren" : "keine Trophäen verloren"}</small></div>` : ""}
     <p><b>+${gain} EXP</b> · Level ${L.level}${La > Lb ? " – Aufstieg!" : ""}${skill ? ` · Spielstärke ${fmt(Math.round(skill.r))} <small class="${Math.round(skill.delta) >= 0 ? "pos" : "neg"}">(${Math.round(skill.delta) >= 0 ? "+" : "−"}${Math.abs(Math.round(skill.delta))})</small>` : ""}</p><div class="bar"><i style="width:${(L.into / L.need * 100).toFixed(0)}%"></i></div>
     ${daily ? `<div class="dd-res"><b>Tagesdeck: ${daily.score} Punkte</b> <small>${daily.counted ? (P.daily.best?.day === daily.key && P.daily.best.score === daily.score && Object.keys(P.daily.days).length > 1 ? "gewertet · neuer Rekord!" : "gewertet") : "Übung – gewertet bleibt " + (P.daily.days[daily.key]?.score ?? 0)}</small>${daily.counted ? `<button class="btn ghost small" data-share>Teilen</button>` : ""}</div>` : ""}
     ${review ? feedbackHtml(review, s, run, won, teams) : ""}
@@ -602,7 +611,7 @@ function results({ s, st, run, t, before, gain, Lb, La, unlocks, achs, won, plac
   if (La > Lb) setTimeout(() => snd("level"), 700);
   if (t.m) { fx.countUp(scr.querySelector("#gainv"), 0, st.delta[0], 900, v => (v >= 0 ? "+" : "") + fmt(v)); fx.countUp(scr.querySelector("#balv"), before, P.wallet.chips, 1200); setTimeout(() => snd("chip"), 300); }
   scr.querySelector("[data-verify]").onclick = async () => { const r = await verify(P.fair[0]); scr.querySelector("#vres").innerHTML = verifyText(r); };
-  scr.querySelector("[data-again]").onclick = () => { if (run.tourney) return go("turnier"); if (run.daily) return dailySheet(); setupSheet(run.mode, { table: run.tableIdx }); };
+  scr.querySelector("[data-again]").onclick = () => { if (run.tourney) return go("turnier"); if (run.daily) return dailySheet(); setupSheet(run.mode, { table: run.tableIdx, comeback: !!run.comeback }); };
   scr.querySelector(".dd-res [data-share]")?.addEventListener("click", e => shareText(e.currentTarget, dailyShareText(daily.key, daily)));
 }
 
@@ -694,7 +703,9 @@ function regeln() {
     <p>Platz 1 bekommt die Hälfte (abgerundet) plus Bonus: 1,5 × (Punkte Platz 2 − Punkte Platz 1), mindestens 20, höchstens 0,25 × max(P3 + P4 − 2·P1, 100) – jeweils × M. Platz 2 bekommt den Rest. Teams (Paartisch, Nachbarteam): Jeder Verlierer zahlt die Teampunkte × M (mind. ${MIN_LOSS.team} × M), das Siegerteam teilt.</p>
     <p>Dazu zahlt jeder die Gebühr ${FEE_FACTOR} × M. Gegen gleich starke Gegner verliert man also im Schnitt genau die Gebühr – mehr nicht.</p>
     ${lad("Grundspiel-Tische", LADDERS.grund)}${lad("Doppeldeck-Tische", LADDERS.doppel)}
-    <h3>Chips</h3><p>Start: ${START_CHIPS} Chips. Nachschub: unter ${SUPPLY.below} Chips gibt es ${SUPPLY.amount}, höchstens ${SUPPLY.perDay}× in 24 Stunden. Tagesbonus ab Level 3: ${DAILY.join(" / ")} (Tag 1–7, dann von vorn, ohne Zurücksetzen). Chips sind Spielgeld: nicht kaufbar, nicht auszahlbar. Wochenaufgaben: drei kleine Ziele mit Chips als Belohnung; sie verfallen nicht, nur erledigte werden montags ersetzt.</p>
+    <h3>Chips</h3><p>Start: ${START_CHIPS} Chips. Nachschub: unter ${SUPPLY.below} Chips gibt es ${SUPPLY.amount}, höchstens ${SUPPLY.perDay}× in 24 Stunden.
+    <b>Comeback-Tisch:</b> unter ${COMEBACK.below} Chips gibt es in jedem Modus mit Tischen einen Tisch ×${COMEBACK.m} ohne Gebühr. Du verlierst höchstens, was du hast; die Bots zahlen wie sonst, je Platz höchstens ${COMEBACK.entry} Chips – ein Sieg bringt bis zu ${fmt(2 * COMEBACK.entry)} Chips. Für Trophäen zählt er wie ein ×1-Tisch.
+    <b>Übungssieg:</b> Gewinnst du am Übungstisch (auch Labor und Überleben), gibt es ${PRACTICE.reward} Chips, höchstens ${PRACTICE.perDay}× pro Tag. Tagesbonus ab Level 3: ${DAILY.join(" / ")} (Tag 1–7, dann von vorn, ohne Zurücksetzen). Chips sind Spielgeld: nicht kaufbar, nicht auszahlbar. Wochenaufgaben: drei kleine Ziele mit Chips als Belohnung; sie verfallen nicht, nur erledigte werden montags ersetzt.</p>
     <h3>Erfahrung & Level</h3><p>EXP je Partie: Vierertisch ${EXP_FFA[4].join(" / ")} nach Platz, Teams ${EXP_TEAM.win} (Sieg) / ${EXP_TEAM.lose}. Nächstes Level braucht max(8 + 4·L, 10·L − 30) EXP.</p>
     <table class="t"><tr><th>Level</th><th>Freischaltung</th></tr>${UNLOCKS.map(u => `<tr><td>${u.level}</td><td>${esc(u.what)}</td></tr>`).join("")}</table>
     <h3>Trophäen</h3><p>Nur an Tischen mit Einsatz. Sieg: +${TROPHY.win}, der erste Sieg des Tages (UTC) zählt doppelt. Tisch-Bonus: Spielst du mindestens am Mindest-Multiplikator für deinen Stand, gibt es +2, je Verdopplung darüber +2 mehr, höchstens +${TROPHY.bonusMax}. Mindest-Multiplikator: ${BONUS_MIN.map(([mx, mm]) => (mx === Infinity ? "darüber" : "bis " + fmt(mx)) + " ×" + mm).join(", ")}.
@@ -854,7 +865,7 @@ function settings() {
     <input type="file" id="file" accept="application/json,.json" hidden>
     <h3>Über UNOK</h3><p><b>Datenschutz:</b> UNOK sammelt keine Daten, hat keine Werbung und kein Tracking. Es gibt kein Konto. Der Spielstand bleibt im Speicher dieses Browsers bzw. dieser App.</p>
     <p><b>Lizenzen:</b> Eigener Code und eigene Grafik. Schrift „Fredoka“ unter SIL Open Font License 1.1. Klänge: Aufnahmen von Kenney (kenney.nl) unter CC0.</p><p><button class="btn ghost small" data-lic>Lizenztexte anzeigen</button></p>
-    <p class="note">UNOK – UndNochOineKadde · Version 0.25.6</p>`);
+    <p class="note">UNOK – UndNochOineKadde · Version 0.26.0</p>`);
   s.querySelector("[data-lic]").onclick = async () => {
     let txt = "";
     for (const f of ["assets/LIZENZEN.txt", "assets/fonts/OFL.txt"]) { try { txt += (await (await fetch(f)).text()) + "\n\n"; } catch { /* offline ohne Cache */ } }

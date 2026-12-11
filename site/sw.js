@@ -1,6 +1,6 @@
 // Offline-Betrieb: Netz zuerst (damit Updates sofort ankommen), Cache als Rückfall ohne Verbindung.
 // Beim Installieren wird alles frisch vom Server geholt (nicht aus dem HTTP-Cache), damit kein alter Stand eingefroren wird.
-const V = "fk-0.25.6";
+const V = "fk-0.26.0";
 const FACES = "fk-faces-2";                    // gespeicherte Kartenbilder (wie in ui/scene3d.js)
 const FILES = ["./", "index.html", "manifest.webmanifest", "ui/style.css", "ui/app.js", "ui/table.js", "ui/cardart.js", "ui/fx.js", "ui/sound.js", "ui/recorder.js", "ui/store.js", "ui/modal.js", "ui/avatar.js", "ui/scene3d.js", "vendor/three/three.module.js", "vendor/three/three.core.js", "vendor/three/LICENSE.txt",
   "engine/game.js", "engine/cards.js", "engine/rng.js", "engine/bots.js", "engine/modes.js", "engine/economy.js", "engine/progress.js", "engine/skill.js", "engine/daily.js", "engine/puzzle.js", "engine/quests.js", "engine/review.js", "engine/cosmetics.js",

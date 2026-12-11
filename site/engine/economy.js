@@ -22,9 +22,14 @@ export const LADDERS = {
     { m: 600, entry: 90000, level: 7 },
   ],
 };
+// Comeback-Tisch: nur unter 100 Chips. ×20 ohne Gebühr; du verlierst höchstens, was du hast,
+// die Bots zahlen bis zum Deckel (400 je Platz) – ein Sieg bringt dich zurück an die Tische mit Einsatz.
+export const COMEBACK = { below: 100, m: 20, entry: 400, level: 1, noFee: true, comeback: true };
+export const comebackOpen = wallet => wallet.chips < COMEBACK.below;
 export const fee = m => FEE_FACTOR * m;
+const feeOf = table => table.noFee ? 0 : fee(table.m);
 // Verlust ist auf den Einlass gedeckelt – so steht der maximale Verlust vor der Partie fest
-export const maxLoss = table => table.m ? fee(table.m) + table.entry : 0;
+export const maxLoss = table => table.m ? feeOf(table) + table.entry : 0;
 
 // Abrechnung. ranking: Sitzplätze nach Platz; points: Handpunkte je Sitz; balances: Guthaben je Sitz (Bots: Infinity)
 // Liefert delta je Sitz (inkl. Gebühr), fee je Sitz, win/loss vor Gebühr, broke (Verlust durch Guthaben begrenzt).
@@ -33,7 +38,7 @@ export function settle({ ranking, points, table, balances, teams = null, teamOf 
   const res = { delta: Array(n).fill(0), fee: Array(n).fill(0), gain: Array(n).fill(0), broke: Array(n).fill(false) };
   if (!M) return res;
   const bal = [...balances];
-  for (let q = 0; q < n; q++) { const f = Math.min(fee(M), Math.max(0, bal[q])); res.fee[q] = f; bal[q] -= f; }
+  for (let q = 0; q < n; q++) { const f = Math.min(feeOf(table), Math.max(0, bal[q])); res.fee[q] = f; bal[q] -= f; }
   const lose = (q, raw) => {
     let amt = Math.min(raw, table.entry);
     if (amt > bal[q]) { amt = Math.max(0, bal[q]); res.broke[q] = true; }
@@ -95,5 +100,18 @@ export function claimDaily(wallet, now = new Date()) {
   wallet.dailyLast = dayKey(now); wallet.dailyCount = (wallet.dailyCount || 0) + 1; wallet.chips += st.amount;
   return st.amount;
 }
-export const newWallet = () => ({ chips: START_CHIPS, supplies: [], dailyLast: null, dailyCount: 0 });
+// Übungssieg (Tisch ohne Einsatz, nicht Tagesdeck/Turnier): +30 Chips, höchstens 5× pro Kalendertag (lokal)
+export const PRACTICE = { reward: 30, perDay: 5 };
+export function practiceState(wallet, now = new Date()) {
+  const used = wallet.practiceDay === dayKey(now) ? Math.max(0, Math.floor(wallet.practiceN || 0)) : 0;
+  return { left: Math.max(0, PRACTICE.perDay - used), amount: PRACTICE.reward };
+}
+export function claimPractice(wallet, now = new Date()) {
+  const st = practiceState(wallet, now);
+  if (!st.left) return 0;
+  const day = dayKey(now);
+  wallet.practiceN = (wallet.practiceDay === day ? wallet.practiceN || 0 : 0) + 1; wallet.practiceDay = day; wallet.chips += PRACTICE.reward;
+  return PRACTICE.reward;
+}
+export const newWallet = () => ({ chips: START_CHIPS, supplies: [], dailyLast: null, dailyCount: 0, practiceDay: null, practiceN: 0 });
 export const canEnter = (wallet, table) => wallet.chips >= table.entry;

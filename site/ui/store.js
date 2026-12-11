@@ -49,7 +49,8 @@ function migrate(p) {
   const f = freshProfile(), now = Date.now();
   const w = p.wallet;
   const wallet = { chips: int(w.chips, f.wallet.chips), supplies: arr(w.supplies).filter(t => typeof t === "number" && Number.isFinite(t) && t <= now + 60_000).slice(-10),
-    dailyLast: typeof w.dailyLast === "string" ? w.dailyLast.slice(0, 12) : null, dailyCount: int(w.dailyCount) };
+    dailyLast: typeof w.dailyLast === "string" ? w.dailyLast.slice(0, 12) : null, dailyCount: int(w.dailyCount),
+    practiceDay: typeof w.practiceDay === "string" ? w.practiceDay.slice(0, 12) : null, practiceN: int(w.practiceN, 0, 0, 99) };
   const s0 = obj(p.stats, {}), stats = newStats();
   for (const k of Object.keys(stats)) if (typeof stats[k] === "number") stats[k] = int(s0[k]);
   for (const [k, m] of Object.entries(obj(s0.modes, {}))) if (MODES[k] && obj(m, null)) stats.modes[k] = { games: int(m.games), wins: int(m.wins) };
@@ -148,7 +149,7 @@ function cleanRunning(r) {
   if (!r || typeof r.seed !== "string" || !Array.isArray(r.log) || !obj(r.cfg, null) || !Array.isArray(r.cfg.players) || !MODES[r.mode]) return null;
   try { const { s } = newGame({ ...r.cfg, snap: false }, r.seed); for (const a of r.log) apply(s, a); } catch { return null; }
   const ladder = MODES[r.mode].ladder || null, n = r.cfg.players.length;
-  return { ...r, ladder, tableIdx: ladder && LADDERS[ladder][r.tableIdx] ? r.tableIdx : 0, gameNo: int(r.gameNo), tourney: r.tourney === true,
+  return { ...r, ladder, tableIdx: ladder && LADDERS[ladder][r.tableIdx] ? r.tableIdx : 0, comeback: !!ladder && r.comeback === true, gameNo: int(r.gameNo), tourney: r.tourney === true,
     serverSeed: str(r.serverSeed, "", 128), commit: str(r.commit, "", 128), playerSeed: str(r.playerSeed), started: num(r.started, Date.now()),
     chips0: r.chips0 == null ? undefined : int(r.chips0), clockLeft: r.clockLeft == null ? undefined : int(r.clockLeft, 0, 0, 3600_000),
     ...(typeof r.daily === "string" && DAY.test(r.daily) ? { daily: r.daily, counted: r.counted === true } : { daily: undefined, counted: undefined }),

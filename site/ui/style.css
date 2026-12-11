@@ -1224,3 +1224,8 @@ h4.opt { margin: 12px 0 6px; font-size: 13.5px; font-weight: 600; color: var(--i
 .avatar.fr-bronze { --fr1: #d08a4a; --fr2: #7a4a1e; } .avatar.fr-silber { --fr1: #e8eef6; --fr2: #8a96a8; } .avatar.fr-gold { --fr1: #ffd56a; --fr2: #b07a10; }
 .avatar.fr-stern { --fr1: #b48bff; --fr2: #ffd56a; }
 .avatar.fr-regenbogen { box-shadow: 0 0 0 3px #e23a45, 0 0 0 5px #f2a900, 0 0 0 7px #17a868, 0 0 0 9px #2a6ae6, 0 3px 0 9px rgba(0,0,0,.3); }
+/* Comeback-Tisch (nur unter 100 Chips): grün statt Modusfarbe */
+.tbl.cb { background: linear-gradient(160deg, #2fbf71, #12814a); }
+.tbl.cb.sel { background: linear-gradient(160deg, #2fbf71, #12814a); }
+.res-prac { text-align: center; font-weight: 600; color: var(--gold); margin: 4px 0 0; }
+.res-prac .chip-ico { vertical-align: -2px; }
