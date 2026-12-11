@@ -108,9 +108,7 @@ const REC = {
   // Ende ohne Melodie/Piepen: Sieg und Stufe = Chips, die auf den Tisch prasseln; Niederlage = still
   win: c => sample(c, "chip1", { gain: .45 }) | sample(c, "chip2", { gain: .4, rate: 1.05, t0: .11 }) | sample(c, "chip3", { gain: .35, rate: .95, t0: .24 }),
   lose: () => true,
-  lift: (c, o) => REC.deal(c, o), minute: (c, o) => REC.reverse(c, o), swap: (c, o) => REC.shuffle(c, o),
-  rage: (c, o) => REC.deal(c, o) | REC.reverse(c, o),
-  callme: () => true, challenge: (c, o) => o.good ? REC.caught(c, o) : REC.hit(c, o), trick: () => true, bonus: () => true, out: () => true, say: () => true,
+  trick: () => true, bonus: () => true, out: () => true, say: () => true,
   level: c => sample(c, "chip3", { gain: .4 }) | sample(c, "chip1", { gain: .35, rate: 1.1, t0: .1 }),
   // Ziehkarten: geschobener Stapel; letzte Karte: tiefer, wuchtiger Klatscher – ohne künstliche Töne
   // Strafkarten: je mehr, desto tiefer und voller; Stimme des Getroffenen, Folge und Klang jedes Mal etwas anders
@@ -147,7 +145,7 @@ export const SOUNDS = [
   ["hit", "Strafkarten", "+2, +4 … muss gezogen werden; ungerade Zahlen zählen zur nächsthöheren Stufe", [["2", "+2", { n: 2 }], ["4", "+4", { n: 4 }], ["6", "+6", { n: 6 }], ["8", "+8", { n: 8 }],
     ["10", "+10", { n: 10 }], ["12", "+12 und mehr", { n: 12 }], ["stack", "gestapelt – der Stapel wächst"], ["punch", "Konter – Stapel prallt zurück"], ["me", "trifft dich", { p: 0 }]]],
   ["boom", "Wucht", "harte Treffer", [["last", "allerletzte Karte"], ["pop", "Zündschnur platzt"], ["rage", "Wutwurf trifft"], ["time", "Zeit um"], ["deck", "Stapel leer"]]],
-  ["last", "„Letzte!“", "ein Mitspieler ruft die letzte Karte"], ["callme", "Du rufst „Letzte!“", "Standard: still"],
+  ["last", "„Letzte!“", "ein Mitspieler ruft die letzte Karte"], ["callme", "Du rufst „Letzte!“", "dein Ruf (Standard: wie „Letzte!“)"],
   ["caught", "Erwischt", "Ruf vergessen und erwischt", [["me", "du wirst erwischt", { p: 0 }]]],
   ["challenge", "+4 geprüft", "Ergebnis der Prüfung (Standard: Erwischt-Klang, wenn es für dich gut ausgeht, sonst Strafkarten)", [["ok", "Bluff aufgeflogen", { good: true }], ["fail", "war erlaubt – Prüfer zieht", { good: false }]]],
   ["trick", "Falle schnappt zu", "Standard: still"], ["bonus", "Nochmal dran", "Farbdruck: Standard still"],
@@ -173,12 +171,28 @@ function db() {
     r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
   return dbP;
 }
-const tx = (mode, fn) => db().then(d => new Promise((res, rej) => { const t = d.transaction("s", mode), st = t.objectStore("s"), r = fn(st); t.oncomplete = () => res(r?.result); t.onerror = () => rej(t.error); }));
+const tx = (mode, fn) => db().then(d => new Promise((res, rej) => { const t = d.transaction("s", mode), st = t.objectStore("s"), r = fn(st); t.oncomplete = () => res(r?.result); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error || new Error("Speichern abgebrochen (Speicher voll?)")); }));
 const decode = (c, data) => new Promise((res, rej) => { const p = c.decodeAudioData(data.slice(0), res, rej); p?.catch?.(() => {}); });
 // Ohne AudioContext (Ton aus) zum Prüfen offline dekodieren – AudioBuffer lassen sich später in jedem Kontext abspielen
 const decoder = () => ctx || (decCtx ??= new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(2, 1, 44100));
 let ready = tx("readonly", st => st.getAll()).then(list => { for (const r of list || []) sfx[r.k] = r; }, () => {});
-function decodeOwn() { ready.then(() => { for (const [k, r] of Object.entries(sfx)) if (r.data && !own[k]) decode(ctx, r.data).then(b => { own[k] = b; }, () => {}); }); }
+// Dekodiert nur, was gebraucht wird (Modus „eigene Datei“), gekürzt auf OWN_MAX_S – lange Dateien belegen sonst viel Speicher.
+// Das Ergebnis gilt nur, wenn inzwischen keine andere Datei gewählt wurde (gleicher Datensatz).
+function cut(b) {
+  const len = Math.round(OWN_MAX_S * b.sampleRate); if (b.length <= len) return b;
+  try { const x = new AudioBuffer({ length: len, numberOfChannels: b.numberOfChannels, sampleRate: b.sampleRate });
+    for (let ch = 0; ch < b.numberOfChannels; ch++) x.copyToChannel(b.getChannelData(ch).subarray(0, len), ch); return x; } catch { return b; }
+}
+const decoding = {};
+function ensureOwn(k) {
+  const r = sfx[k]; if (!r?.data || r.mode !== "own" || own[k]) return Promise.resolve(own[k]);
+  if (decoding[k]?.r === r) return decoding[k].p;                       // läuft schon
+  let c; try { c = ctx || decoder(); } catch { return Promise.resolve(); }
+  const done = () => { if (decoding[k]?.r === r) delete decoding[k]; };
+  const p = decode(c, r.data).then(b => { done(); if (sfx[k] === r) own[k] = cut(b); return own[k]; }, () => { done(); });
+  decoding[k] = { r, p }; return p;
+}
+function decodeOwn() { ready.then(() => { for (const k of Object.keys(sfx)) ensureOwn(k); }); }
 const put = r => tx("readwrite", st => st.put(r));
 // Zustand für die Einstellungsseite
 export async function sfxState() { await ready; return Object.fromEntries(SOUND_KEYS.map(k => { const r = sfx[k] || {}; return [k, { mode: r.mode || "std", vol: r.vol ?? 1, file: r.file || "", dur: r.dur || 0, vary: !!r.vary }]; })); }
@@ -188,20 +202,24 @@ export async function setOwnFile(k, file) {
   const data = await file.arrayBuffer();
   let b; try { b = await decode(decoder(), data); } catch { throw new Error("Datei lässt sich nicht als Ton lesen (MP3, OGG, WAV, M4A gehen meist)."); }
   await ready; const r = { ...(sfx[k] || {}), k, mode: "own", vol: sfx[k]?.vol ?? 1, file: file.name.slice(0, 60), dur: b.duration, data };
-  await put(r); sfx[k] = r; own[k] = b;
+  try { await put(r); } catch { throw new Error("Speichern ging nicht – ist der Speicher des Geräts voll?"); }
+  sfx[k] = r; own[k] = cut(b); delete decoding[k];
 }
 export async function setSfx(k, patch) {
   await ready; const r = { ...(sfx[k] || { k, vol: 1 }), k, ...patch };
   if (r.mode === "own" && !r.data) r.mode = "std";
-  sfx[k] = r; await put(r).catch(() => {});
+  sfx[k] = r;
+  if (r.mode !== "own") delete own[k]; else ensureOwn(k);             // nicht benutzte Dateien nicht im Speicher halten
+  await put(r).catch(() => {});
 }
+export function setVolLive(k, v) { if (sfx[k]) sfx[k].vol = v; }
 export async function clearOwnSounds() { await ready; for (const k of Object.keys(sfx)) { delete sfx[k]; delete own[k]; } await tx("readwrite", st => st.clear()).catch(() => {}); }
 // eigene Datei abspielen: höchstens OWN_MAX_S Sekunden (mit Ausblenden), höchstens 3 gleichzeitig je Geräusch.
 // Variationen (Schalter je Geräusch): jedes Mal etwas andere Tonhöhe, Lautstärke und Helligkeit; mit Platz (p) dazu die
 // Stimme des Platzes – wie bei den Standard-Klängen, damit eine Aufnahme nicht hundertmal gleich klingt.
 function playOwn(c, k, { p } = {}) {
   const b = own[k]; if (!b) return false;
-  const now = c.currentTime; if (now - (lastOwn[k] || 0) < .035) return true; lastOwn[k] = now;
+  const now = c.currentTime; if (now - (lastOwn[k] ?? -1) < .035) return true; lastOwn[k] = now;
   const src = c.createBufferSource(), g = c.createGain(), r = sfx[k] || {};
   let vol = r.vol ?? 1, out = g;
   src.buffer = b;
@@ -211,8 +229,9 @@ function playOwn(c, k, { p } = {}) {
   }
   g.gain.value = vol;
   const maxT = OWN_MAX_S / src.playbackRate.value;
-  if (b.duration > OWN_MAX_S) { g.gain.setValueAtTime(vol, now + maxT - .4); g.gain.linearRampToValueAtTime(0, now + maxT); }
-  src.connect(g); out.connect(master); src.start(now); if (b.duration > OWN_MAX_S) src.stop(now + maxT);
+  const long = b.duration >= OWN_MAX_S - .01;                       // (auf OWN_MAX_S gekürzt) – am Ende ausblenden statt abreißen
+  if (long) { g.gain.setValueAtTime(vol, now + maxT - .4); g.gain.linearRampToValueAtTime(0, now + maxT); }
+  src.connect(g); out.connect(master); src.start(now); if (long) src.stop(now + maxT);
   const list = playing[k] ||= []; list.push(src); src.onended = () => { const i = list.indexOf(src); if (i >= 0) list.splice(i, 1); };
   while (list.length > 3) { try { list.shift().stop(); } catch { /* schon zu Ende */ } }
   return true;
@@ -223,13 +242,23 @@ export function preview(k, mode, o = {}) {
   const dot = k.indexOf(".");
   if (dot > 0) { o = { ...PREV[k], ...o }; if ((mode ?? sfx[k]?.mode ?? "std") === "std") { const pk = k.slice(0, dot); if (sfx[pk]?.mode === "off") return; return preview(pk, undefined, o); } }
   for (const s of playing[k] || []) { try { s.stop(); } catch { /* egal */ } }
-  if ((mode ?? sfx[k]?.mode) === "own") { if (!own[k] && sfx[k]?.data) decode(c, sfx[k].data).then(b => { own[k] = b; playOwn(c, k, o); }, () => {}); else playOwn(c, k, o); return; }
-  try { if (REC[k]) REC[k](c, o); else SYN[k]?.(c); } catch { /* Ton ist Zierde */ }
+  if ((mode ?? sfx[k]?.mode) === "own") { if (own[k]) playOwn(c, k, o); else ensureOwn(k).then(b => b && playOwn(c, k, o)); return; }
+  builtin(c, k, o);
 }
 
-// o: { p: Platz (eigene Stimme), n: Anzahl (z. B. Strafkarten) }
-export function play(name, o = {}) {
-  const c = ac(); if (!c) return;
+// Ereignisse, deren Standard „wie ein anderes Geräusch“ ist: laufen durch dessen Einstellungen (aus / eigene Datei / Standard)
+const bare = o => ({ ...o, sub: undefined });
+const ALIAS = {
+  lift: (c, o) => resolve(c, "deal", bare(o)), minute: (c, o) => resolve(c, "reverse", bare(o)), swap: (c, o) => resolve(c, "shuffle", bare(o)),
+  rage: (c, o) => { resolve(c, "deal", bare(o)); resolve(c, "reverse", bare(o)); }, callme: (c, o) => resolve(c, "last", bare(o)),
+  challenge: (c, o) => resolve(c, o.good ? "caught" : "hit", bare(o)),
+};
+// eingebauter Klang (bzw. der des Bezugs-Geräuschs)
+function builtin(c, name, o) {
+  // künstliche Ersatztöne nur, wenn es für das Ereignis gar keine Aufnahme gibt – nie als Piepen, solange eine Aufnahme noch lädt
+  try { if (ALIAS[name]) ALIAS[name](c, o); else if (REC[name]) REC[name](c, o); else SYN[name]?.(c); } catch { /* Ton ist Zierde */ }
+}
+function resolve(c, name, o) {
   // genauester Unterklang zuerst; „Standard“ reicht an den nächst-allgemeineren weiter
   for (const s of [...[].concat(o.sub ?? []).filter(x => x != null && x !== "").map(x => name + "." + x), name]) {
     const m = sfx[s]?.mode;
@@ -237,6 +266,7 @@ export function play(name, o = {}) {
     if (m === "own" && playOwn(c, s, o)) return;
   }
   if (o.quiet) return;                                                // quiet: nur eigene Klänge, kein eingebauter (Ereignis war früher still)
-  // künstliche Ersatztöne nur, wenn es für das Ereignis gar keine Aufnahme gibt – nie als Piepen, solange eine Aufnahme noch lädt
-  try { if (REC[name]) REC[name](c, o); else SYN[name]?.(c); } catch { /* Ton ist Zierde */ }
+  builtin(c, name, o);
 }
+// o: { p: Platz (eigene Stimme), n: Anzahl (z. B. Strafkarten), sub: Unterklänge, quiet }
+export function play(name, o = {}) { const c = ac(); if (c) resolve(c, name, o); }

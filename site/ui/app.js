@@ -12,7 +12,7 @@ import * as fx from "./fx.js";
 import * as modal from "./modal.js";
 import { faceSvg } from "./avatar.js";
 import { record, canRecord } from "./recorder.js";
-import { play as snd, setSound, unlock, SOUNDS, OWN_MAX_MB, OWN_MAX_S, sfxState, setOwnFile, setSfx, clearOwnSounds, preview, SOUND_KEYS } from "./sound.js";
+import { play as snd, setSound, unlock, SOUNDS, OWN_MAX_MB, OWN_MAX_S, sfxState, setOwnFile, setSfx, clearOwnSounds, preview, SOUND_KEYS, setVolLive } from "./sound.js";
 const MIC = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>`;
 
 installDefs();
@@ -83,14 +83,16 @@ document.addEventListener("pointerdown", unlock, { once: true });
 const fsRoot = document.documentElement;
 const fsReq = fsRoot.requestFullscreen || fsRoot.webkitRequestFullscreen;
 const fsOn = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
-const fsApp = () => matchMedia("(display-mode: fullscreen)").matches;
+const FS_APP = matchMedia("(display-mode: fullscreen)").matches && !(document.fullscreenElement || document.webkitFullscreenElement);
+const fsApp = () => FS_APP;
 const fsTouch = matchMedia("(pointer: coarse)").matches;
+// window.screen: „screen“ ist in dieser Datei die Seiten-Funktion
 function enterFs() {
   if (!fsReq || fsOn() || fsApp()) return;
-  try { Promise.resolve(fsReq.call(fsRoot, { navigationUI: "hide" })).then(() => { try { screen.orientation?.lock?.("landscape")?.catch(() => {}); } catch { /* nicht unterstützt */ } }, () => {}); } catch { /* abgelehnt */ }
+  try { Promise.resolve(fsReq.call(fsRoot, { navigationUI: "hide" })).then(() => { try { window.screen.orientation?.lock?.("landscape")?.catch(() => {}); } catch { /* nicht unterstützt */ } }, () => {}); } catch { /* abgelehnt */ }
 }
 function exitFs() { if (!fsOn()) return; try { Promise.resolve((document.exitFullscreen || document.webkitExitFullscreen).call(document)).catch(() => {}); } catch { /* egal */ } }
-if (fsReq && fsTouch) document.addEventListener("pointerup", () => { if (P.settings.fullscreen) enterFs(); }, true);
+if (fsReq && fsTouch) document.addEventListener("pointerup", e => { if (P.settings.fullscreen && !e.target.closest?.('[data-k="fullscreen"]')) enterFs(); }, true);   // der Schalter selbst entscheidet
 setSound(P.settings.sound); fx.setSpeed(P.settings.speed);
 
 function route() {
@@ -441,14 +443,14 @@ const sfxOpen = new Set();                                            // aufgekl
 async function sounds() {
   topbar();
   const S = await sfxState();
-  if (location.hash !== "#klaenge") return;                          // inzwischen weggetippt
+  if (location.hash !== "#klaenge") return false;                    // inzwischen weggetippt
   const secs = d => d ? `${d < 10 ? d.toFixed(1).replace(".", ",") : Math.round(d)} s` : "";
   const labels = {};
   const desc = (k, hint, sub) => { const x = S[k]; return x.mode === "off" ? "aus" : x.mode === "own" ? `eigene Datei: ${esc(x.file)} · ${secs(x.dur)}${x.dur > OWN_MAX_S ? ` (spielt nur ${OWN_MAX_S} s)` : ""}` : sub ? "wie oben" : esc(hint); };
   const row = (k, label, hint, sub) => { const x = S[k];
     return `<div class="sfx-row ${x.mode}${sub ? " sub" : ""}" data-n="${k}"><div class="sfx-t"><b>${label}</b><small>${desc(k, hint, sub)}</small></div>
       <div class="sfx-btns">${canRecord() ? `<button class="icon-btn sfx-rec" data-rec aria-label="${esc(labels[k])} aufnehmen">${MIC}</button>` : ""}<button class="icon-btn sfx-play" data-play aria-label="${esc(labels[k])} anhören" ${x.mode === "off" ? "disabled" : ""}>▶</button></div>
-      <div class="seg sfx-seg">${[["std", sub ? "Wie oben" : "Standard"], ["own", "Eigener"], ["off", "Aus"]].map(([v, l]) => `<button data-v="${v}" class="${x.mode === v ? "sel" : ""}">${l}</button>`).join("")}</div>
+      <div class="seg sfx-seg" role="group" aria-label="${esc(labels[k])}">${[["std", sub ? "Wie oben" : "Standard"], ["own", "Eigener"], ["off", "Aus"]].map(([v, l]) => `<button data-v="${v}" class="${x.mode === v ? "sel" : ""}" aria-pressed="${x.mode === v}">${l}</button>`).join("")}</div>
       ${x.file ? `<div class="sfx-own"><label>Lautstärke <input type="range" min="0" max="150" step="5" value="${Math.round(x.vol * 100)}" data-vol aria-label="Lautstärke ${esc(labels[k])}"><output>${Math.round(x.vol * 100)} %</output></label><button class="sfx-var ${x.vary ? "on" : ""}" data-vary aria-pressed="${x.vary}"><span class="sw"></span>Variationen</button><button class="btn ghost small" data-file>Andere Datei</button></div>` : ""}</div>`; };
   const group = ([k, label, hint, subs]) => {
     labels[k] = label; (subs || []).forEach(([sk, sl]) => { labels[k + "." + sk] = `${label} – ${sl}`; });
@@ -466,7 +468,7 @@ async function sounds() {
     <p class="row wrap"><button class="btn ghost small" data-allstd>Alle auf Standard</button></p>
     <input type="file" id="sfxfile" accept="audio/*,.mp3,.ogg,.wav,.m4a,.aac,.opus,.webm" hidden>`);
   const file = s.querySelector("#sfxfile"); let target = null;
-  const rerender = () => { const y = s.scrollTop; sounds().then(() => { $("#screen").scrollTop = y; }); };
+  const rerender = () => { const y = s.scrollTop; sounds().then(ok => { if (ok) $("#screen").scrollTop = y; }); };
   const pickFile = k => { target = k; file.value = ""; file.click(); };
   file.onchange = async () => {
     const f = file.files[0], k = target; if (!f || !k) return;
@@ -486,10 +488,11 @@ async function sounds() {
     if (vb) vb.onclick = async () => { const on = !vb.classList.contains("on"); vb.classList.toggle("on", on); vb.setAttribute("aria-pressed", on); S[k].vary = on; await setSfx(k, { vary: on });
       if (S[k].mode === "own") preview(k, "own"); };
     const vol = r.querySelector("[data-vol]");
-    if (vol) { vol.oninput = () => { r.querySelector("output").textContent = vol.value + " %"; setSfx(k, { vol: vol.value / 100 }); };
-      vol.onchange = () => { if (S[k].mode === "own") preview(k, "own"); }; }
+    if (vol) { vol.oninput = () => { r.querySelector("output").textContent = vol.value + " %"; setVolLive(k, vol.value / 100); };
+      vol.onchange = async () => { await setSfx(k, { vol: vol.value / 100 }); if (S[k].mode === "own") preview(k, "own"); }; }
   });
   s.querySelector("[data-allstd]").onclick = async () => { for (const k of SOUND_KEYS) if (S[k].mode !== "std") await setSfx(k, { mode: "std" }); rerender(); };
+  return true;
 }
 
 // Aufnahme-Dialog: wartet auf den ersten Ton, nimmt bis zur Stille auf, dann anhören / nochmal / übernehmen
@@ -501,22 +504,25 @@ function recordFor(k, label, after) {
       <button class="btn ghost" data-again hidden>Nochmal</button><button class="btn ghost" data-hear hidden>▶ Anhören</button><button class="btn gold" data-take hidden>Übernehmen</button></div>`,
     { center: true, onclose: () => { rec?.cancel(); if (url) URL.revokeObjectURL(url); } });
   const msg = sh.querySelector(".rec-msg"), bar = sh.querySelector(".rec-meter i"), thr = sh.querySelector(".rec-meter b");
-  const show = (...names) => sh.querySelectorAll(".rec-btns [data-cancel], .rec-btns [data-stop], .rec-btns [data-again], .rec-btns [data-hear], .rec-btns [data-take]")
-    .forEach(b => { b.hidden = !names.some(n => b.hasAttribute("data-" + n)); });
+  const show = (...names) => { const bs = [...sh.querySelectorAll(".rec-btns [data-cancel], .rec-btns [data-stop], .rec-btns [data-again], .rec-btns [data-hear], .rec-btns [data-take]")];
+    const had = bs.includes(document.activeElement);
+    bs.forEach(b => { b.hidden = !names.some(n => b.hasAttribute("data-" + n)); });
+    if (had || !sh.contains(document.activeElement)) bs.find(b => !b.hidden)?.focus({ preventScroll: true }); };
+  const gone = () => { if (sh.isConnected) return false; rec?.cancel(); if (url) { URL.revokeObjectURL(url); url = null; } return true; };   // Dialog von einem anderen verdrängt
   const pct = v => Math.min(100, Math.sqrt(v) * 100);               // Wurzel: leise Töne sichtbar
   const start = () => {
     res = null; if (url) { URL.revokeObjectURL(url); url = null; }
     sh.classList.remove("rec-on"); show("cancel"); msg.textContent = "Mikrofon wird geöffnet …";
     rec = record({
-      onLevel: (p, t) => { bar.style.width = pct(p) + "%"; thr.style.left = pct(t) + "%"; },
-      onState: (st, info) => {
+      onLevel: (p, t) => { if (gone()) return; bar.style.width = pct(p) + "%"; thr.style.left = pct(t) + "%"; },
+      onState: (st, info) => { if (gone()) return;
         if (st === "calib") msg.textContent = "Kurz still sein – Grundrauschen wird gemessen …";
         if (st === "armed") msg.innerHTML = "<b>Bereit.</b> Mach jetzt das Geräusch – die Aufnahme startet genau beim ersten Ton (Strich = Schwelle).";
         if (st === "rec") { sh.classList.add("rec-on"); msg.innerHTML = "<b>● Aufnahme</b> – endet nach kurzer Stille."; show("stop"); }
         if (st === "done") { sh.classList.remove("rec-on"); msg.textContent = `${info.dur.toFixed(2).replace(".", ",")} s aufgenommen – Stille vorn und hinten ist abgeschnitten.`; show("again", "hear", "take"); }
         if (st === "error") { sh.classList.remove("rec-on"); msg.textContent = info.msg; show("cancel", "again"); }
       } });
-    rec.done.then(r => { res = r; if (r) { url = URL.createObjectURL(new Blob([r.wav], { type: "audio/wav" })); hear(); } });
+    rec.done.then(r => { res = r; if (r && sh.isConnected) { url = URL.createObjectURL(new Blob([r.wav], { type: "audio/wav" })); hear(); } });
   };
   const hear = () => { if (url) { const a = new Audio(url); a.play().catch(() => {}); } };
   sh.querySelector("[data-cancel]").onclick = () => modal.close();
@@ -557,7 +563,7 @@ function settings() {
     <input type="file" id="file" accept="application/json,.json" hidden>
     <h3>Datenschutz</h3><p>UNOK sammelt keine Daten, hat keine Werbung und kein Tracking. Es gibt kein Konto. Der Spielstand bleibt im Speicher dieses Browsers bzw. dieser App.</p>
     <h3>Lizenzen</h3><p>Eigener Code und eigene Grafik. Schrift „Fredoka“ unter SIL Open Font License 1.1. Klänge: Aufnahmen von Kenney (kenney.nl) unter CC0.</p><p><button class="btn ghost small" data-lic>Lizenztexte anzeigen</button></p>
-    <p class="note">UNOK – UndNochOineKadde · Version 0.18.7</p>`);
+    <p class="note">UNOK – UndNochOineKadde · Version 0.18.8</p>`);
   s.querySelector("[data-lic]").onclick = async () => {
     let txt = "";
     for (const f of ["assets/LIZENZEN.txt", "assets/fonts/OFL.txt"]) { try { txt += (await (await fetch(f)).text()) + "\n\n"; } catch { /* offline ohne Cache */ } }

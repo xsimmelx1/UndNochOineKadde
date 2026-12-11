@@ -69,16 +69,18 @@ export function record({ onState = () => {}, onLevel = () => {}, maxS = 10 } = {
     }
   };
 
+  // AudioContext noch während des Tipps anlegen (iOS/Safari lassen ihn sonst ohne Nutzergeste stumm)
+  try { if (canRecord()) { const C = window.AudioContext || window.webkitAudioContext; ac = new C(); ac.resume?.().catch(() => {}); } } catch { ac = null; }
   (async () => {
-    if (!canRecord()) return fail("Aufnehmen geht in diesem Browser nicht (nur über https).");
+    if (!canRecord() || !ac) return fail("Aufnehmen geht in diesem Browser nicht (nur über https).");
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
     } catch (e) {
       return fail(e?.name === "NotAllowedError" || e?.name === "SecurityError" ? "Mikrofon nicht erlaubt – in den Browser-Einstellungen für diese Seite freigeben." : e?.name === "NotFoundError" ? "Kein Mikrofon gefunden." : "Mikrofon lässt sich nicht öffnen.");
     }
-    if (finished) { stream.getTracks().forEach(t => t.stop()); return; }
+    if (finished) { stream.getTracks().forEach(t => t.stop()); return; }   // abgebrochen: cleanup hat ac schon geschlossen
     try {
-      const C = window.AudioContext || window.webkitAudioContext; ac = new C(); if (ac.state === "suspended") await ac.resume();
+      if (ac.state === "suspended") await ac.resume();
       sr = ac.sampleRate; src = ac.createMediaStreamSource(stream);
       // ScriptProcessor: überall verfügbar; die Blockgröße spielt keine Rolle, weil sample-genau geschnitten wird
       proc = ac.createScriptProcessor(1024, 1, 1); mute = ac.createGain(); mute.gain.value = 0;
