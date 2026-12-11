@@ -147,7 +147,7 @@ function buildDom() {
   const { s, opts } = T;
   const seats = s.hands.map((_, p) => p === ME ? "" : `
     <div class="seat pos-${seatPos(p)}" data-seat="${p}">
-      <div class="avatar">${faceSvg(opts.names[p])}<div class="ring"></div><div class="cnt">0</div><div class="think" aria-hidden="true"><i></i><i></i><i></i></div></div>
+      <div class="avatar">${faceSvg(opts.faces?.[p] || opts.names[p])}<div class="ring"></div><div class="cnt">0</div><div class="think" aria-hidden="true"><i></i><i></i><i></i></div></div>
       <div class="nm">${BOT_ICON}<span>${esc(opts.names[p])}</span></div>
       <div class="badge ${isPartner(p) ? "team" : ""}">${isPartner(p) ? "Partner · " : ""}Bot · ${esc(stageName(opts.levels[p]))}</div>
       <div class="fan"></div>
@@ -178,7 +178,7 @@ function buildDom() {
     <div class="hint" id="hint" aria-live="polite"></div>
     <div class="actions" id="actions"></div>
     <div class="hand" id="hand"><div class="hand-track"></div></div>
-    <div class="me-info" id="meinfo"><div class="avatar">${faceSvg(opts.names[0])}<div class="cnt" aria-label="Karten auf deiner Hand">0</div><div class="timer" id="timer" hidden><span></span></div></div><span>${esc(opts.names[0])}</span></div>
+    <div class="me-info" id="meinfo"><div class="avatar ${opts.look?.frame && opts.look.frame !== "none" ? "fr fr-" + opts.look.frame : ""}">${faceSvg(opts.faces?.[0] || opts.names[0])}<div class="cnt" aria-label="Karten auf deiner Hand">0</div><div class="timer" id="timer" hidden><span></span></div></div><span>${esc(opts.names[0])}</span></div>
     <div class="mytools"><button class="emo" id="tSay" aria-label="Spruch senden" aria-expanded="false">${SMILE_ICON}</button><div class="mypts" id="mypts" title="Deine Handpunkte – zählen, wenn die Zeit abläuft"></div></div>
     <button class="bigcall" id="bigcall" disabled aria-label="Letzte! rufen"><span>Letzte!</span></button>
     <div class="emotes" id="emotes" hidden role="menu" aria-label="Sprüche"><div class="em-ph">${PHRASES.map(t => `<button role="menuitem" data-say="${esc(t)}">${esc(t)}</button>`).join("")}</div><div class="em-em">${EMOJI.map(t => `<button role="menuitem" data-say="${t}" aria-label="Emoji ${t}">${t}</button>`).join("")}</div></div>
@@ -262,7 +262,7 @@ async function initGl() {
   try {
     const m = await import("./scene3d.js");
     if (T !== t) return;
-    const S = await m.createScene($(".stage3d"), { theme: themeOf(), onSlow: localStorage.getItem("fk:gl") === "1" ? null : () => dropGl(t), onResize: () => requestAnimationFrame(placeGl) });   // erzwungen (Test): nie zurückfallen
+    const S = await m.createScene($(".stage3d"), { theme: themeOf(), mat: T.opts.look?.mat || "none", onSlow: localStorage.getItem("fk:gl") === "1" ? null : () => dropGl(t), onResize: () => requestAnimationFrame(placeGl) });   // erzwungen (Test): nie zurückfallen
     if (T !== t) { S.dispose(); return; }
     t.gl = S; t.glAngle = m.SEAT_ANGLE; t.glSeat = {}; t.glTop = null; t.glDraw = null;
     if (localStorage.getItem("fk:gl") === "1") window.__glS = S;   // nur im erzwungenen 3D-Testbetrieb: Szene für Messungen erreichbar
@@ -928,7 +928,7 @@ function colorPicker(id) {
 function targetPicker(why) {
   const { s } = T;
   const opts = [...Array(T.n).keys()].filter(q => q !== ME && !s.out[q]);
-  const sh = modal.open(`<h2>${why === "seven" ? "7: Hand tauschen mit…" : "Handtausch mit…"}</h2><div class="targets">${opts.map(q => `<button class="target" data-q="${q}"><div class="avatar">${faceSvg(T.opts.names[q])}</div><div><b>${esc(T.opts.names[q])}</b><br><small>${s.hands[q].length} Karte${s.hands[q].length === 1 ? "" : "n"}${isPartner(q) ? " · Partner" : ""}</small></div></button>`).join("")}</div>`, { center: true, dismiss: false });
+  const sh = modal.open(`<h2>${why === "seven" ? "7: Hand tauschen mit…" : "Handtausch mit…"}</h2><div class="targets">${opts.map(q => `<button class="target" data-q="${q}"><div class="avatar">${faceSvg(T.opts.faces?.[q] || T.opts.names[q])}</div><div><b>${esc(T.opts.names[q])}</b><br><small>${s.hands[q].length} Karte${s.hands[q].length === 1 ? "" : "n"}${isPartner(q) ? " · Partner" : ""}</small></div></button>`).join("")}</div>`, { center: true, dismiss: false });
   sh.querySelectorAll("[data-q]").forEach(b => b.onclick = () => act({ t: "target", p: ME, q: +b.dataset.q }));
 }
 function givePicker(n) {
@@ -985,7 +985,7 @@ function menu() {
 async function intro() {
   const { opts } = T, tbl = $(".table"); if (!tbl) return;
   const el = document.createElement("div"); el.className = "intro";
-  el.innerHTML = `<div class="intro-t">${esc(opts.title)}<small>${esc(opts.sub || "")}</small></div><div class="intro-p">${opts.names.map((nm, p) => `<div class="ip" style="--i:${p}"><div class="avatar">${faceSvg(nm)}</div><b>${esc(nm)}</b><small>${p === ME ? "Du" : (isPartner(p) ? "Partner · " : "") + "Bot · " + esc(levelName(opts.levels[p]))}</small></div>`).join("")}</div><div class="intro-go">Los geht's!</div>`;
+  el.innerHTML = `<div class="intro-t">${esc(opts.title)}<small>${esc(opts.sub || "")}</small></div><div class="intro-p">${opts.names.map((nm, p) => `<div class="ip" style="--i:${p}"><div class="avatar">${faceSvg(opts.faces?.[p] || nm)}</div><b>${esc(nm)}</b><small>${p === ME ? "Du" : (isPartner(p) ? "Partner · " : "") + "Bot · " + esc(levelName(opts.levels[p]))}</small></div>`).join("")}</div><div class="intro-go">Los geht's!</div>`;
   tbl.appendChild(el);
   await Promise.race([new Promise(r => setTimeout(r, fx.pace(1500))), new Promise(r => { el.onclick = r; })]);
   el.classList.add("out");

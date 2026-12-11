@@ -1207,3 +1207,19 @@ h4.opt { margin: 12px 0 6px; font-size: 13.5px; font-weight: 600; color: var(--i
 .su-stars .mstars { font-size: 14px; } .unlock .mstars { font-size: 15px; }
 .fb { margin: 8px 0; padding: 8px 12px; border-radius: 14px; background: rgba(255,240,215,.08); border: 1px solid rgba(255,220,170,.22); font-size: 13.5px; }
 .fb summary { font-weight: 700; cursor: pointer; } .fb p { margin: 6px 0 0; line-height: 1.35; }
+/* Sammlung */
+.cos-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; margin-top: 6px; }
+.cos-face { grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); }
+.cos { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 6px 8px; border-radius: 14px; background: rgba(255,240,215,.07); border: 2px solid rgba(255,220,170,.18); text-align: center; min-width: 0; }
+.cos b { font-size: 14px; } .cos small { font-size: 11.5px; color: var(--ink3); line-height: 1.2; min-height: 1.2em; }
+.cos.sel { border-color: #ffd56a; background: rgba(255,213,106,.14); box-shadow: 0 0 0 2px rgba(255,213,106,.25); }
+.cos.locked > :first-child { filter: grayscale(.85) brightness(.6); } .cos.locked b { opacity: .7; }
+.cos .c { width: 52px; aspect-ratio: 2 / 3; height: auto; }
+.cos-face .avatar, .cos-frame .avatar { width: 50px; height: 50px; }
+.matsw { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,.08); border: 2px dashed rgba(255,255,255,.55); color: var(--ink3); font-weight: 700; }
+.hero.profilecard button.avatar { padding: 0; border: 0; cursor: pointer; }
+/* Avatar-Rahmen */
+.avatar.fr { box-shadow: 0 0 0 3px var(--fr1), 0 0 0 5px var(--fr2), 0 3px 0 5px rgba(0,0,0,.3); }
+.avatar.fr-bronze { --fr1: #d08a4a; --fr2: #7a4a1e; } .avatar.fr-silber { --fr1: #e8eef6; --fr2: #8a96a8; } .avatar.fr-gold { --fr1: #ffd56a; --fr2: #b07a10; }
+.avatar.fr-stern { --fr1: #b48bff; --fr2: #ffd56a; }
+.avatar.fr-regenbogen { box-shadow: 0 0 0 3px #e23a45, 0 0 0 5px #f2a900, 0 0 0 7px #17a868, 0 0 0 9px #2a6ae6, 0 3px 0 9px rgba(0,0,0,.3); }

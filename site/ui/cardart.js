@@ -119,16 +119,37 @@ export const BACK_DEFS = `<svg id="kartendefs" width="0" height="0" style="posit
 <linearGradient id="bke" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#dfe4f2"/></linearGradient>
 <filter id="kol" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB"><feMorphology in="SourceAlpha" operator="dilate" radius="2.6" result="d"/><feFlood flood-color="#141414"/><feComposite in2="d" operator="in" result="o"/><feOffset in="o" dy="2.6" result="s"/><feMerge><feMergeNode in="s"/><feMergeNode in="o"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs></svg>`;
 export function installDefs(doc = document) { if (!doc.getElementById("kartendefs")) doc.body.insertAdjacentHTML("afterbegin", BACK_DEFS); }
-export const BACK_SVG = `<svg viewBox="0 0 100 150" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+// Kartenrücken (Sammlung): gleiche Form, eigene Farben/Muster. BACK_SVG ist eine Live-Bindung – setBack() tauscht ihn überall aus.
+const W = { ray: "#fff", rayO: ".07", dash: "rgba(255,255,255,.28)" };
+const dots = (n, col, seed) => { let x = seed, out = ""; const r = () => (x = (x * 16807) % 2147483647) / 2147483647; for (let i = 0; i < n; i++) { const s = .5 + r() * 1.3; out += `<path transform="translate(${(8 + r() * 84).toFixed(1)} ${(8 + r() * 134).toFixed(1)}) scale(${s.toFixed(2)})" d="M0 -2L.6 -.6L2 0L.6 .6L0 2L-.6 .6L-2 0L-.6 -.6Z" fill="${col}" opacity="${(.35 + r() * .5).toFixed(2)}"/>`; } return out; };
+const grain = () => Array.from({ length: 14 }, (_, i) => `<path d="M${8 + i * 6.3} 5c${(i % 3) - 1} 40 ${2 - (i % 4)} 90 ${(i % 2) * 2 - 1} 140" stroke="rgba(40,18,4,.22)" stroke-width="${(.6 + (i * 7 % 5) * .25).toFixed(2)}" fill="none"/>`).join("");
+export const BACK_STYLES = {
+  klassik: { ...W, ink: "#15124f", grad: RAD("#4a43c9", "#2a2489", "#15124f") },
+  rubin: { ...W, ink: "#5c0d1a", grad: RAD("#e0485a", "#a51f33", "#5c0d1a") },
+  smaragd: { ...W, ink: "#0a4a2b", grad: RAD("#2fbf7a", "#17844f", "#0a4a2b") },
+  holz: { ...W, rayO: ".05", ink: "#4a2a12", grad: RAD("#c98a4b", "#8a5428", "#4a2a12"), extra: grain() },
+  nacht: { ray: "#ffd56a", rayO: ".06", dash: "rgba(255,213,106,.45)", ink: "#07080e", grad: RAD("#2a2f45", "#151826", "#07080e"), extra: dots(10, "#ffd56a", 7) },
+  sterne: { ...W, ink: "#1b0d45", grad: RAD("#6b3fd1", "#3c1f86", "#1b0d45"), extra: dots(26, "#fff", 11) },
+  regenbogen: { ...W, rayO: ".12", dash: "rgba(255,255,255,.5)", ink: "#1c1c2a", grad: id => `<linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1">${PAL.map((c, i) => `<stop offset="${(i / 3).toFixed(2)}" stop-color="${c.b}"/>`).join("")}</linearGradient>` },
+  gold: { ray: "#fff", rayO: ".14", dash: "rgba(255,255,255,.55)", ink: "#5a3a08", grad: RAD("#ffe08a", "#d4a028", "#7a5410") },
+};
+function RAD(a, b, c) { return id => `<radialGradient id="${id}" cx="50%" cy="45%" r="75%"><stop offset="0" stop-color="${a}"/><stop offset=".6" stop-color="${b}"/><stop offset="1" stop-color="${c}"/></radialGradient>`; }
+export function backSvg(k) {
+  const B = BACK_STYLES[k] || BACK_STYLES.klassik, id = "bki-" + (BACK_STYLES[k] ? k : "klassik");
+  return `<svg viewBox="0 0 100 150" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
 <rect width="100" height="150" rx="8" fill="#fff"/><rect x=".5" y=".5" width="99" height="149" rx="7.5" fill="none" stroke="rgba(0,0,0,.18)" stroke-width="1"/>
-<rect x="5" y="5" width="90" height="140" rx="5" fill="url(#bki)"/>
-<svg x="5" y="5" width="90" height="140" viewBox="5 5 90 140"><g fill="#fff" opacity=".07"><path d="M50 72L169.6 62.4L169.6 81.6Z"/><path d="M50 72L166.7 99.8L160.8 118.1Z"/><path d="M50 72L152.4 134.6L141.1 150.1Z"/><path d="M50 72L128.1 163.1L112.6 174.4Z"/><path d="M50 72L96.1 182.8L77.8 188.7Z"/><path d="M50 72L59.6 191.6L40.4 191.6Z"/><path d="M50 72L22.2 188.7L3.9 182.8Z"/><path d="M50 72L-12.6 174.4L-28.1 163.1Z"/><path d="M50 72L-41.1 150.1L-52.4 134.6Z"/><path d="M50 72L-60.8 118.1L-66.7 99.8Z"/><path d="M50 72L-69.6 81.6L-69.6 62.4Z"/><path d="M50 72L-66.7 44.2L-60.8 25.9Z"/><path d="M50 72L-52.4 9.4L-41.1 -6.1Z"/><path d="M50 72L-28.1 -19.1L-12.6 -30.4Z"/><path d="M50 72L3.9 -38.8L22.2 -44.7Z"/><path d="M50 72L40.4 -47.6L59.6 -47.6Z"/><path d="M50 72L77.8 -44.7L96.1 -38.8Z"/><path d="M50 72L112.5 -30.4L128.1 -19.1Z"/><path d="M50 72L141.1 -6.1L152.4 9.4Z"/><path d="M50 72L160.8 25.9L166.7 44.2Z"/></g></svg>
-<rect x="11" y="11" width="78" height="128" rx="5" fill="none" stroke="rgba(255,255,255,.28)" stroke-width="1.2" stroke-dasharray="3 3"/>
+<defs>${B.grad(id)}</defs><rect x="5" y="5" width="90" height="140" rx="5" fill="url(#${id})"/>
+<svg x="5" y="5" width="90" height="140" viewBox="5 5 90 140"><g fill="${B.ray}" opacity="${B.rayO}"><path d="M50 72L169.6 62.4L169.6 81.6Z"/><path d="M50 72L166.7 99.8L160.8 118.1Z"/><path d="M50 72L152.4 134.6L141.1 150.1Z"/><path d="M50 72L128.1 163.1L112.6 174.4Z"/><path d="M50 72L96.1 182.8L77.8 188.7Z"/><path d="M50 72L59.6 191.6L40.4 191.6Z"/><path d="M50 72L22.2 188.7L3.9 182.8Z"/><path d="M50 72L-12.6 174.4L-28.1 163.1Z"/><path d="M50 72L-41.1 150.1L-52.4 134.6Z"/><path d="M50 72L-60.8 118.1L-66.7 99.8Z"/><path d="M50 72L-69.6 81.6L-69.6 62.4Z"/><path d="M50 72L-66.7 44.2L-60.8 25.9Z"/><path d="M50 72L-52.4 9.4L-41.1 -6.1Z"/><path d="M50 72L-28.1 -19.1L-12.6 -30.4Z"/><path d="M50 72L3.9 -38.8L22.2 -44.7Z"/><path d="M50 72L40.4 -47.6L59.6 -47.6Z"/><path d="M50 72L77.8 -44.7L96.1 -38.8Z"/><path d="M50 72L112.5 -30.4L128.1 -19.1Z"/><path d="M50 72L141.1 -6.1L152.4 9.4Z"/><path d="M50 72L160.8 25.9L166.7 44.2Z"/></g>${B.extra || ""}</svg>
+<rect x="11" y="11" width="78" height="128" rx="5" fill="none" stroke="${B.dash}" stroke-width="1.2" stroke-dasharray="3 3"/>
 <path d="M6 14a8 8 0 0 1 8-8h72a8 8 0 0 1 8 8v38c-30 13-58 13-88 0z" fill="#fff" opacity=".1"/>
-<g transform="translate(50 74)"><rect x="-27" y="-27" width="54" height="54" rx="13" transform="translate(0 3) rotate(45)" fill="#15124f" opacity=".45"/>
-<rect x="-26" y="-26" width="52" height="52" rx="12" transform="rotate(45)" fill="url(#bke)" stroke="#15124f" stroke-width="2.5"/>
+<g transform="translate(50 74)"><rect x="-27" y="-27" width="54" height="54" rx="13" transform="translate(0 3) rotate(45)" fill="${B.ink}" opacity=".45"/>
+<rect x="-26" y="-26" width="52" height="52" rx="12" transform="rotate(45)" fill="url(#bke)" stroke="${B.ink}" stroke-width="2.5"/>
 <g transform="scale(.62) translate(0 -4)" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="9">
 <path d="M-24 -30L0 -16L24 -30" stroke="${PAL[0].b}"/><path d="M-24 -11L0 3L24 -11" stroke="${PAL[1].b}"/><path d="M-24 8L0 22L24 8" stroke="${PAL[2].b}"/><path d="M-24 27L0 41L24 27" stroke="${PAL[3].b}"/></g></g></svg>`;
+}
+export let BACK_KEY = "klassik";
+export let BACK_SVG = backSvg(BACK_KEY);
+export function setBack(k) { BACK_KEY = BACK_STYLES[k] ? k : "klassik"; BACK_SVG = backSvg(BACK_KEY); }
 
 export const LOGO_SVG = (size = 64) => `<svg width="${size}" height="${size}" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><g stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="9" transform="translate(50 50)">
 <path d="M-28 -34L0 -19L28 -34" stroke="${PAL[0].b}"/><path d="M-28 -14L0 1L28 -14" stroke="${PAL[1].b}"/><path d="M-28 6L0 21L28 6" stroke="${PAL[2].b}"/><path d="M-28 26L0 41L28 26" stroke="${PAL[3].b}"/></g></svg>`;

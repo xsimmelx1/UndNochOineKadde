@@ -11,7 +11,8 @@ import { PUZZLES, CHAPTERS, buildPuzzle, puzzleAct, hint as puzzleHint } from ".
 import { DAILY_DECK, DAILY_POINTS, dayKey, dailyFair, dailyNames, dailyScore, recordDaily, dailySummary } from "../engine/daily.js";
 import { randomHex, commitment, gameSeed } from "../engine/rng.js";
 import { buildDeck, KIND_NAMES, KIND_HELP, cardPoints, COLOR_NAMES, isWild } from "../engine/cards.js";
-import { cardSvg, LOGO_SVG, PAL, installDefs, shapeSvg } from "./cardart.js";
+import { cardSvg, LOGO_SVG, PAL, installDefs, shapeSvg, setBack, backSvg } from "./cardart.js";
+import { COSMETICS, MAT_COLORS, FACES, faceSeed, lookOf, unlockedSet, newlyUnlocked, isUnlocked, KIND_NAMES as COS_NAMES } from "../engine/cosmetics.js";
 import { startTable, stopTable, rulesHtml, tableState, tableClock, warmCards } from "./table.js";
 import * as store from "./store.js";
 import * as fx from "./fx.js";
@@ -57,12 +58,13 @@ const ICON = {
 // ---------- Rahmen ----------
 function topbar(mode = "app") {
   document.body.dataset.theme = P.settings.theme;
+  setBack(lookOf(P).back);                        // jede Seite: Rücken passend zur Auswahl (auch nach Import/Zurücksetzen)
   const tb = $("#topbar");
   if (mode === "none") { tb.hidden = true; return; }
   tb.hidden = false;
   const L = lvl();
   tb.innerHTML = `<button class="logo" data-go="lobby" aria-label="Lobby">${LOGO_SVG(30)}<span>UNOK</span></button>
-    <button class="mechip" data-go="profil" aria-label="Profil: ${esc(P.name)}, Level ${L.level}"><span class="avatar">${faceSvg(P.name)}</span><span class="mc-t"><b>${esc(P.name)}</b><span class="mc-bar"><i style="width:${(L.into / L.need * 100).toFixed(0)}%"></i></span></span><span class="mc-lv">${L.level}</span></button><div class="grow"></div>
+    <button class="mechip" data-go="profil" aria-label="Profil: ${esc(P.name)}, Level ${L.level}"><span class="avatar ${frameCls()}">${myFace()}</span><span class="mc-t"><b>${esc(P.name)}</b><span class="mc-bar"><i style="width:${(L.into / L.need * 100).toFixed(0)}%"></i></span></span><span class="mc-lv">${L.level}</span></button><div class="grow"></div>
     <button class="pill tro" data-go="trophaeen" aria-label="Trophäen: ${fmt(P.trophies.cur)}">${ICON.cup}<span>${fmt(P.trophies.cur)}</span></button>
     <div class="pill"><span class="chip-ico"></span><span id="chips">${fmt(P.wallet.chips)}</span></div>
     <button class="lvl" style="--p:${(L.into / L.need * 100).toFixed(0)}" data-go="profil" aria-label="Level ${L.level}"><span>${L.level}</span></button>
@@ -122,6 +124,7 @@ function route() {
   const r = (location.hash || "#lobby").slice(1);
   if (r !== "tisch") { stopTable(); modal.close(); }
   if (r.startsWith("raetsel-")) return puzzleView(r.slice(8));
+  if (r === "sammlung") return collection();
   ({ lobby, profil, regeln, fair: fairness, einst: settings, klaenge: sounds, turnier, trophaeen, raetsel: puzzleList, tisch: () => (tableState() ? null : resume() || redirect("lobby")) }[r] || lobby)();
 }
 
@@ -145,7 +148,7 @@ function lobby() {
   }).join("");
   const s = screen(`<div class="lobby">
     ${P.running ? `<button class="hero resume" data-resume style="width:100%;margin-bottom:10px;border-color:rgba(255,194,61,.6)"><div class="grow" style="text-align:left"><b>Partie läuft</b><br><small>${P.running.tourney ? "Turnier – " + tourneyLabel(P.tourney) : esc(MODES[P.running.mode]?.name)} – tippen zum Fortsetzen</small></div><span class="btn gold small">Weiter</span></button>` : ""}
-    <div class="hero profilecard"><div class="avatar">${faceSvg(P.name)}</div>
+    <div class="hero profilecard"><button class="avatar ${frameCls()}" data-go="sammlung" aria-label="Sammlung: Avatar, Kartenrücken, Spielmatte">${myFace()}</button>
       <div class="grow"><b style="font-size:18px">${esc(P.name)}</b> <small>· Level ${L.level}</small>
         <div class="bar" style="margin:6px 0 3px"><i style="width:${(L.into / L.need * 100).toFixed(0)}%"></i></div>
         <small>${L.into}/${L.need} EXP · ${pl(P.stats.wins, "Sieg", "Siege")} aus ${pl(P.stats.games, "Partie", "Partien")}</small></div>
@@ -250,17 +253,48 @@ function puzzleView(id) {
 }
 const cardLabelOf = c => (c.c >= 0 ? COLOR_NAMES[c.c] + " " : "") + (c.k === "n" ? c.v : KIND_NAMES[c.k]) + (c.k === "dclear" ? "/" + COLOR_NAMES[c.c2] : "");
 function solvedPuzzle(pz) {
-  const was = P.puzzles.solved[pz.id];
+  const was = P.puzzles.solved[pz.id], cosBefore = unlockedSet(P);
   P.puzzles.solved[pz.id] = { hint: (was ? was.hint : true) && PZ.hinted, t: was?.t || Date.now() };   // einmal ohne Tipp gelöst bleibt ★
   P.stats.puzzles = Object.keys(P.puzzles.solved).length;
   P.stats.puzzlesClean = Object.values(P.puzzles.solved).filter(x => !x.hint).length;
   const quests = was ? [] : questEvent({ t: "puzzle" });
   const achs = checkAchievements(P); for (const a of achs) P.wallet.chips += a.reward;
+  const cos = newlyUnlocked(cosBefore, unlockedSet(P));
   save();
   PZ.st = "won";
-  PZ.msg = `<b>Geschafft!</b> ${PZ.hinted ? "Mit Tipp gelöst – ohne Tipp gibt es den ★." : "Ohne Tipp – ★."}${quests.map(q => `<br>Wochenaufgabe: <b>${esc(q.text)}</b> · +${q.reward} Chips`).join("")}${achs.map(a => `<br>Erfolg: <b>${esc(a.name)}</b> · +${a.reward} Chips`).join("")}`;
+  PZ.msg = `<b>Geschafft!</b> ${PZ.hinted ? "Mit Tipp gelöst – ohne Tipp gibt es den ★." : "Ohne Tipp – ★."}${quests.map(q => `<br>Wochenaufgabe: <b>${esc(q.text)}</b> · +${q.reward} Chips`).join("")}${achs.map(a => `<br>Erfolg: <b>${esc(a.name)}</b> · +${a.reward} Chips`).join("")}${cos.map(c => `<br>Neu in der Sammlung: ${COS_NAMES[c.kind]} <b>„${esc(c.name)}“</b>`).join("")}`;
   snd("win"); fx.confetti({ n: 70 });
   puzzleView(pz.id);
+}
+
+// ---------- Sammlung ----------
+const myFace = () => faceSvg(faceSeed(P.name, lookOf(P).face));
+const frameCls = () => { const f = lookOf(P).frame; return f === "none" ? "" : "fr fr-" + f; };
+const cosLines = cos => cos.map(c => `<div class="unlock">Neu in der <a href="#sammlung">Sammlung</a>: ${COS_NAMES[c.kind]} <b>„${esc(c.name)}“</b></div>`).join("");
+function cosPreview(kind, key) {
+  if (kind === "back") return `<div class="c">${backSvg(key)}</div>`;
+  if (kind === "frame") return `<span class="avatar ${key === "none" ? "" : "fr fr-" + key}">${myFace()}</span>`;
+  const c = MAT_COLORS[key];
+  return `<span class="matsw" style="${c ? `background:radial-gradient(circle at 50% 45%, ${c[0]}, ${c[1]})` : ""}">${c ? "" : "–"}</span>`;
+}
+function collection() {
+  topbar();
+  const L = lookOf(P), got = unlockedSet(P), total = Object.values(COSMETICS).flat().length;
+  const sec = kind => `<h3>${COS_NAMES[kind]}${kind === "mat" ? " <small>(am 3D-Tisch)</small>" : ""}</h3><div class="cos-grid cos-${kind}">${COSMETICS[kind].map(x => {
+    const ok = got.has(kind + ":" + x.key), sel = L[kind] === x.key;
+    return `<button class="cos ${sel ? "sel" : ""} ${ok ? "" : "locked"}" data-k="${kind}" data-v="${x.key}" aria-pressed="${sel}" ${ok ? "" : `aria-disabled="true"`}>
+      ${cosPreview(kind, x.key)}<b>${esc(x.name)}</b><small>${ok ? (sel ? "gewählt" : "frei") : "🔒 " + esc(x.req.text)}</small></button>`; }).join("")}</div>`;
+  const s = screen(`${backLink}<h2>Sammlung</h2>
+    <p>${got.size} von ${total} freigespielt. Alles hier gibt es <b>nur durchs Spielen</b> – nichts davon ist käuflich, und nichts ändert die Spielregeln.</p>
+    <h3>Gesicht</h3><div class="cos-grid cos-face">${Array.from({ length: FACES }, (_, i) => `<button class="cos ${L.face === i ? "sel" : ""}" data-k="face" data-v="${i}" aria-pressed="${L.face === i}" aria-label="Gesicht ${i + 1}"><span class="avatar">${faceSvg(faceSeed(P.name, i))}</span><small>${i ? "" : "aus Name"}</small></button>`).join("")}</div>
+    ${sec("frame")}${sec("back")}${sec("mat")}`);
+  s.querySelectorAll(".cos").forEach(b => b.onclick = () => {
+    const k = b.dataset.k, v = k === "face" ? +b.dataset.v : b.dataset.v;
+    if (k !== "face" && !isUnlocked(P, k, v)) { fx.shake(b); return; }
+    P.look = { ...P.look, [k]: v }; save(); snd("click");
+    if (k === "back") setBack(lookOf(P).back);
+    const y = $("#screen").scrollTop; collection(); $("#screen").scrollTop = y;
+  });
 }
 
 // ---------- Rückmeldung & Sterne ----------
@@ -447,6 +481,7 @@ function openTable() {
   const t = tableOf(run), m = MODES[run.mode], cap = Math.min(maxLoss(t), run.chips0 ?? P.wallet.chips);
   startTable({
     cfg: run.cfg, seed: run.seed, resumeLog: run.log, clockLeft: run.clockLeft, names: run.names, levels: run.levels, settings: P.settings,
+    look: lookOf(P), faces: [faceSeed(P.name, lookOf(P).face), ...run.names.slice(1)],
     title: run.tourney ? `Turnier – ${tourneyLabel(P.tourney)}` : m.name, sub: run.daily ? (run.counted ? "gewertet – erster Versuch heute" : "Übung – zählt nicht") : t.m ? `×${t.m} · Gebühr ${fmt(fee(t.m))} · max. −${fmt(cap)}` : "ohne Einsatz",
     resignNote: run.daily && run.counted ? "Aufgeben zählt als heutiger Versuch mit 0 Punkten." : run.tourney ? "Aufgeben zählt im Turnier als letzter Platz." : t.m ? `Aufgeben zählt als letzter Platz und kostet bis zu ${fmt(cap)} Chips.` : "Aufgeben zählt als letzter Platz (ohne Erfahrung).",
     onAction: s => { run.log = s.log; run.clockLeft = tableClock(); save(); },
@@ -469,6 +504,7 @@ function openTable() {
 // ---------- Partie-Ende ----------
 function finishGame(s) {
   const run = P.running; if (!run) return;
+  const cosBefore = unlockedSet(P);
   P.running = null;                               // sofort: selbst bei einem Fehler weiter unten wird nie doppelt abgerechnet
   modal.close(); stopTable();
   const t = tableOf(run), n = s.hands.length, resigned = s.endReason === "resign";
@@ -524,6 +560,7 @@ function finishGame(s) {
     if (got > had) { P.stars[run.mode] = got; star = { from: had, to: got }; }
     P.stats.stars = Object.values(P.stars).reduce((a, b) => a + b, 0); P.stats.star3 = Object.values(P.stars).filter(v => v >= 3).length;
   }
+  const cos = newlyUnlocked(cosBefore, unlockedSet(P));
   // Ehrliche Rückmeldung (nicht bei Aufgabe)
   let review = null;
   if (!(resigned && !s.out[0])) try { review = reviewGame(run.cfg, run.seed, s.log); } catch { review = null; }
@@ -536,14 +573,14 @@ function finishGame(s) {
   P.fair = P.fair.slice(0, 20);
   save();
   // Ergebnis erscheint auf dem Eintrag vor dem Tisch (Lobby/Turnier): kein Tisch im Verlauf, keine wirkungslosen „Zurück“-Drücke
-  const data = { s, st, run, t, before, gain, Lb, La, unlocks, achs, won, place, tour, tro, skill, daily, quests, star, review };
+  const data = { s, st, run, t, before, gain, Lb, La, unlocks, achs, won, place, tour, tro, skill, daily, quests, star, review, cos };
   if (tischPushed && location.hash === "#tisch") {
     tischPushed = false; pendingResult = data; history.back();
     setTimeout(() => { if (pendingResult === data) { pendingResult = null; history.replaceState(null, "", "#lobby"); results(data); } }, 600);
   } else { tischPushed = false; if (location.hash === "#tisch") history.replaceState(null, "", "#lobby"); results(data); }
 }
 
-function results({ s, st, run, t, before, gain, Lb, La, unlocks, achs, won, place, tour, tro, skill, daily, quests = [], star = null, review = null }) {
+function results({ s, st, run, t, before, gain, Lb, La, unlocks, achs, won, place, tour, tro, skill, daily, quests = [], star = null, review = null, cos = [] }) {
   topbar();
   const n = s.hands.length, teams = !!s.cfg.teams;
   const title = s.endReason === "resign" && !s.out[0] ? "Aufgegeben" : won ? (teams ? "Team-Sieg!" : "Gewonnen!") : teams ? "Team verloren" : `${place + 1}. Platz`;
@@ -551,7 +588,7 @@ function results({ s, st, run, t, before, gain, Lb, La, unlocks, achs, won, plac
   const scr = screen(`<div class="result"><div class="res-l">
     <h2>${title}</h2><p style="text-align:center">${s.endReason === "survivor" ? `${s.winner === 0 ? "Du bist" : esc(run.names[s.winner]) + " ist"} als Letzter übrig geblieben.` : s.endReason === "empty" ? `${esc(run.names[s.winner])} hat alle Karten abgelegt.` : s.endReason === "time" ? "Zeit abgelaufen – gewertet nach Handpunkten (weniger ist besser)." : s.endReason === "deck" ? "Der Stapel ist leer – gewertet nach Handpunkten (weniger ist besser)." : ""}</p>
     ${t.m ? `<div class="gain"><span class="chip-ico"></span><span id="gainv" class="${st.delta[0] >= 0 ? "pos" : "neg"}">0</span></div><p style="text-align:center"><small>Guthaben: <span id="balv">${fmt(before)}</span> Chips${st.broke[0] ? " · Verlust auf dein Guthaben begrenzt" : ""}</small></p>` : ""}
-    </div><div class="res-r"><div class="ranks">${s.ranking.map((q, i) => `<div class="rank ${q === 0 ? "me" : ""}"><span class="pl">${i + 1}</span><span class="avatar sm">${faceSvg(run.names[q])}</span><div class="nm">${esc(run.names[q])}${q ? ` <span class="badge">Bot</span>` : ""}<small>${s.out[q] ? "ausgeschieden · " : ""}${s.hands[q].length} Karte${s.hands[q].length === 1 ? "" : "n"} · ${handPoints(s, q)} Punkt${handPoints(s, q) === 1 ? "" : "e"}${teams ? ` · Team ${team(s, q) + 1}` : ""}</small></div>${t.m ? `<span class="dl ${st.delta[q] >= 0 ? "pos" : "neg"}">${st.delta[q] >= 0 ? "+" : ""}${fmt(st.delta[q])}</span>` : ""}</div>`).join("")}</div>
+    </div><div class="res-r"><div class="ranks">${s.ranking.map((q, i) => `<div class="rank ${q === 0 ? "me" : ""}"><span class="pl">${i + 1}</span><span class="avatar sm ${q === 0 ? frameCls() : ""}">${q === 0 ? myFace() : faceSvg(run.names[q])}</span><div class="nm">${esc(run.names[q])}${q ? ` <span class="badge">Bot</span>` : ""}<small>${s.out[q] ? "ausgeschieden · " : ""}${s.hands[q].length} Karte${s.hands[q].length === 1 ? "" : "n"} · ${handPoints(s, q)} Punkt${handPoints(s, q) === 1 ? "" : "e"}${teams ? ` · Team ${team(s, q) + 1}` : ""}</small></div>${t.m ? `<span class="dl ${st.delta[q] >= 0 ? "pos" : "neg"}">${st.delta[q] >= 0 ? "+" : ""}${fmt(st.delta[q])}</span>` : ""}</div>`).join("")}</div>
     <details style="margin:10px 0"><summary class="muted">Fairness: geheimer Seed dieser Partie</summary><div class="hash" style="margin-top:6px">${esc(run.serverSeed)}</div>
       <p style="font-size:13px">Fingerabdruck vorher: ${esc(run.commit).slice(0, 16)}…</p><button class="btn ghost small" data-verify>Jetzt nachrechnen</button><p id="vres" style="font-size:14px"></p></details></div>
     <div class="res-m">
@@ -560,7 +597,7 @@ function results({ s, st, run, t, before, gain, Lb, La, unlocks, achs, won, plac
     <p><b>+${gain} EXP</b> · Level ${L.level}${La > Lb ? " – Aufstieg!" : ""}${skill ? ` · Spielstärke ${fmt(Math.round(skill.r))} <small class="${Math.round(skill.delta) >= 0 ? "pos" : "neg"}">(${Math.round(skill.delta) >= 0 ? "+" : "−"}${Math.abs(Math.round(skill.delta))})</small>` : ""}</p><div class="bar"><i style="width:${(L.into / L.need * 100).toFixed(0)}%"></i></div>
     ${daily ? `<div class="dd-res"><b>Tagesdeck: ${daily.score} Punkte</b> <small>${daily.counted ? (P.daily.best?.day === daily.key && P.daily.best.score === daily.score && Object.keys(P.daily.days).length > 1 ? "gewertet · neuer Rekord!" : "gewertet") : "Übung – gewertet bleibt " + (P.daily.days[daily.key]?.score ?? 0)}</small>${daily.counted ? `<button class="btn ghost small" data-share>Teilen</button>` : ""}</div>` : ""}
     ${review ? feedbackHtml(review, s, run, won, teams) : ""}
-    <div class="unlocks">${star ? `<div class="unlock">Neuer Stern in „${esc(MODES[run.mode].name)}“: <b class="mstars in">${starStr(star.to)}</b></div>` : ""}${unlocks.map(u => `<div class="unlock">Neu frei: <b>${esc(u.what)}</b></div>`).join("")}
+    <div class="unlocks">${star ? `<div class="unlock">Neuer Stern in „${esc(MODES[run.mode].name)}“: <b class="mstars in">${starStr(star.to)}</b></div>` : ""}${unlocks.map(u => `<div class="unlock">Neu frei: <b>${esc(u.what)}</b></div>`).join("")}${cosLines(cos)}
       ${tro.road.map(r => `<div class="unlock">Trophäenstraße: <b>${fmt(r.at)}</b>${r.medal ? ` – Medaille <b>${r.medal}</b>` : ""} · +${fmt(r.reward)} Chips</div>`).join("")}
       ${quests.map(q => `<div class="unlock">Wochenaufgabe geschafft: <b>${esc(q.text)}</b> · +${q.reward} Chips</div>`).join("")}
       ${achs.map(a => `<div class="unlock">Erfolg: <b>${esc(a.name)}</b> – ${esc(a.desc)} · +${a.reward} Chips</div>`).join("")}
@@ -625,7 +662,8 @@ function profil() {
     return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="#ffc23d" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg><small>Chips der letzten ${hist.length} Partien: ${fmt(mn)} – ${fmt(mx)}</small>`; })() : "";
   const S = (v, l) => `<div class="stat"><b>${v}</b><small>${l}</small></div>`;
   const s = screen(`${backLink}<h2>Profil</h2>
-    <div class="hero"><div class="avatar">${faceSvg(P.name)}</div><div class="grow"><b style="font-size:18px">${esc(P.name)}</b><br><small>Level ${L.level} · ${fmt(P.exp)} EXP gesamt · ${fmt(P.wallet.chips)} Chips · ${fmt(P.trophies.cur)} Trophäen (Höchststand ${fmt(P.trophies.best)})</small></div></div>
+    <div class="hero"><div class="avatar ${frameCls()}">${myFace()}</div><div class="grow"><b style="font-size:18px">${esc(P.name)}</b><br><small>Level ${L.level} · ${fmt(P.exp)} EXP gesamt · ${fmt(P.wallet.chips)} Chips · ${fmt(P.trophies.cur)} Trophäen (Höchststand ${fmt(P.trophies.best)})</small></div></div>
+    <button class="btn ghost" data-go="sammlung" style="width:100%;margin-top:10px">Sammlung · ${unlockedSet(P).size} von ${Object.values(COSMETICS).flat().length} freigespielt</button>
     <h3>Spielstärke</h3>${skillCard()}
     <h2>Statistik</h2><div class="stats">
       ${S(fmt(st.games), "Partien")}${S(fmt(st.wins), "Siege")}${S(st.games ? Math.round(st.wins / st.games * 100) + " %" : "–", "Siegquote")}
@@ -675,6 +713,7 @@ function regeln() {
     <h3>Decks</h3><table class="t"><tr><th>Deck</th><th class="r">Karten</th><th>Inhalt</th></tr>${decks}</table>
     <h3>Alle Karten</h3>${kinds.map(k => `<div class="cardrow"><div class="c">${cardSvg(sample(k))}</div><div><b>${KIND_NAMES[k]}</b>${KIND_HELP[k] || ""}${["n"].includes(k) ? "" : ` <small>(${cardPoints(sample(k))} Punkte)</small>`}</div></div>`).join("")}
     <h3>Rätsel „Letzter Zug“</h3><p>Lege alle Karten in einem einzigen Zug ab – mit genau diesen Regeln. Die Gegner prüfen jede +4, „Letzte!“ wird automatisch gerufen. Jedes Rätsel ist vom Computer nachgerechnet lösbar. Ohne Tipp gelöst gibt es einen ★. Ein Kapitel öffnet sich, wenn du 3 Rätsel des vorigen gelöst hast.</p>
+    <h3>Sammlung</h3><p>Gesichter sind frei wählbar. Avatar-Rahmen, Kartenrücken und Spielmatten werden nur durchs Spielen freigeschaltet (Siege, Rätsel, Tagesdeck, Sterne, Wochenaufgaben, Trophäen-Medaillen). Nichts davon ist käuflich, und nichts ändert die Regeln.</p>
     <h3>Sterne & Rückmeldung</h3><p>Jeder Modus hat 3 Sterne: Gewinne gegen Gegner, die alle mindestens Stufe 3 (★), Stufe 5 (★★) oder Stufe 7 (★★★) haben – am einfachsten mit „Stark“. Nach jeder Partie zeigt „Wie lief’s?“ nur Zählbares aus dem Protokoll: wie viele Karten dir fehlten, dein Startblatt und aufgezwungene Karten im Vergleich zu den Gegnern (Glück) und Strafkarten durch eigene Fehler.</p>
     <h3>Bots</h3><p>Sieben Stufen. Sie sehen nur ihre eigene Hand, die offenen Karten und wie viele Karten jeder hat. Ab Stufe 5 merken sie sich, was alle am Tisch gesehen haben: Wer bei einer Farbe ziehen musste, hat sie vermutlich nicht. Das vergessen sie wieder, sobald derjenige Strafkarten bekommt oder Karten tauscht.</p>
     <table class="t"><tr><th>Stufe</th><th class="r">Zufallszüge</th><th class="r">„Letzte!“</th><th class="r">Erwischen</th><th class="r">+4 prüfen</th><th class="r">Stärke</th></tr>${Object.entries(STAGES).map(([k, x]) => `<tr><td>${k} ${x.name}</td><td class="r">${Math.round(x.rand * 100)} %</td><td class="r">${Math.round(x.call * 100)} %</td><td class="r">${Math.round(x.catch * 100)} %</td><td class="r">${Math.round(x.challenge * 100)} %</td><td class="r">${fmt(STAGE_ELO[k])}</td></tr>`).join("")}</table>
@@ -798,7 +837,7 @@ function settings() {
   topbar();
   const st = P.settings;
   const s = screen(`${backLink}<h2>Einstellungen</h2>
-    <h3>Du</h3><label class="field">Dein Name<input id="nm" maxlength="16" value="${esc(P.name)}"></label>
+    <h3>Du</h3><button class="btn ghost" data-go="sammlung" style="width:100%;margin-bottom:10px">Gesicht, Rahmen, Kartenrücken, Spielmatte …</button><label class="field">Dein Name<input id="nm" maxlength="16" value="${esc(P.name)}"></label>
     <h3>Ton & Anzeige</h3><div class="toggles">
       <button class="tg ${st.sound ? "on" : ""}" data-k="sound"><div><b>Ton</b><small>Klänge beim Legen, Ziehen, Gewinnen</small></div><span class="sw"></span></button>
       <button class="tg" data-go="klaenge"><div><b>Klänge anpassen</b><small>Jedes Geräusch einzeln: eigene Datei, Lautstärke oder aus</small></div><span class="more">›</span></button>
@@ -820,7 +859,7 @@ function settings() {
     <input type="file" id="file" accept="application/json,.json" hidden>
     <h3>Über UNOK</h3><p><b>Datenschutz:</b> UNOK sammelt keine Daten, hat keine Werbung und kein Tracking. Es gibt kein Konto. Der Spielstand bleibt im Speicher dieses Browsers bzw. dieser App.</p>
     <p><b>Lizenzen:</b> Eigener Code und eigene Grafik. Schrift „Fredoka“ unter SIL Open Font License 1.1. Klänge: Aufnahmen von Kenney (kenney.nl) unter CC0.</p><p><button class="btn ghost small" data-lic>Lizenztexte anzeigen</button></p>
-    <p class="note">UNOK – UndNochOineKadde · Version 0.24.0</p>`);
+    <p class="note">UNOK – UndNochOineKadde · Version 0.25.0</p>`);
   s.querySelector("[data-lic]").onclick = async () => {
     let txt = "";
     for (const f of ["assets/LIZENZEN.txt", "assets/fonts/OFL.txt"]) { try { txt += (await (await fetch(f)).text()) + "\n\n"; } catch { /* offline ohne Cache */ } }

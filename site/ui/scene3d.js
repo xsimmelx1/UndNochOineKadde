@@ -3,7 +3,8 @@
 // Perspektive, Überdeckung und Schatten ergeben sich aus der Szene – nichts wird je Element nachgestellt.
 // Die eigene Hand, Avatare und Knöpfe bleiben flaches HTML darüber (wie im Vorbild).
 import * as THREE from "../vendor/three/three.module.js";
-import { cardSvg, BACK_SVG, BACK_DEFS, PAL } from "./cardart.js";
+import { cardSvg, BACK_SVG, BACK_KEY, BACK_DEFS, PAL } from "./cardart.js";
+import { MAT_COLORS } from "../engine/cosmetics.js";
 
 const CW = 0.6, CH = 0.9;                       // Kartenmaß in Szenen-Einheiten (2:3)
 const R = 5.8;                                  // Tischradius (reicht wie im Vorbild über den Bildrand)
@@ -286,6 +287,20 @@ function makeEnv(renderer, L) {
   const pm = new THREE.PMREMGenerator(renderer), env = pm.fromScene(es, 0.04).texture; pm.dispose(); return env;
 }
 
+// Spielmatte (Sammlung): runde Filzmatte unter Ablage und Stapel, mit Steppnaht
+function playMat(canvas, mat) {
+  const c = MAT_COLORS[mat]; if (!c) return canvas;
+  const g = canvas.getContext("2d"), w = canvas.width, cx = w / 2, cy = (1 - (Math.abs(MID_Z) / R + 1) / 2) * w, r = w * .3;
+  g.save(); g.beginPath(); g.arc(cx, cy, r, 0, 7); g.clip();
+  const gr = g.createRadialGradient(cx, cy, 0, cx, cy, r); gr.addColorStop(0, c[0]); gr.addColorStop(1, c[1]); g.fillStyle = gr; g.fillRect(cx - r, cy - r, 2 * r, 2 * r);
+  g.lineWidth = 1; g.lineCap = "round";
+  for (let k = 0; k < 5000; k++) { const a = rnd() * 7, d = Math.sqrt(rnd()) * r, x = cx + Math.cos(a) * d, y = cy + Math.sin(a) * d, b = rnd() * 7, l = 2 + rnd() * 3;
+    g.strokeStyle = k % 2 ? "rgba(255,255,255,.08)" : "rgba(0,0,0,.12)"; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(b) * l, y + Math.sin(b) * l); g.stroke(); }
+  g.restore();
+  g.strokeStyle = "rgba(0,0,0,.35)"; g.lineWidth = w * .006; g.beginPath(); g.arc(cx, cy, r, 0, 7); g.stroke();
+  g.strokeStyle = "rgba(255,255,255,.45)"; g.lineWidth = w * .0025; g.setLineDash([w * .008, w * .006]); g.beginPath(); g.arc(cx, cy, r - w * .012, 0, 7); g.stroke(); g.setLineDash([]);
+  return canvas;
+}
 // Zeichen in der Tischmitte (unter der Ablage): Kreislinien und die vier Kaskaden-Winkel, ganz dezent
 function emblem(canvas, theme) {
   const g = canvas.getContext("2d"), w = canvas.width, cx = w / 2, cy = (1 - (Math.abs(MID_Z) / R + 1) / 2) * w;
@@ -310,7 +325,7 @@ export const SEAT_ANGLE = { top: 0, left: -60, right: 60, "top-left": -28, "top-
 const SEAT_SHIFT = { top: 2.0, left: -1.2, right: 1.2, "top-left": 0.8, "top-right": 0.8 };
 const FLOOR = -4.8;                               // Boden liegt eine Tischhöhe tiefer
 
-export async function createScene(host, { theme = "wiese", cam = {}, onSlow = null, onResize = null } = {}) {
+export async function createScene(host, { theme = "wiese", mat = "none", cam = {}, onSlow = null, onResize = null } = {}) {
   const L = LOOK[theme] || LOOK.wiese;
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
   renderer.debug.checkShaderErrors = false;           // Fehlerprüfung würde auf jedes Programm warten (Sekunden beim Start)
@@ -483,7 +498,7 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
   }
 
   // Tisch: Platte (mit Zeichen), gedrechselter Rand, Säule
-  const surf = canvasTex(emblem(SURF[theme](), theme), renderer);
+  const surf = canvasTex(emblem(playMat(SURF[theme](), mat), theme), renderer);
   const top = new THREE.Mesh(new THREE.CircleGeometry(R, 160), new THREE.MeshStandardMaterial({ map: surf, roughness: theme === "wiese" || theme === "stube" ? .55 : .95, envMapIntensity: theme === "wiese" || theme === "stube" ? 1 : .3 }));
   top.rotation.x = -Math.PI / 2; top.receiveShadow = true; scene.add(top);
   // breiter, gepolsterter Rand: innen eine kleine Kante, dann ein runder Wulst, außen die Zarge
@@ -540,7 +555,7 @@ export async function createScene(host, { theme = "wiese", cam = {}, onSlow = nu
   scene.add(groups.discard, groups.draw);
   groups.discard.position.set(0, 0, MID_Z); groups.discard.scale.setScalar(2.4);
 
-  const backTex = await cardTex("back", BACK_SVG, renderer);
+  const backTex = await cardTex("back:" + BACK_KEY, BACK_SVG, renderer);
   const faceTex = c => cardTex(`${c.k}:${c.c}:${c.v}:${c.c2 ?? ""}`, cardSvg(c), renderer);
   const edge = edgeTex(renderer); edge.wrapS = edge.wrapT = THREE.RepeatWrapping;
 
