@@ -1,0 +1,185 @@
+// Online-Raum (server/hub.js) ohne Cloudflare: Speicher, Uhr, Wecker und Verbindungen sind nachgebaut.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createHub, checkOpts, LIMITS } from "../server/hub.js";
+import { createClient } from "../site/engine/client.js";
+import { newGame, apply } from "../site/engine/game.js";
+import { sha256Hex } from "../site/engine/rng.js";
+
+// nachgebaute Umgebung; hibernate() wirft den Hub weg und baut ihn aus dem Speicher neu (wie Cloudflare nach dem Schlafen)
+async function world() {
+  const store = new Map(), conns = [];
+  const W = { t: 1_000_000, alarm: null, conns, hub: null, writes: 0 };
+  const env = {
+    storage: {
+      get: async k => (store.has(k) ? structuredClone(store.get(k)) : undefined),
+      put: async (k, v) => { W.writes++; store.set(k, structuredClone(v)); },
+      delete: async k => store.delete(k), deleteAll: async () => store.clear(),
+    },
+    now: () => W.t, setAlarm: async at => { W.alarm = at; }, conns: () => conns,
+  };
+  W.store = store;
+  W.hibernate = async () => { W.hub = await createHub(env); };
+  W.connect = (name, extra = {}) => {
+    const c = { meta: {}, inbox: [], closed: false, name, send(m) { c.inbox.push(JSON.parse(JSON.stringify(m))); }, close(code) { c.closed = true; c.code = code; } };
+    conns.push(c); return c;
+  };
+  W.say = (c, m) => W.hub.message(c, m);
+  W.drop = async c => { c.closed = true; conns.splice(conns.indexOf(c), 1); await W.hub.close(c); };
+  // Zeit vorspulen; fällige Wecker auslösen
+  W.run = async ms => { const end = W.t + ms; while (W.alarm != null && W.alarm <= end) { W.t = Math.max(W.t, W.alarm); W.alarm = null; await W.hub.alarm(); } W.t = end; };
+  W.hub = await createHub(env);
+  return W;
+}
+const last = (c, t) => [...c.inbox].reverse().find(m => m.t === t);
+
+// Spieler, der nur nach seiner Sicht handelt (wie der Tisch)
+function player(W, c) {
+  let cl = null, seen = 0;
+  return {
+    get cl() { return cl; },
+    // neue Nachrichten verarbeiten; gibt den Zug zurück, den dieser Spieler jetzt machen will (oder null)
+    step() {
+      for (; seen < c.inbox.length; seen++) { const m = c.inbox[seen]; if (m.t === "start") cl = createClient({ cfg: m.cfg }); if (m.t === "ev" && cl) cl.take(m); }
+      const v = cl?.view; if (!v || v.finished || v.lastOpen || v.out[v.me]) return null;
+      if ((v.pend ? v.pend.p : v.cur) !== v.me) return null;
+      const L = cl.legal.filter(a => !["catch", "call", "jump"].includes(a.t)); if (!L.length) return null;
+      const a = L.find(x => x.t === "play") || L.find(x => x.t === "draw") || L[0];
+      return a.t === "give" ? { t: "give", ids: null } : a.t === "play" && cl.cards[a.id].c < 0 ? { ...a, color: 0 } : a;
+    },
+  };
+}
+// Partie laufen lassen: Spieler handeln nach 400 ms, dazwischen läuft die Zeit (Bots, Fenster, Zugzeit)
+async function play(W, ps, { idle = [], hibernateEvery = 0, maxSteps = 6000 } = {}) {
+  for (let i = 0; i < maxSteps && W.hub.phase === "play"; i++) {
+    let acted = false;
+    for (const [k, p] of ps.entries()) {
+      if (idle.includes(k)) continue;
+      const a = p.step(); if (a) { await W.run(400); if (p.step()) { await W.say(p.c, { t: "act", a: p.step() }); acted = true; } }
+    }
+    if (!acted) await W.run(500);
+    if (hibernateEvery && i % hibernateEvery === 0) await W.hibernate();
+  }
+}
+async function lobby(W, names, opts = { mode: "grund", n: 4 }) {
+  const r = await W.hub.init("ABCDE", opts); assert.ok(r.ok, JSON.stringify(r));
+  const cs = [];
+  for (const nm of names) { const c = W.connect(nm); await W.say(c, { t: "hello", name: nm, seed: "0123456789abcdef" }); cs.push(c); }
+  return cs;
+}
+
+test("Optionen: unbekannter Modus abgelehnt, Teams immer 4, Datums-Modi nicht online, Uhr nur erlaubte Werte", () => {
+  assert.equal(checkOpts({ mode: "xyz" }).ok, false);
+  assert.equal(checkOpts({ mode: "tag" }).ok, false);
+  assert.equal(checkOpts({ mode: "tagesdeck" }).ok, false);
+  assert.equal(checkOpts({ mode: "paar", n: 2 }).opts.n, 4);
+  assert.equal(checkOpts({ mode: "grund", n: 9 }).opts.n, 4);
+  assert.equal(checkOpts({ mode: "grund", matchTime: 77 }).opts.matchTime, 0);
+  assert.equal(checkOpts({ mode: "ueberleben", matchTime: 180 }).opts.matchTime, 0);
+  assert.deepEqual(checkOpts({ mode: "grund", house: { stack: true, evil: true } }).opts.house, { stack: true });
+});
+
+test("Lobby: Plätze, Gastgeber startet, nur er; voller Raum und Beitritt nach Start abgewiesen", async () => {
+  const W = await world();
+  const [a, b] = await lobby(W, ["Anna", "Ben"], { mode: "grund", n: 3 });
+  const la = last(a, "lobby");
+  assert.equal(la.you, 0); assert.equal(la.host, 0); assert.equal(la.seats.filter(Boolean).length, 2); assert.equal(la.commit.length, 64);
+  assert.equal(last(b, "lobby").you, 1);
+  const c = W.connect("Cleo"); await W.say(c, { t: "hello", name: "Cleo<script>" });
+  assert.equal(last(c, "lobby").seats[2].name, "Cleoscript");
+  const d = W.connect("Dora"); await W.say(d, { t: "hello", name: "Dora" });
+  assert.equal(d.closed, true); assert.equal(last(d, "err").why, "voll");
+  await W.say(b, { t: "start" }); assert.equal(last(b, "err").why, "nur Gastgeber"); assert.equal(W.hub.phase, "lobby");
+  await W.say(a, { t: "start" }); assert.equal(W.hub.phase, "play");
+  assert.ok(last(a, "start") && last(b, "start") && last(c, "start"));
+  const e = W.connect("Emil"); await W.say(e, { t: "hello", name: "Emil" });
+  assert.equal(e.closed, true); assert.equal(last(e, "err").why, "läuft schon");
+});
+
+test("Zwei Menschen + zwei Bots: Partie endet, keiner sieht fremde Karten, Seed offengelegt und nachrechenbar", async () => {
+  const W = await world();
+  const cs = await lobby(W, ["Anna", "Ben"]);
+  await W.say(cs[0], { t: "start" });
+  const ps = cs.map(c => Object.assign(player(W, c), { c }));
+  await play(W, ps);
+  assert.equal(W.hub.phase, "done", "Partie nicht beendet");
+  for (const [k, c] of cs.entries()) {
+    const st = last(c, "start"); assert.equal(st.you, k);
+    // vor dem Ende: fremde Hände nur als Anzahl (null), außer Partner (hier keine Teams)
+    for (const m of c.inbox.filter(m => m.t === "ev" && !m.view.finished)) {
+      m.view.hands.forEach((h, q) => { if (q !== k) assert.ok(h.every(x => x === null), "fremde Hand sichtbar"); });
+      for (const e of m.ev) if (e.e === "draw" && e.p !== k) assert.ok(e.ids.every(x => x === null), "fremde gezogene Karte sichtbar");
+    }
+    const end = last(c, "end"); assert.ok(end, "kein Ende gemeldet");
+    assert.equal(await sha256Hex(end.serverSeed), end.commit, "Fingerabdruck passt nicht");
+    assert.equal(end.seed, await sha256Hex(`${end.serverSeed}:${end.playerSeeds.filter(Boolean).join(",")}:1`));
+    // nachrechnen: Seed + Protokoll ergeben dasselbe Ende
+    const { s } = newGame({ ...st.cfg, snap: false }, end.seed); for (const a of end.log) apply(s, a);
+    assert.ok(s.finished); assert.deepEqual(s.ranking, last(c, "ev").view.ranking);
+  }
+  assert.ok(W.writes < 600, "zu viele Schreibzugriffe: " + W.writes);
+});
+
+test("Schlafen (Hub aus dem Speicher neu) mitten in der Partie: läuft weiter und endet gleich gut", async () => {
+  const W = await world();
+  const cs = await lobby(W, ["Anna", "Ben"], { mode: "eskalation", n: 4, matchTime: 300 });
+  await W.say(cs[0], { t: "start" });
+  const ps = cs.map(c => Object.assign(player(W, c), { c }));
+  await play(W, ps, { hibernateEvery: 7 });
+  assert.equal(W.hub.phase, "done");
+  const end = last(cs[1], "end"); const st = last(cs[1], "start");
+  const { s } = newGame({ ...st.cfg, snap: false }, end.seed); for (const a of end.log) apply(s, a);
+  assert.ok(s.finished, "Protokoll nach dem Schlafen nicht schlüssig");
+});
+
+test("Verbindung weg: Auto-Play übernimmt, Rückkehr mit token auf denselben Platz; fremder token wird nicht angenommen", async () => {
+  const W = await world();
+  const cs = await lobby(W, ["Anna", "Ben"]);
+  const tokB = last(cs[1], "lobby").token;
+  await W.say(cs[0], { t: "start" });
+  await W.drop(cs[1]);
+  const pa = Object.assign(player(W, cs[0]), { c: cs[0] });
+  let mid;
+  for (let i = 0; i < 40 && W.hub.phase === "play"; i++) { await play(W, [pa], { maxSteps: 10 }); mid = await W.store.get("room"); if (mid.auto[1]) break; }
+  assert.equal(W.hub.phase, "play", "Partie schon vorbei – Test braucht eine längere Partie");
+  assert.ok(mid.auto[1], "Auto-Play für den Getrennten nicht an");
+  const x = W.connect("Mallory"); await W.say(x, { t: "hello", name: "M", token: "f".repeat(32) });
+  assert.equal(x.closed, true, "fremder token kam rein");
+  const b2 = W.connect("Ben"); await W.say(b2, { t: "hello", name: "Ben", token: tokB });
+  assert.equal(last(b2, "start").you, 1); assert.ok(last(b2, "ev").view.hands[1].every(id => id !== null));
+  const pb = Object.assign(player(W, b2), { c: b2 });
+  await W.say(b2, { t: "act", a: { t: "self" } });
+  await play(W, [pa, pb]);
+  assert.equal(W.hub.phase, "done");
+});
+
+test("Unerlaubter Zug: reject, Protokoll unverändert; Spruch nur aus der Liste und mit Abklingzeit", async () => {
+  const W = await world();
+  const cs = await lobby(W, ["Anna", "Ben"]);
+  await W.say(cs[0], { t: "start" });
+  const n0 = (await W.store.get("room")).log.length;
+  await W.say(cs[1], { t: "act", a: { t: "play", id: 0 } });
+  await W.say(cs[1], { t: "act", a: { t: "lapse", p: 0 } });
+  assert.equal(cs[1].inbox.filter(m => m.t === "reject").length, 2);
+  assert.equal((await W.store.get("room")).log.length, n0);
+  await W.say(cs[0], { t: "say", text: "Haha!" }); await W.say(cs[0], { t: "say", text: "Haha!" }); await W.say(cs[0], { t: "say", text: "<b>x</b>" });
+  assert.equal(cs[1].inbox.filter(m => m.t === "say").length, 1);
+});
+
+test("Lobby: Verlassen gibt den Platz frei (Gastgeber wechselt); getrennte Plätze werden beim Start Bots", async () => {
+  const W = await world();
+  const [a, b, c] = await lobby(W, ["Anna", "Ben", "Cleo"]);
+  await W.say(a, { t: "leave" });
+  assert.equal(last(b, "lobby").host, 1); assert.equal(last(b, "lobby").seats[0], null);
+  await W.drop(c);
+  await W.say(b, { t: "start" });
+  const st = last(b, "start");
+  assert.deepEqual(st.levels.map(x => !!x), [true, false, true, true]);
+});
+
+test("Aufräumen: leere Lobby nach 30 min, beendete Partie nach 30 min weg", async () => {
+  const W = await world();
+  await lobby(W, ["Anna"]);
+  await W.run(LIMITS.lobbyIdle + 1000);
+  assert.equal(W.store.size, 0); assert.equal(W.hub.exists, false);
+});

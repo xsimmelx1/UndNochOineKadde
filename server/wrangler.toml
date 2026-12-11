@@ -1,0 +1,17 @@
+# Online-Server für UNOK (Cloudflare Workers, Gratis-Tarif). Anleitung: server/README.md
+name = "unok-server"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+# Nur diese Seiten dürfen Räume anlegen und beitreten
+ORIGINS = "https://xsimmelx1.github.io,http://localhost:8765,http://127.0.0.1:8765"
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "GameRoom"
+
+# Gratis-Tarif: nur Durable Objects mit SQLite-Speicher
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["GameRoom"]
