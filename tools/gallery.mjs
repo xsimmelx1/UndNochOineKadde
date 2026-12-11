@@ -121,6 +121,7 @@ for (const [w, h, size] of SIZES) {
       await b.q(`location.hash = "raetsel"; true`); await sleep(700); await snap("raetsel"); await snap("raetsel-unten", { scrollBottom: true });
       await b.tap('[data-pz="zwei-1"]', { wait: 600 }); await snap("raetsel-tisch");
       await b.tap("[data-hint]", { wait: 400 }); await snap("raetsel-tipp");
+      await b.q(`location.hash = "lobby"; true`); await sleep(700); await b.tap("[data-quests]", { wait: 500 }); await snap("wochenaufgaben"); await b.tap("#modal [data-ok]", { wait: 300 });
     });
     for (const f of b.tapFails) findings.push(`${size} · Tippen: ${f}`);
     for (const e of b.realErrors()) findings.push(`${size} · Konsole: ${e}`);

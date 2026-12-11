@@ -5,6 +5,7 @@ import { levelOf, expFor, expNeed, recordGame, checkAchievements, ACHIEVEMENTS, 
 import { newGame, apply, team, handPoints } from "../engine/game.js";
 import { STAGES, stageName } from "../engine/bots.js";
 import { rateGame, pickStages, skillEdge, STAGE_ELO, SKILL } from "../engine/skill.js";
+import { questOf, refreshQuests, progressQuests } from "../engine/quests.js";
 import { PUZZLES, CHAPTERS, buildPuzzle, puzzleAct, hint as puzzleHint } from "../engine/puzzle.js";
 import { DAILY_DECK, DAILY_POINTS, dayKey, dailyFair, dailyNames, dailyScore, recordDaily, dailySummary } from "../engine/daily.js";
 import { randomHex, commitment, gameSeed } from "../engine/rng.js";
@@ -48,6 +49,7 @@ const ICON = {
   gift: `<svg viewBox="0 0 24 24" fill="none" stroke="#ffc23d" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="5" rx="1"/><path d="M5 13v8h14v-8M12 8v13M12 8c-2-4-6-4-6-1.5S9 8 12 8c3 0 6 0 6-1.5S14 4 12 8"/></svg>`,
   coins: `<svg viewBox="0 0 24 24" fill="none" stroke="#9ff5c8" stroke-width="2" stroke-linecap="round"><ellipse cx="9" cy="7" rx="6" ry="3"/><path d="M3 7v4c0 1.7 2.7 3 6 3s6-1.3 6-3V7"/><path d="M9 17c0 1.7 2.7 3 6 3s6-1.3 6-3v-4c0-1.7-2.7-3-6-3"/></svg>`,
   puzzle: `<svg viewBox="0 0 24 24" fill="none" stroke="#9ef0c4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h4a2 2 0 1 1 4 0h4v4a2 2 0 1 1 0 4v4H4v-4a2 2 0 1 0 0-4z"/></svg>`,
+  flag: `<svg viewBox="0 0 24 24" fill="none" stroke="#ffd56a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></svg>`,
   shield: `<svg viewBox="0 0 24 24" fill="none" stroke="#f7a8ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg>`,
 };
 
@@ -131,7 +133,8 @@ function whenText(t) {
 }
 function lobby() {
   topbar(); warmCards();
-  const L = lvl(), sup = supplyState(P.wallet), day = dailyState(P.wallet);
+  if (refreshQuests(P.quests, questCtx())) save();
+  const L = lvl(), sup = supplyState(P.wallet), day = dailyState(P.wallet), qOpen = P.quests.slots.filter(x => !x.done), qNext = qOpen.map(x => [x, questOf(x.k)]).sort((a, b) => b[0].p / b[1].goal - a[0].p / a[1].goal)[0];
   const modes = Object.entries(MODES).map(([k, m]) => {
     const [g, cards] = MODE_ART[k], lock = L.level < m.level;
     return `<button class="mode ${lock ? "locked" : ""}" data-mode="${k}" style="--m1:${g[0]};--m2:${g[1]}">
@@ -148,6 +151,7 @@ function lobby() {
       <button class="trobox" data-go="trophaeen">${ICON.cup}<b>${fmt(P.trophies.cur)}</b><small>${medalOf(P.trophies.best) || "Trophäen"}</small></button></div>
     <div class="gifts">
       <button class="gift ${day.can && unlocked(L.level, "daily") ? "on" : ""}" data-daily>${ICON.gift}<b>Tagesbonus</b><small>${!unlocked(L.level, "daily") ? "ab Level 3" : day.can ? `Tag ${day.day}: +${day.amount} Chips abholen` : "heute schon abgeholt"}</small></button>
+      <button class="gift quest" data-quests>${ICON.flag}<b>Wochenaufgaben</b><small>${qNext ? `${QUEST_SLOTS_DONE()}/3 erledigt · ${qNext[1].short} ${qNext[0].p}/${qNext[1].goal}` : "alle 3 erledigt – neue ab Montag"}</small></button>
       <button class="gift ${sup.eligible ? "on" : ""}" data-supply>${ICON.coins}<b>Nachschub</b><small>${sup.eligible ? `+${SUPPLY.amount} Chips abholen` : P.wallet.chips < SUPPLY.below ? "wieder " + whenText(sup.nextAt) : `unter ${SUPPLY.below} Chips: +${SUPPLY.amount} (${sup.left}× frei)`}</small></button>
     </div>
     <h2 class="lb-h">Spielen</h2><div class="modes">${modes}</div>
@@ -172,6 +176,7 @@ function lobby() {
     const got = claimDaily(P.wallet); if (!got) return;
     save(); snd("chip", { sub: "gift" }); fx.confetti({ n: 40, chips: true, x: e.clientX, y: e.clientY }); lobby();
   };
+  s.querySelector("[data-quests]").onclick = questSheet;
   s.querySelector("[data-supply]").onclick = e => {
     const got = claimSupply(P.wallet); if (!got) return;
     save(); snd("chip", { sub: "gift" }); fx.confetti({ n: 40, chips: true, x: e.clientX, y: e.clientY }); lobby();
@@ -248,12 +253,35 @@ function solvedPuzzle(pz) {
   P.puzzles.solved[pz.id] = { hint: (was ? was.hint : true) && PZ.hinted, t: was?.t || Date.now() };   // einmal ohne Tipp gelöst bleibt ★
   P.stats.puzzles = Object.keys(P.puzzles.solved).length;
   P.stats.puzzlesClean = Object.values(P.puzzles.solved).filter(x => !x.hint).length;
+  const quests = was ? [] : questEvent({ t: "puzzle" });
   const achs = checkAchievements(P); for (const a of achs) P.wallet.chips += a.reward;
   save();
   PZ.st = "won";
-  PZ.msg = `<b>Geschafft!</b> ${PZ.hinted ? "Mit Tipp gelöst – ohne Tipp gibt es den ★." : "Ohne Tipp – ★."}${achs.map(a => `<br>Erfolg: <b>${esc(a.name)}</b> · +${a.reward} Chips`).join("")}`;
+  PZ.msg = `<b>Geschafft!</b> ${PZ.hinted ? "Mit Tipp gelöst – ohne Tipp gibt es den ★." : "Ohne Tipp – ★."}${quests.map(q => `<br>Wochenaufgabe: <b>${esc(q.text)}</b> · +${q.reward} Chips`).join("")}${achs.map(a => `<br>Erfolg: <b>${esc(a.name)}</b> · +${a.reward} Chips`).join("")}`;
   snd("win"); fx.confetti({ n: 70 });
   puzzleView(pz.id);
+}
+
+// ---------- Wochenaufgaben ----------
+const questCtx = () => ({ modes: Object.values(MODES).filter(m => lvl().level >= m.level).length, daily: lvl().level >= MODES.tagesdeck.level,
+  puzzlesLeft: PUZZLES.length - Object.keys(P.puzzles.solved).length });
+const QUEST_SLOTS_DONE = () => P.quests.slots.filter(x => x.done).length;
+function questEvent(ev) {
+  const done = progressQuests(P.quests, ev);
+  for (const d of done) P.wallet.chips += d.reward;
+  P.stats.questsDone = P.quests.done;
+  return done;
+}
+function questSheet() {
+  if (refreshQuests(P.quests, questCtx())) save();
+  const sh = modal.open(`<h2>Wochenaufgaben</h2>
+    <p>Drei kleine Ziele. <b>Sie verfallen nicht</b>: Was du nicht schaffst, bleibt einfach stehen. Jeden Montag gibt es für erledigte Aufgaben neue. Die Chips bekommst du sofort beim Erreichen.</p>
+    <div class="qs">${P.quests.slots.map(x => { const d = questOf(x.k), pct = Math.round(x.p / d.goal * 100);
+      return `<div class="q ${x.done ? "done" : ""}"><div class="q-t"><b>${esc(d.text(d.goal))}</b><small>${x.done ? "✓ geschafft – neue Aufgabe ab Montag" : `${x.p} / ${d.goal}`}</small></div>
+        <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="${d.goal}" aria-valuenow="${x.p}"><i style="width:${pct}%"></i></div><span class="q-r">+${d.reward}</span></div>`; }).join("")}</div>
+    <p class="muted" style="font-size:13px;margin:10px 0 0">Bisher geschafft: ${P.quests.done}</p>
+    <button class="btn gold" data-ok style="width:100%;margin-top:12px">Alles klar</button>`, { center: true });
+  sh.querySelector("[data-ok]").onclick = () => modal.close();
 }
 
 // ---------- Tagesdeck ----------
@@ -462,6 +490,9 @@ function finishGame(s) {
   const wonGame = !(resigned && !s.out[0]) && (teams ? teamWon : place === 0);
   const tro = applyTrophies(P.trophies, { m: t.m, won: wonGame, place, n, teams });
   for (const r of tro.road) P.wallet.chips += r.reward;
+  // Wochenaufgaben: nur gezählte, nicht aufgegebene Partien
+  const quests = count && !(resigned && !s.out[0]) ? questEvent({ t: "game", won: wonGame, place, teams, mode: run.mode, m: t.m, daily: !!daily?.counted,
+    specials: me.specials, calls: me.calls, catches: me.catches, maxHand: me.maxHand }) : [];
   const achs = checkAchievements(P);
   for (const a of achs) P.wallet.chips += a.reward;
   const h = P.stats.history.at(-1); if (count && h) h.chips = P.wallet.chips;   // Verlauf mit dem Stand nach Belohnungen
@@ -471,14 +502,14 @@ function finishGame(s) {
   P.fair = P.fair.slice(0, 20);
   save();
   // Ergebnis erscheint auf dem Eintrag vor dem Tisch (Lobby/Turnier): kein Tisch im Verlauf, keine wirkungslosen „Zurück“-Drücke
-  const data = { s, st, run, t, before, gain, Lb, La, unlocks, achs, won, place, tour, tro, skill, daily };
+  const data = { s, st, run, t, before, gain, Lb, La, unlocks, achs, won, place, tour, tro, skill, daily, quests };
   if (tischPushed && location.hash === "#tisch") {
     tischPushed = false; pendingResult = data; history.back();
     setTimeout(() => { if (pendingResult === data) { pendingResult = null; history.replaceState(null, "", "#lobby"); results(data); } }, 600);
   } else { tischPushed = false; if (location.hash === "#tisch") history.replaceState(null, "", "#lobby"); results(data); }
 }
 
-function results({ s, st, run, t, before, gain, Lb, La, unlocks, achs, won, place, tour, tro, skill, daily }) {
+function results({ s, st, run, t, before, gain, Lb, La, unlocks, achs, won, place, tour, tro, skill, daily, quests = [] }) {
   topbar();
   const n = s.hands.length, teams = !!s.cfg.teams;
   const title = s.endReason === "resign" && !s.out[0] ? "Aufgegeben" : won ? (teams ? "Team-Sieg!" : "Gewonnen!") : teams ? "Team verloren" : `${place + 1}. Platz`;
@@ -496,6 +527,7 @@ function results({ s, st, run, t, before, gain, Lb, La, unlocks, achs, won, plac
     ${daily ? `<div class="dd-res"><b>Tagesdeck: ${daily.score} Punkte</b> <small>${daily.counted ? (P.daily.best?.day === daily.key && P.daily.best.score === daily.score && Object.keys(P.daily.days).length > 1 ? "gewertet · neuer Rekord!" : "gewertet") : "Übung – gewertet bleibt " + (P.daily.days[daily.key]?.score ?? 0)}</small>${daily.counted ? `<button class="btn ghost small" data-share>Teilen</button>` : ""}</div>` : ""}
     <div class="unlocks">${unlocks.map(u => `<div class="unlock">Neu frei: <b>${esc(u.what)}</b></div>`).join("")}
       ${tro.road.map(r => `<div class="unlock">Trophäenstraße: <b>${fmt(r.at)}</b>${r.medal ? ` – Medaille <b>${r.medal}</b>` : ""} · +${fmt(r.reward)} Chips</div>`).join("")}
+      ${quests.map(q => `<div class="unlock">Wochenaufgabe geschafft: <b>${esc(q.text)}</b> · +${q.reward} Chips</div>`).join("")}
       ${achs.map(a => `<div class="unlock">Erfolg: <b>${esc(a.name)}</b> – ${esc(a.desc)} · +${a.reward} Chips</div>`).join("")}
       ${tour ? `<div class="unlock">Turnier: ${tour.phase === "done" ? (tour.place != null ? `Platz ${tour.place + 1}` : tour.out === "semi" ? "im Halbfinale ausgeschieden" : "ausgeschieden") + (tour.prize ? ` · +${fmt(tour.prize)} Chips` : "") : `${tourneyLabel(tour)} · ${tour.score} Punkte`}</div>` : ""}</div>
     </div>
@@ -596,7 +628,7 @@ function regeln() {
     <p>Platz 1 bekommt die Hälfte (abgerundet) plus Bonus: 1,5 × (Punkte Platz 2 − Punkte Platz 1), mindestens 20, höchstens 0,25 × max(P3 + P4 − 2·P1, 100) – jeweils × M. Platz 2 bekommt den Rest. Teams (Paartisch, Nachbarteam): Jeder Verlierer zahlt die Teampunkte × M (mind. ${MIN_LOSS.team} × M), das Siegerteam teilt.</p>
     <p>Dazu zahlt jeder die Gebühr ${FEE_FACTOR} × M. Gegen gleich starke Gegner verliert man also im Schnitt genau die Gebühr – mehr nicht.</p>
     ${lad("Grundspiel-Tische", LADDERS.grund)}${lad("Doppeldeck-Tische", LADDERS.doppel)}
-    <h3>Chips</h3><p>Start: ${START_CHIPS} Chips. Nachschub: unter ${SUPPLY.below} Chips gibt es ${SUPPLY.amount}, höchstens ${SUPPLY.perDay}× in 24 Stunden. Tagesbonus ab Level 3: ${DAILY.join(" / ")} (Tag 1–7, dann von vorn, ohne Zurücksetzen). Chips sind Spielgeld: nicht kaufbar, nicht auszahlbar.</p>
+    <h3>Chips</h3><p>Start: ${START_CHIPS} Chips. Nachschub: unter ${SUPPLY.below} Chips gibt es ${SUPPLY.amount}, höchstens ${SUPPLY.perDay}× in 24 Stunden. Tagesbonus ab Level 3: ${DAILY.join(" / ")} (Tag 1–7, dann von vorn, ohne Zurücksetzen). Chips sind Spielgeld: nicht kaufbar, nicht auszahlbar. Wochenaufgaben: drei kleine Ziele mit Chips als Belohnung; sie verfallen nicht, nur erledigte werden montags ersetzt.</p>
     <h3>Erfahrung & Level</h3><p>EXP je Partie: Vierertisch ${EXP_FFA[4].join(" / ")} nach Platz, Teams ${EXP_TEAM.win} (Sieg) / ${EXP_TEAM.lose}. Nächstes Level braucht max(8 + 4·L, 10·L − 30) EXP.</p>
     <table class="t"><tr><th>Level</th><th>Freischaltung</th></tr>${UNLOCKS.map(u => `<tr><td>${u.level}</td><td>${esc(u.what)}</td></tr>`).join("")}</table>
     <h3>Trophäen</h3><p>Nur an Tischen mit Einsatz. Sieg: +${TROPHY.win}, der erste Sieg des Tages (UTC) zählt doppelt. Tisch-Bonus: Spielst du mindestens am Mindest-Multiplikator für deinen Stand, gibt es +2, je Verdopplung darüber +2 mehr, höchstens +${TROPHY.bonusMax}. Mindest-Multiplikator: ${BONUS_MIN.map(([mx, mm]) => (mx === Infinity ? "darüber" : "bis " + fmt(mx)) + " ×" + mm).join(", ")}.
@@ -752,7 +784,7 @@ function settings() {
     <input type="file" id="file" accept="application/json,.json" hidden>
     <h3>Über UNOK</h3><p><b>Datenschutz:</b> UNOK sammelt keine Daten, hat keine Werbung und kein Tracking. Es gibt kein Konto. Der Spielstand bleibt im Speicher dieses Browsers bzw. dieser App.</p>
     <p><b>Lizenzen:</b> Eigener Code und eigene Grafik. Schrift „Fredoka“ unter SIL Open Font License 1.1. Klänge: Aufnahmen von Kenney (kenney.nl) unter CC0.</p><p><button class="btn ghost small" data-lic>Lizenztexte anzeigen</button></p>
-    <p class="note">UNOK – UndNochOineKadde · Version 0.22.0</p>`);
+    <p class="note">UNOK – UndNochOineKadde · Version 0.23.0</p>`);
   s.querySelector("[data-lic]").onclick = async () => {
     let txt = "";
     for (const f of ["assets/LIZENZEN.txt", "assets/fonts/OFL.txt"]) { try { txt += (await (await fetch(f)).text()) + "\n\n"; } catch { /* offline ohne Cache */ } }
