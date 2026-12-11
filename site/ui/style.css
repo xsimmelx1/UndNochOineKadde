@@ -1145,3 +1145,13 @@ h4.opt { margin: 12px 0 6px; font-size: 13.5px; font-weight: 600; color: var(--i
   .sheet.wide .su-gobox .facts > * { padding: 1px 0; }
   .sheet.wide .su-go { min-height: 44px; font-size: 17px; }
 }
+/* Tagesdeck */
+.dd-today, .dd-res { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 10px 0; padding: 10px 12px; border-radius: 14px;
+  background: rgba(255,194,61,.12); border: 1px solid rgba(255,194,61,.4); }
+.dd-res small { color: var(--ink3); flex: 1; }
+.dd-week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; height: 64px; margin: 8px 0; }
+.dd-day { position: relative; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; border-radius: 8px; background: rgba(0,0,0,.22); overflow: hidden; }
+.dd-day i { position: absolute; left: 0; right: 0; bottom: 0; background: linear-gradient(#c8923f, #7a5220); }
+.dd-day.win i { background: linear-gradient(#ffd56a, #e09a1f); }
+.dd-day small { position: relative; font-size: 11px; font-weight: 700; padding-bottom: 2px; text-shadow: 0 1px 2px rgba(0,0,0,.6); }
+.dd-day.today { outline: 2px solid var(--gold); outline-offset: -2px; }

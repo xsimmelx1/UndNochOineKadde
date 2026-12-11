@@ -5,6 +5,7 @@ import { levelOf, expFor, expNeed, recordGame, checkAchievements, ACHIEVEMENTS, 
 import { newGame, apply, team, handPoints } from "../engine/game.js";
 import { STAGES, stageName } from "../engine/bots.js";
 import { rateGame, pickStages, skillEdge, STAGE_ELO, SKILL } from "../engine/skill.js";
+import { DAILY_DECK, DAILY_POINTS, dayKey, dailyFair, dailyNames, dailyScore, recordDaily, dailySummary } from "../engine/daily.js";
 import { randomHex, commitment, gameSeed } from "../engine/rng.js";
 import { buildDeck, KIND_NAMES, KIND_HELP, cardPoints } from "../engine/cards.js";
 import { cardSvg, LOGO_SVG, PAL, installDefs } from "./cardart.js";
@@ -26,6 +27,7 @@ const lvl = () => levelOf(P.exp);
 const BOTS = ["Ada", "Bo", "Cem", "Dana", "Emil", "Fia", "Gus", "Hanna", "Ivo", "Juna", "Kai", "Lio"];
 const MODE_ART = {
   grund: [["#7b5cff", "#4528c9"], [{ k: "n", c: 0, v: 7 }, { k: "n", c: 3, v: 2 }]],
+  tagesdeck: [["#ffc23d", "#c4621a"], [{ k: "n", c: 1, v: 1 }, { k: "w", c: -1 }]],
   tag: [["#f75fa8", "#7a3fd1"], [{ k: "n", c: 3, v: 0 }, { k: "n", c: 1, v: 7 }]],
   doppel: [["#ff7a59", "#d6336c"], [{ k: "clear", c: 1 }, { k: "w4", c: -1 }]],
   paar: [["#19b884", "#0b7a72"], [{ k: "d2", c: 2 }, { k: "n", c: 2, v: 5 }]],
@@ -132,7 +134,7 @@ function lobby() {
     return `<button class="mode ${lock ? "locked" : ""}" data-mode="${k}" style="--m1:${g[0]};--m2:${g[1]}">
       ${lock ? `<span class="lock">ab Level ${m.level}</span>` : ""}
       <div class="art">${cards.map((c, i) => `<div class="mini" style="right:${8 + i * 26}px;top:${10 + i * 6}px;transform:rotate(${i ? -14 : 12}deg)">${cardSvg({ v: 0, ...c })}</div>`).join("")}</div>
-      <b>${m.name}</b><small>${k === "woche" ? "Diese Woche: " + WEEKLY[weekIndex()].name : k === "tag" ? `${DAY_NAMES[dayIndex()]}: ${DAY_RULES[dayIndex()].name}` : m.short}</small></button>`;
+      <b>${m.name}</b><small>${m.dailyDeck ? dailyLobbyText() : k === "woche" ? "Diese Woche: " + WEEKLY[weekIndex()].name : k === "tag" ? `${DAY_NAMES[dayIndex()]}: ${DAY_RULES[dayIndex()].name}` : m.short}</small></button>`;
   }).join("");
   const s = screen(`<div class="lobby">
     ${P.running ? `<button class="hero resume" data-resume style="width:100%;margin-bottom:10px;border-color:rgba(255,194,61,.6)"><div class="grow" style="text-align:left"><b>Partie läuft</b><br><small>${P.running.tourney ? "Turnier – " + tourneyLabel(P.tourney) : esc(MODES[P.running.mode]?.name)} – tippen zum Fortsetzen</small></div><span class="btn gold small">Weiter</span></button>` : ""}
@@ -157,6 +159,7 @@ function lobby() {
   s.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => {
     const m = MODES[b.dataset.mode];
     if (L.level < m.level) { fx.shake(b); fx.toast(`${m.name} wird mit Level ${m.level} frei.`); return; }
+    if (m.dailyDeck) return dailySheet();
     setupSheet(b.dataset.mode);
   });
   s.querySelector("[data-resume]")?.addEventListener("click", () => go("tisch"));
@@ -169,6 +172,33 @@ function lobby() {
     const got = claimSupply(P.wallet); if (!got) return;
     save(); snd("chip", { sub: "gift" }); fx.confetti({ n: 40, chips: true, x: e.clientX, y: e.clientY }); lobby();
   };
+}
+
+// ---------- Tagesdeck ----------
+const dateDe = key => new Date(key + "T12:00:00Z").toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "numeric", timeZone: "UTC" });
+const placeText = r => r.place === 0 ? "gewonnen" : `Platz ${r.place + 1}`;
+function dailyLobbyText() { const r = P.daily.days[dayKey()]; return r ? `Heute: ${placeText(r)} · ${r.score} Punkte` : "Heute noch offen – ein Deck für alle"; }
+function dailyShareText(key, r) {
+  return `UNOK Tagesdeck ${new Date(key + "T12:00:00Z").toLocaleDateString("de-DE", { timeZone: "UTC" })}: ${placeText(r)}, ${r.score} Punkte. Gleiches Deck für alle – schaffst du mehr?`;
+}
+async function shareText(btn, text) {
+  try { if (navigator.share) { await navigator.share({ text }); return; } } catch (e) { if (e?.name === "AbortError") return; }
+  try { await navigator.clipboard.writeText(text); btn.textContent = "Kopiert ✓"; } catch { btn.textContent = "Teilen geht hier nicht"; }
+}
+function dailySheet() {
+  if (P.running) return runningSheet();
+  const key = dayKey(), sm = dailySummary(P.daily, key), names = dailyNames(key, BOTS);
+  const wk = sm.week.map(x => `<div class="dd-day ${x.r ? (x.r.place === 0 ? "win" : "on") : ""} ${x.key === key ? "today" : ""}" title="${x.key}"><i style="height:${x.r ? Math.max(8, Math.min(100, x.r.score / 2)) : 0}%"></i><small>${new Date(x.key + "T12:00:00Z").toLocaleDateString("de-DE", { weekday: "short", timeZone: "UTC" }).slice(0, 2)}</small></div>`).join("");
+  const sh = modal.open(`<h2>Tagesdeck · ${dateDe(key)}</h2>
+    <p>Heute spielen alle mit <b>demselben Deck</b> gegen dieselben Bots: ${names.map((nm, i) => `${esc(nm)} (${stageName(DAILY_DECK.stages[i])})`).join(", ")}. Grundspiel, 7 Karten, 3-Minuten-Uhr. <b>Gewertet wird dein erster Versuch</b> – danach darfst du üben.</p>
+    ${sm.today ? `<div class="dd-today"><b>Heute: ${placeText(sm.today)} · ${sm.today.score} Punkte</b><button class="btn ghost small" data-share>Ergebnis teilen</button></div>` : ""}
+    <div class="dd-week" aria-label="Letzte 7 Tage">${wk}</div>
+    <p class="hint-s">Punkte: Sieg = ${DAILY_POINTS.win} + Handpunkte der Gegner · Platz 2 = ${DAILY_POINTS.place[1]} · Platz 3 = ${DAILY_POINTS.place[2]} · Platz 4 = 0. Aufgeben = 0.
+      ${sm.played ? `<br>Bisher: ${sm.played} Tag${sm.played === 1 ? "" : "e"} gespielt, ${sm.wins} gewonnen, Schnitt ${sm.avg}, Rekord ${sm.best.score} (${new Date(sm.best.day + "T12:00:00Z").toLocaleDateString("de-DE", { timeZone: "UTC" })}).` : ""} Verpasste Tage kosten nichts.</p>
+    <div class="row"><button class="btn ghost" style="flex:1" data-close>Zurück</button><button class="btn gold" style="flex:1.4" data-play>${sm.today ? "Üben (zählt nicht)" : "Spielen"}</button></div>`, { center: true });
+  sh.querySelector("[data-close]").onclick = () => modal.close();
+  sh.querySelector("[data-share]")?.addEventListener("click", e => shareText(e.currentTarget, dailyShareText(key, sm.today)));
+  sh.querySelector("[data-play]").onclick = () => { modal.close(); begin({ modeKey: DAILY_DECK.mode, daily: key }); };
 }
 
 // ---------- Tischwahl ----------
@@ -254,21 +284,24 @@ function resignRunning() {
 }
 let starting = false;
 async function begin(o) { if (starting) return; starting = true; try { await beginInner(o); } finally { starting = false; } }
-async function beginInner({ modeKey, tableIdx = 0, house = {}, specials = [], bots = "gemischt", playerSeed = "", tourney = false }) {
+async function beginInner({ modeKey, tableIdx = 0, house = {}, specials = [], bots = "gemischt", playerSeed = "", tourney = false, daily = null }) {
   if (P.running) return runningSheet();
   const lad = MODES[modeKey].ladder ? LADDERS[MODES[modeKey].ladder] : null, L = lvl().level;
   if (L < MODES[modeKey].level) return;
   if (lad && (!lad[tableIdx] || lad[tableIdx].level > L || !canEnter(P.wallet, lad[tableIdx]))) tableIdx = 0;
-  const fair = pendingFair || await freshFair(); pendingFair = null;
-  const pseed = playerSeed || randomHex(8);
-  const gameNo = ++P.gameNo;
+  // Tagesdeck: Seed aus dem Datum (für alle gleich, offen nachrechenbar), feste Bots und Namen, feste Uhr
+  const dd = daily ? dailyFair(daily) : null;
+  const fair = dd ? { serverSeed: dd.serverSeed, commit: await commitment(dd.serverSeed) } : pendingFair || await freshFair(); pendingFair = null;
+  const pseed = dd ? dd.playerSeed : playerSeed || randomHex(8);
+  const gameNo = dd ? dd.gameNo : ++P.gameNo;
   const seed = await gameSeed(fair.serverSeed, pseed, gameNo);
   const start = (gameNo * 5) % BOTS.length;
-  const botNames = [0, 1, 2].map(i => BOTS[(start + i * 4) % BOTS.length]);
-  const levels = botLevels(bots, 4, gameNo);
+  const botNames = dd ? dailyNames(daily, BOTS) : [0, 1, 2].map(i => BOTS[(start + i * 4) % BOTS.length]);
+  const levels = dd ? [null, ...DAILY_DECK.stages] : botLevels(bots, 4, gameNo);
   const players = [{ name: P.name, bot: false }, ...botNames.map((nm, i) => ({ name: nm, bot: levels[i + 1] }))];
-  const cfg = buildConfig(modeKey, { house, specials, players, matchTime: tourney ? TOURNEY.time : P.settings.matchTime, handSize: tourney ? TOURNEY.hand : 0 });
-  P.running = { mode: modeKey, tableIdx, ladder: MODES[modeKey].ladder, cfg, seed, serverSeed: fair.serverSeed, commit: fair.commit, playerSeed: pseed, gameNo, chips0: P.wallet.chips, log: [], names: [P.name, ...botNames], levels: [P.settings.botLevel, ...levels.slice(1)], tourney, started: Date.now() };
+  const cfg = buildConfig(modeKey, { house, specials, players, matchTime: dd ? DAILY_DECK.matchTime : tourney ? TOURNEY.time : P.settings.matchTime, handSize: tourney ? TOURNEY.hand : 0 });
+  P.running = { mode: modeKey, tableIdx, ladder: MODES[modeKey].ladder, cfg, seed, serverSeed: fair.serverSeed, commit: fair.commit, playerSeed: pseed, gameNo, chips0: P.wallet.chips, log: [], names: [P.name, ...botNames], levels: [P.settings.botLevel, ...levels.slice(1)], tourney, started: Date.now(),
+    ...(dd ? { daily, counted: !P.daily.days[daily] } : {}) };
   save();
   go("tisch");
 }
@@ -281,8 +314,8 @@ function openTable() {
   const t = tableOf(run), m = MODES[run.mode], cap = Math.min(maxLoss(t), run.chips0 ?? P.wallet.chips);
   startTable({
     cfg: run.cfg, seed: run.seed, resumeLog: run.log, clockLeft: run.clockLeft, names: run.names, levels: run.levels, settings: P.settings,
-    title: run.tourney ? `Turnier – ${tourneyLabel(P.tourney)}` : m.name, sub: t.m ? `×${t.m} · Gebühr ${fmt(fee(t.m))} · max. −${fmt(cap)}` : "ohne Einsatz",
-    resignNote: run.tourney ? "Aufgeben zählt im Turnier als letzter Platz." : t.m ? `Aufgeben zählt als letzter Platz und kostet bis zu ${fmt(cap)} Chips.` : "Aufgeben zählt als letzter Platz (ohne Erfahrung).",
+    title: run.tourney ? `Turnier – ${tourneyLabel(P.tourney)}` : m.name, sub: run.daily ? (run.counted ? "gewertet – erster Versuch heute" : "Übung – zählt nicht") : t.m ? `×${t.m} · Gebühr ${fmt(fee(t.m))} · max. −${fmt(cap)}` : "ohne Einsatz",
+    resignNote: run.daily && run.counted ? "Aufgeben zählt als heutiger Versuch mit 0 Punkten." : run.tourney ? "Aufgeben zählt im Turnier als letzter Platz." : t.m ? `Aufgeben zählt als letzter Platz und kostet bis zu ${fmt(cap)} Chips.` : "Aufgeben zählt als letzter Platz (ohne Erfahrung).",
     onAction: s => { run.log = s.log; run.clockLeft = tableClock(); save(); },
     // Seite wird verlassen/verdeckt: nur die Restzeit sichern – und nur, wenn im Speicher noch genau diese Partie liegt
     // (sonst überschriebe ein alter Tab einen neueren Stand)
@@ -328,6 +361,15 @@ function finishGame(s) {
     skill = { r: nx.r, delta: nx.delta };
     P.skill = { r: nx.r, n: nx.n, hist: nx.hist };
   }
+  // Tagesdeck: erster Versuch des Tages zählt – auch aufgegeben (0 Punkte); Übungspartien danach nicht
+  let daily = null;
+  if (run.daily) {
+    const score = dailyScore({ place, handPts: points, resigned: resigned && !s.out[0] }), res = { score, place };
+    const day = run.counted ? recordDaily(P.daily, run.daily, res) : { d: P.daily, counted: false };
+    P.daily = day.d;
+    if (day.counted) { P.stats.dailyPlayed++; if (place === 0 && !resigned) P.stats.dailyWins++; P.stats.dailyBest = Math.max(P.stats.dailyBest, score); }
+    daily = { key: run.daily, ...res, counted: day.counted };
+  }
   let tour = null;
   if (run.tourney && P.tourney) {
     P.tourney = tourneyResult(P.tourney, place);
@@ -347,14 +389,14 @@ function finishGame(s) {
   P.fair = P.fair.slice(0, 20);
   save();
   // Ergebnis erscheint auf dem Eintrag vor dem Tisch (Lobby/Turnier): kein Tisch im Verlauf, keine wirkungslosen „Zurück“-Drücke
-  const data = { s, st, run, t, before, gain, Lb, La, unlocks, achs, won, place, tour, tro, skill };
+  const data = { s, st, run, t, before, gain, Lb, La, unlocks, achs, won, place, tour, tro, skill, daily };
   if (tischPushed && location.hash === "#tisch") {
     tischPushed = false; pendingResult = data; history.back();
     setTimeout(() => { if (pendingResult === data) { pendingResult = null; history.replaceState(null, "", "#lobby"); results(data); } }, 600);
   } else { tischPushed = false; if (location.hash === "#tisch") history.replaceState(null, "", "#lobby"); results(data); }
 }
 
-function results({ s, st, run, t, before, gain, Lb, La, unlocks, achs, won, place, tour, tro, skill }) {
+function results({ s, st, run, t, before, gain, Lb, La, unlocks, achs, won, place, tour, tro, skill, daily }) {
   topbar();
   const n = s.hands.length, teams = !!s.cfg.teams;
   const title = s.endReason === "resign" && !s.out[0] ? "Aufgegeben" : won ? (teams ? "Team-Sieg!" : "Gewonnen!") : teams ? "Team verloren" : `${place + 1}. Platz`;
@@ -369,6 +411,7 @@ function results({ s, st, run, t, before, gain, Lb, La, unlocks, achs, won, plac
     ${t.m ? `<div class="trores ${tro.delta > 0 ? "pos" : tro.delta < 0 ? "neg" : ""}">${ICON.cup}<b>${tro.delta > 0 ? "+" : ""}${tro.delta}</b> <span>Trophäen · jetzt ${fmt(P.trophies.cur)}</span>
       <small>${tro.delta > 0 ? `Sieg +${TROPHY.win}${tro.first ? " · erster Sieg heute ×2" : ""}${tro.bonus ? ` · Tisch-Bonus +${tro.bonus}` : ""}` : tro.loss ? `Niederlage −${tro.loss}${tro.floor ? ` · unter ${fmt(tro.floor)} fällst du nicht mehr` : ""}` : tro.floor && P.trophies.cur === tro.floor && place > 1 ? `Stufe ${fmt(tro.floor)} ist gesichert` : "Platz 2: keine Trophäen verloren"}</small></div>` : ""}
     <p><b>+${gain} EXP</b> · Level ${L.level}${La > Lb ? " – Aufstieg!" : ""}${skill ? ` · Spielstärke ${fmt(Math.round(skill.r))} <small class="${Math.round(skill.delta) >= 0 ? "pos" : "neg"}">(${Math.round(skill.delta) >= 0 ? "+" : "−"}${Math.abs(Math.round(skill.delta))})</small>` : ""}</p><div class="bar"><i style="width:${(L.into / L.need * 100).toFixed(0)}%"></i></div>
+    ${daily ? `<div class="dd-res"><b>Tagesdeck: ${daily.score} Punkte</b> <small>${daily.counted ? (P.daily.best?.day === daily.key && P.daily.best.score === daily.score && Object.keys(P.daily.days).length > 1 ? "gewertet · neuer Rekord!" : "gewertet") : "Übung – gewertet bleibt " + (P.daily.days[daily.key]?.score ?? 0)}</small>${daily.counted ? `<button class="btn ghost small" data-share>Teilen</button>` : ""}</div>` : ""}
     <div class="unlocks">${unlocks.map(u => `<div class="unlock">Neu frei: <b>${esc(u.what)}</b></div>`).join("")}
       ${tro.road.map(r => `<div class="unlock">Trophäenstraße: <b>${fmt(r.at)}</b>${r.medal ? ` – Medaille <b>${r.medal}</b>` : ""} · +${fmt(r.reward)} Chips</div>`).join("")}
       ${achs.map(a => `<div class="unlock">Erfolg: <b>${esc(a.name)}</b> – ${esc(a.desc)} · +${a.reward} Chips</div>`).join("")}
@@ -379,7 +422,8 @@ function results({ s, st, run, t, before, gain, Lb, La, unlocks, achs, won, plac
   if (La > Lb) setTimeout(() => snd("level"), 700);
   if (t.m) { fx.countUp(scr.querySelector("#gainv"), 0, st.delta[0], 900, v => (v >= 0 ? "+" : "") + fmt(v)); fx.countUp(scr.querySelector("#balv"), before, P.wallet.chips, 1200); setTimeout(() => snd("chip"), 300); }
   scr.querySelector("[data-verify]").onclick = async () => { const r = await verify(P.fair[0]); scr.querySelector("#vres").innerHTML = verifyText(r); };
-  scr.querySelector("[data-again]").onclick = () => { if (run.tourney) return go("turnier"); setupSheet(run.mode, { table: run.tableIdx }); };
+  scr.querySelector("[data-again]").onclick = () => { if (run.tourney) return go("turnier"); if (run.daily) return dailySheet(); setupSheet(run.mode, { table: run.tableIdx }); };
+  scr.querySelector(".dd-res [data-share]")?.addEventListener("click", e => shareText(e.currentTarget, dailyShareText(daily.key, daily)));
 }
 
 // ---------- Fairness ----------
@@ -405,10 +449,11 @@ function fairness() {
       <p><b>2. Dein Seed:</b> Du kannst eigenen Text beisteuern. Gemischt wird mit SHA-256(geheimer Seed : dein Seed : Partie-Nr.).</p>
       <p><b>3. Nach der Partie:</b> Der geheime Seed wird offengelegt. „Nachrechnen“ mischt neu und spielt alle Züge nach.</p>
       <p><b>Bots</b> sehen nur ihre Hand, die offenen Karten und die Kartenzahlen – und merken sich höchstens, was alle am Tisch gesehen haben. Es gibt keine Kopplung an dein Guthaben, keine Werbung und keine Käufe.</p>
+      <p><b>Tagesdeck:</b> Hier ist der Seed kein Geheimnis, sondern das Datum („UNOK-Tagesdeck:JJJJ-MM-TT“). So bekommt jeder am selben Tag dasselbe Deck und dieselben Bot-Würfe – auch die App kann es für dich nicht ändern.</p>
       <p><b>Passende Gegner</b> (wenn du sie wählst): Vor der Partie werden die Bot-Stufen nach deiner offenen Spielstärke gewählt. Deck, Mischen und Ablauf bleiben davon unberührt, und während der Partie wird nichts nachgesteuert.</p>
     </div>
     <h3>Letzte Partien</h3>
-    ${P.fair.length ? P.fair.map((r, i) => `<div class="rank"><div class="nm">${esc(MODES[r.mode]?.name)} · Nr. ${esc(r.gameNo)}<small>${new Date(r.t).toLocaleString("de-DE")} · Platz ${r.ranking.indexOf(0) + 1}</small><div class="hash" style="margin-top:4px">${esc(r.commit)}</div><p data-res="${i}" style="font-size:13px"></p></div><button class="btn ghost small" data-v="${i}">Prüfen</button></div>`).join("") : `<p class="muted">Noch keine Partie gespielt.</p>`}`);
+    ${P.fair.length ? P.fair.map((r, i) => `<div class="rank"><div class="nm">${esc(MODES[r.mode]?.name)} · ${r.mode === "tagesdeck" ? esc(String(r.serverSeed).split(":")[1] || "") : "Nr. " + esc(r.gameNo)}<small>${new Date(r.t).toLocaleString("de-DE")} · Platz ${r.ranking.indexOf(0) + 1}</small><div class="hash" style="margin-top:4px">${esc(r.commit)}</div><p data-res="${i}" style="font-size:13px"></p></div><button class="btn ghost small" data-v="${i}">Prüfen</button></div>`).join("") : `<p class="muted">Noch keine Partie gespielt.</p>`}`);
   s.querySelectorAll("[data-v]").forEach(b => b.onclick = async () => { const i = +b.dataset.v; s.querySelector(`[data-res="${i}"]`).innerHTML = verifyText(await verify(P.fair[i])); });
 }
 
@@ -476,6 +521,7 @@ function regeln() {
       Niederlage (Letzter, verlorenes Team, Aufgeben): −(${TROPHY.lossBase} + 1 je ${TROPHY.lossPer} Trophäen), höchstens −${TROPHY.lossMax}; Platz 3 am Vierertisch die Hälfte, Platz 2 nichts. Unter die höchste erreichte Stufe der Trophäenstraße fällst du nie.</p>
     <table class="t"><tr><th>Stufe</th><th>Medaille</th><th class="r">Belohnung</th></tr>${ROAD.map(r => `<tr><td>${fmt(r.at)}</td><td>${r.medal || ""}</td><td class="r">${fmt(r.reward)} Chips</td></tr>`).join("")}</table>
     <h3>Tagesregeln</h3><table class="t"><tr><th>Tag</th><th>Name</th><th>Regeln</th></tr>${DAY_RULES.map((d, i) => `<tr><td>${DAY_NAMES[i]}</td><td>${d.name}</td><td>${dayRulesText(d)}</td></tr>`).join("")}</table>
+    <h3>Tagesdeck</h3><p>Jeden Tag (UTC) ein Deck für alle: Seed aus dem Datum, Bots der Stufen ${DAILY_DECK.stages.join(", ")} mit festen Namen, Grundspiel ohne Hausregeln, 7 Karten, Partie-Uhr ${DAILY_DECK.matchTime / 60} Minuten. Gewertet wird der erste Versuch des Tages (Aufgeben = 0 Punkte), weitere Partien sind Übung. Punkte: Sieg = ${DAILY_POINTS.win} + Handpunkte der Gegner, Platz 2 = ${DAILY_POINTS.place[1]}, Platz 3 = ${DAILY_POINTS.place[2]}, Platz 4 = 0. Ohne Einsatz; Erfahrung wie am Übungstisch. Verpasste Tage kosten nichts.</p>
     <h3>Stufenturnier</h3><p>Start mit ${TOURNEY.start} Punkten, je Partie ${TOURNEY.delta.map(d => (d > 0 ? "+" : "") + d).join(" / ")} nach Platz. Nach Runde 1–8 musst du mindestens ${TOURNEY.targets.join(" / ")} haben. Dann Halbfinale (Platz 1–2 kommen weiter) und Finale. Jede Partie dauert ${TOURNEY.time} s mit ${TOURNEY.hand} Startkarten, danach zählen die Handpunkte. Preise: ${TOURNEY.prizes.map(fmt).join(" / ")} Chips, Halbfinale ${TOURNEY.semiPrize}. Kein Startgeld, Neustart gratis.</p>
     <h3>Decks</h3><table class="t"><tr><th>Deck</th><th class="r">Karten</th><th>Inhalt</th></tr>${decks}</table>
     <h3>Alle Karten</h3>${kinds.map(k => `<div class="cardrow"><div class="c">${cardSvg(sample(k))}</div><div><b>${KIND_NAMES[k]}</b>${KIND_HELP[k] || ""}${["n"].includes(k) ? "" : ` <small>(${cardPoints(sample(k))} Punkte)</small>`}</div></div>`).join("")}
@@ -623,7 +669,7 @@ function settings() {
     <input type="file" id="file" accept="application/json,.json" hidden>
     <h3>Über UNOK</h3><p><b>Datenschutz:</b> UNOK sammelt keine Daten, hat keine Werbung und kein Tracking. Es gibt kein Konto. Der Spielstand bleibt im Speicher dieses Browsers bzw. dieser App.</p>
     <p><b>Lizenzen:</b> Eigener Code und eigene Grafik. Schrift „Fredoka“ unter SIL Open Font License 1.1. Klänge: Aufnahmen von Kenney (kenney.nl) unter CC0.</p><p><button class="btn ghost small" data-lic>Lizenztexte anzeigen</button></p>
-    <p class="note">UNOK – UndNochOineKadde · Version 0.20.0</p>`);
+    <p class="note">UNOK – UndNochOineKadde · Version 0.21.0</p>`);
   s.querySelector("[data-lic]").onclick = async () => {
     let txt = "";
     for (const f of ["assets/LIZENZEN.txt", "assets/fonts/OFL.txt"]) { try { txt += (await (await fetch(f)).text()) + "\n\n"; } catch { /* offline ohne Cache */ } }

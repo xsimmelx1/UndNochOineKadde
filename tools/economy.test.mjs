@@ -77,8 +77,8 @@ test("Level-Kurve und EXP", () => {
 });
 
 test("Statistik und Erfolge", () => {
-  assert.equal(ACHIEVEMENTS.length, 42);
-  assert.equal(new Set(ACHIEVEMENTS.map(a => a.key)).size, 42);
+  assert.equal(ACHIEVEMENTS.length, 45);
+  assert.equal(new Set(ACHIEVEMENTS.map(a => a.key)).size, 45);
   const p = { exp: 0, stats: newStats(), achievements: {} };
   recordGame(p.stats, { mode: "grund", m: 1, place: 0, n: 4, drawn: 0, played: 7, delta: 120, maxHand: 7 });
   const fresh = checkAchievements(p).map(a => a.key);

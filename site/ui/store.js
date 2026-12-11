@@ -4,6 +4,7 @@ import { newStats, TOURNEY, newTrophies, ROAD } from "../engine/progress.js";
 import { MODES, SPECIALS, HOUSE_RULES } from "../engine/modes.js";
 import { newGame, apply } from "../engine/game.js";
 import { newSkill, SKILL } from "../engine/skill.js";
+import { newDaily, DAILY_DECK } from "../engine/daily.js";
 
 const KEY = "fk:profil";
 export const STORE_KEY = KEY;
@@ -11,7 +12,7 @@ export const VERSION = 3;
 export function freshProfile() {
   return { v: VERSION, name: "Du", wallet: newWallet(), exp: 0, stats: newStats(), achievements: {}, trophies: newTrophies(),
     settings: { sound: true, speed: "normal", turnTime: 10, matchTime: 180, chat: true, botLevel: "passend", playerSeed: "", theme: "stube", fullscreen: true },
-    skill: newSkill(), fair: [], tourney: null, running: null, gameNo: 0, last: { mode: "grund", table: {}, house: {}, specials: [] }, created: Date.now() };
+    skill: newSkill(), daily: newDaily(), fair: [], tourney: null, running: null, gameNo: 0, last: { mode: "grund", table: {}, house: {}, specials: [] }, created: Date.now() };
 }
 // Es gibt genau ein Profil-Objekt; Import/Zurücksetzen ersetzen seinen Inhalt, nicht das Objekt (die App hält eine Referenz darauf)
 const mem = {};
@@ -61,7 +62,16 @@ function migrate(p) {
   const achievements = {};
   for (const [k, v] of Object.entries(obj(p.achievements, {}))) if (typeof v === "number") achievements[k] = v;
   return { ...f, v: VERSION, created: num(p.created, now), name: typeof p.name === "string" && p.name.trim() ? p.name.trim().slice(0, 16) : f.name, wallet, exp: int(p.exp), stats,
-    achievements, settings, fair, trophies: cleanTrophies(p.trophies), running: cleanRunning(p.running), tourney: cleanTourney(p.tourney), skill: cleanSkill(p.skill), gameNo: int(p.gameNo), last: cleanLast(p.last, f.last) };
+    achievements, settings, fair, trophies: cleanTrophies(p.trophies), running: cleanRunning(p.running), tourney: cleanTourney(p.tourney), skill: cleanSkill(p.skill), daily: cleanDaily(p.daily), gameNo: int(p.gameNo), last: cleanLast(p.last, f.last) };
+}
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+function cleanDaily(d) {
+  d = obj(d, {});
+  const days = {};
+  for (const [k, r] of Object.entries(obj(d.days, {})).filter(([k]) => DAY.test(k)).sort(([a], [b]) => a < b ? -1 : 1).slice(-DAILY_DECK.keep))
+    if (obj(r, null)) days[k] = { score: int(r.score, 0, 0, 100000), place: int(r.place, 3, 0, 3) };
+  const b = obj(d.best, null), best = b && DAY.test(b.day) ? { score: int(b.score, 0, 0, 100000), day: b.day } : null;
+  return { days, best };
 }
 function cleanSkill(k) {
   k = obj(k, {});
@@ -99,6 +109,7 @@ function cleanRunning(r) {
   return { ...r, ladder, tableIdx: ladder && LADDERS[ladder][r.tableIdx] ? r.tableIdx : 0, gameNo: int(r.gameNo), tourney: r.tourney === true,
     serverSeed: str(r.serverSeed, "", 128), commit: str(r.commit, "", 128), playerSeed: str(r.playerSeed), started: num(r.started, Date.now()),
     chips0: r.chips0 == null ? undefined : int(r.chips0), clockLeft: r.clockLeft == null ? undefined : int(r.clockLeft, 0, 0, 3600_000),
+    ...(typeof r.daily === "string" && DAY.test(r.daily) ? { daily: r.daily, counted: r.counted === true } : { daily: undefined, counted: undefined }),
     names: Array.from({ length: n }, (_, i) => str(arr(r.names)[i], i ? "Bot" : "Du", 16)), levels: Array.from({ length: n }, (_, i) => str(arr(r.levels)[i], "mittel", 12)) };
 }
 export function save() {

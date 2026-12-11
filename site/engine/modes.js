@@ -52,6 +52,7 @@ export function weekIndex(date = new Date()) {
 
 export const MODES = {
   grund: { name: "Grundspiel", short: "108 Karten, klassische Regeln", deck: "basis", extras: [], rules: {}, houseRules: true, level: 1, ladder: "grund" },
+  tagesdeck: { name: "Tagesdeck", short: "Ein Deck für alle – jeden Tag neu", deck: "basis", extras: [], rules: {}, dailyDeck: true, level: 2, ladder: null },
   doppel: { name: "Doppeldeck", short: "160 Karten, Stapeln, Farbräumer", deck: "doppel", extras: ["clear"], rules: { stack: true }, level: 2, ladder: "doppel" },
   tag: { name: "Tagesregeln", short: "Jeden Tag andere Hausregeln", deck: "basis", daily: true, level: 3, ladder: "grund" },
   paar: { name: "Paartisch", short: "2 gegen 2 mit Bot-Partner gegenüber", deck: "basis", extras: [], rules: {}, teams: "gegenueber", houseRules: true, level: 3, ladder: "grund" },
