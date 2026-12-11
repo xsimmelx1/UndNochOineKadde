@@ -79,7 +79,7 @@ let T = null;   // aktueller Tisch
 export function startTable(opts) {
   stopTable();
   const cfg = { ...opts.cfg, snap: true };
-  let restore = opts.restore?.log ? opts.restore : opts.resumeLog?.length ? legacyRestore(cfg, opts) : null;
+  let restore = opts.restore?.log?.length ? opts.restore : opts.resumeLog?.length ? legacyRestore(cfg, opts) : null;
   // nach dem Neuladen spielst du wieder selbst (wie bisher): Auto-Play und verpasste Züge zurücksetzen
   if (restore?.auto) restore = { ...restore, auto: restore.auto.map((x, q) => q !== ME && x), timeouts: (restore.timeouts || []).map((x, q) => (q === ME ? 0 : x)) };
   // Wartezeiten wie früher am Tisch: mit dem Spieltempo skaliert; Bots denken erst, wenn die Animation fertig ist (link.busy)
@@ -124,6 +124,9 @@ function onMsg(m) {
   T.turnOn = v.turnLeft != null; T.turnLeft = v.turnLeft ?? 0; T.turnNew = true;
   setAutoplay(!!v.auto);
   try { T.opts.onAction?.(T.link.save()); } catch (err) { console.error(err); }
+  // nur die Sicht hat sich geändert (z. B. „Selbst spielen“) und es läuft noch eine Animation: nicht abbrechen –
+  // der laufende Ablauf zeichnet am Ende ohnehin den neuen Stand
+  if (!ev.length && T.busy) return;
   clearTimers(); T.gen++;
   if (!T.paused && ev.length) modal.close();                       // Auswahl-Dialoge schließen, Pause-Dialoge nicht
   run(ev);
@@ -641,17 +644,25 @@ function botRing(p, key) {
 function humanTurn() {
   const { s } = T, pd = s.pend;
   if (T.autoplay && !s.out[ME]) { $("#timer").hidden = true; return; }   // Auto-Play zieht der Raum (2 s je Zug wie im Original)
-  if (pd?.type === "color") return colorPicker(null);
-  if (pd?.type === "target") return targetPicker(pd.why);
-  if (pd?.type === "give") return givePicker(pd.n);
+  // Auswahl (Farbe, Tauschpartner, Karten abgeben): die Zugzeit läuft auch hier – sichtbar, sonst wählt der Raum still
+  if (["color", "target", "give"].includes(pd?.type)) {
+    turnClock(s);
+    return pd.type === "color" ? colorPicker(null) : pd.type === "target" ? targetPicker(pd.why) : givePicker(pd.n);
+  }
   if (pd?.type === "pick") renderOffer();
   const key = `${s.turn}:${s.cur}:${pd?.type || ""}`;
   const fresh = key !== T.turnKey; T.turnKey = key;
   if (fresh) { showPlayable(); fx.hop([...document.querySelectorAll("#hand .c.ok")]); }
   // +4 bekommen: Frage „Hatte X noch eine Karte der Farbe?“ (wie im Original); „Karte drauflegen“ schließt sie
   if (pd?.type === "stack" && pd.canChallenge && T.askDone !== key && !modal.isOpen()) challengeAsk(pd, key);
-  // Passt keine Karte, zieht der Raum nach kurzer Pause selbst (wie im Original). Zugzeit: Restzeit kommt vom Raum
-  // (derselbe Zug, z. B. nach „Letzte!“, läuft mit der Restzeit weiter); hier wird nur angezeigt und heruntergezählt.
+  // Passt keine Karte, zieht der Raum nach kurzer Pause selbst (wie im Original)
+  turnClock(s);
+}
+// Zugzeit: Restzeit kommt vom Raum (derselbe Zug, z. B. nach „Letzte!“, läuft mit der Restzeit weiter); hier wird nur
+// angezeigt und heruntergezählt
+// Restzeit im Dialog (die Uhr am Tisch liegt unter dem abgedunkelten Hintergrund)
+const mtime = () => (T?.turnOn && !T.autoplay ? ` <span class="mtime${T.turnLeft <= 3000 ? " low" : ""}">${Math.ceil(T.turnLeft / 1000)} s</span>` : "");
+function turnClock(s) {
   const tm = $("#timer");
   if (!T.turnOn || s.out[ME]) { tm.hidden = true; return; }
   let secs = T.opts.settings?.turnTime || 10;
@@ -667,6 +678,7 @@ function humanTurn() {
     T.turnLeft = Math.max(0, T.turnLeft - dt);
     const f = T.turnLeft / (secs * 1000), sec = Math.ceil(T.turnLeft / 1000);
     tm.style.setProperty("--t", (f * 100).toFixed(1)); tm.style.setProperty("--tc", f > .5 ? "#3ad06a" : f > .25 ? "#f5c534" : "#ff3b3b");
+    const mt = document.querySelector("#modal .mtime"); if (mt) { mt.textContent = `${sec} s`; mt.classList.toggle("low", sec <= 3); }
     if (tm.querySelector("span").textContent !== String(sec)) { tm.querySelector("span").textContent = sec; if (sec <= 3 && T.turnLeft > 0) { snd("clock", { sub: "turn" }); fx.shake($("#meinfo .avatar")); } }
     $("#meinfo")?.classList.toggle("hurry", f <= .25 && T.turnLeft > 0);
     if (secs >= 10 && !T.hurried && T.turnLeft <= secs * 1000 - 5000) { T.hurried = true; fx.bubble("Beeil dich!", seatRect(ME), "gold"); }
@@ -868,7 +880,7 @@ function challengeAsk(pd, key) {
   const { s } = T, st = uiState(), off = pd.from ?? s.stack?.from, nm = esc(T.opts.names[off] ?? "?");
   const top = s.discard[s.discard.length - 1];
   const sh = modal.open(`<div class="chal"><div class="chal-card">${faceHtml(top)}</div><div>
-    <h2>+4 von ${nm}</h2>
+    <h2>+4 von ${nm}${mtime()}</h2>
     <p>Glaubst du, ${nm} hatte noch eine ${colorAdj(pd.prevColor)} Karte?</p>
     <p class="chal-note">Ein +4 darf man nur legen, wenn man keine Karte der Farbe hat, die vorher lag.</p></div></div>
     <div class="chal-btns">
@@ -902,7 +914,7 @@ async function challengeShow(e) {
 }
 function colorPicker(id) {
   // Farbrad wie im Original: vier Viertel um die Mitte, Abbrechen in der Mitte
-  const sh = modal.open(`<h2>Farbe wählen</h2><div class="colors wheel">${[0, 1, 2, 3].map(c => `<button data-c="${c}" style="background:linear-gradient(145deg,${PAL[c].a},${PAL[c].b})"><svg viewBox="-12 -12 24 24">${shapeSvg(c, 10, 'fill="#fff"')}</svg>${COLOR_NAMES[c]}</button>`).join("")}
+  const sh = modal.open(`<h2>Farbe wählen${mtime()}</h2><div class="colors wheel">${[0, 1, 2, 3].map(c => `<button data-c="${c}" style="background:linear-gradient(145deg,${PAL[c].a},${PAL[c].b})"><svg viewBox="-12 -12 24 24">${shapeSvg(c, 10, 'fill="#fff"')}</svg>${COLOR_NAMES[c]}</button>`).join("")}
     ${id != null ? `<button class="wheel-x" data-x aria-label="Abbrechen"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"><path d="M7 7l10 10M17 7L7 17"/></svg></button>` : ""}</div>`, { center: true, dismiss: id != null, cls: "bare" });
   sh.querySelectorAll("[data-c]").forEach(b => b.onclick = () => {
     const color = +b.dataset.c; modal.close();
@@ -913,13 +925,13 @@ function colorPicker(id) {
 function targetPicker(why) {
   const { s } = T;
   const opts = [...Array(T.n).keys()].filter(q => q !== ME && !s.out[q]);
-  const sh = modal.open(`<h2>${why === "seven" ? "7: Hand tauschen mit…" : "Handtausch mit…"}</h2><div class="targets">${opts.map(q => `<button class="target" data-q="${q}"><div class="avatar">${faceSvg(T.opts.faces?.[q] || T.opts.names[q])}</div><div><b>${esc(T.opts.names[q])}</b><br><small>${s.hands[q].length} Karte${s.hands[q].length === 1 ? "" : "n"}${isPartner(q) ? " · Partner" : ""}</small></div></button>`).join("")}</div>`, { center: true, dismiss: false });
+  const sh = modal.open(`<h2>${why === "seven" ? "7: Hand tauschen mit…" : "Handtausch mit…"}${mtime()}</h2><div class="targets">${opts.map(q => `<button class="target" data-q="${q}"><div class="avatar">${faceSvg(T.opts.faces?.[q] || T.opts.names[q])}</div><div><b>${esc(T.opts.names[q])}</b><br><small>${s.hands[q].length} Karte${s.hands[q].length === 1 ? "" : "n"}${isPartner(q) ? " · Partner" : ""}</small></div></button>`).join("")}</div>`, { center: true, dismiss: false });
   sh.querySelectorAll("[data-q]").forEach(b => b.onclick = () => act({ t: "target", p: ME, q: +b.dataset.q }));
 }
 function givePicker(n) {
   const { s } = T, sel = new Set();
   const ids = sortHand(s.hands[ME]);
-  const sh = modal.open(`<h2>${n} Karte${n > 1 ? "n" : ""} abgeben</h2><p>Die Karten gehen reihum an die Gegner.</p>
+  const sh = modal.open(`<h2>${n} Karte${n > 1 ? "n" : ""} abgeben${mtime()}</h2><p>Die Karten gehen reihum an die Gegner.</p>
     <div class="row wrap" id="gv" style="gap:6px;justify-content:center">${ids.map(id => `<div class="c" data-id="${id}" style="width:48px;height:72px;cursor:pointer;transition:transform .15s">${faceHtml(id)}</div>`).join("")}</div>
     <div class="row" style="margin-top:14px"><button class="btn ghost" data-auto style="flex:1">Automatisch</button><button class="btn green" data-ok style="flex:1" disabled>Abgeben (0/${n})</button></div>`, { center: true, dismiss: false });
   const ok = sh.querySelector("[data-ok]");

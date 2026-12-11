@@ -1229,3 +1229,6 @@ h4.opt { margin: 12px 0 6px; font-size: 13.5px; font-weight: 600; color: var(--i
 .tbl.cb.sel { background: linear-gradient(160deg, #2fbf71, #12814a); }
 .res-prac { text-align: center; font-weight: 600; color: var(--gold); margin: 4px 0 0; }
 .res-prac .chip-ico { vertical-align: -2px; }
+/* Restzeit des Zugs in Auswahl-Dialogen */
+.mtime { display: inline-block; margin-left: 8px; padding: 1px 9px; border-radius: 10px; background: #241a5c; color: #3ad06a; font-size: .62em; vertical-align: middle; font-variant-numeric: tabular-nums; }
+.mtime.low { color: #ff3b3b; }

@@ -28,7 +28,8 @@ export function localLink({ cfg, seed, botSeed = seed, seat = 0, turnTime = 0, t
     const at = room.nextAt(); if (at === Infinity) return;
     timer = clock.set(() => {
       timer = null; if (paused || closed || busyAt != null) return;
-      const ev = room.tick(now()); if (ev.length) emit(ev);
+      // auch ohne Ereignis melden, wenn sich etwas getan hat (z. B. „Letzte!“-Fenster still abgelaufen: lapse)
+      const n0 = room.state.log.length, ev = room.tick(now()); if (ev.length || room.state.log.length !== n0) emit(ev);
       schedule();
     }, Math.max(0, at - now()));
   }

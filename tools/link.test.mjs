@@ -173,3 +173,35 @@ test("Mit snap trägt jedes Ereignis einen Zwischenstand (auch die des Raums, z.
   const miss = seen.filter(e => !e.snap).map(e => e.e);
   assert.deepEqual([...new Set(miss)], []);
 });
+
+// Wie der Tisch: der Sitz handelt nur nach seiner letzten Sicht (kein Blick in den Raum). Ohne Zugzeit darf nichts hängen –
+// auch nicht, wenn ein „Letzte!“-Fenster still abläuft (lapse erzeugt kein Ereignis, die Sicht muss trotzdem kommen).
+test("Sitz nur nach eigener Sicht, ohne Zugzeit: jede Partie endet (auch nach still abgelaufenem Letzte!-Fenster)", () => {
+  let lapses = 0;
+  for (let g = 0; g < 40; g++) {
+    const cfg = buildConfig(g % 2 ? "grund" : "eskalation", { players: players(4), matchTime: 0 });
+    const clock = fakeClock(), link = localLink({ cfg, seed: seed("lapse" + g), seat: 0, turnTime: 0, clock, times: { intro: 0 } }), cl = createClient({ cfg });
+    link.on(m => {
+      cl.take(m); const v = cl.view; if (!v || v.finished || v.lastOpen) return;
+      if ((v.pend ? v.pend.p : v.cur) !== 0 || v.out[0]) return;
+      const L = cl.legal.filter(a => a.t !== "catch" && a.t !== "call" && a.t !== "jump"); if (!L.length) return;
+      const a = L.find(x => x.t === "play") || L.find(x => x.t === "draw") || L[0];
+      clock.set(() => link.send(a.t === "give" ? { t: "give", ids: null } : a.t === "play" && cl.cards[a.id].c == null ? { ...a, color: 0 } : a), 200);
+    });
+    link.start();
+    for (let i = 0; i < 20000 && !link.final(); i++) if (!clock.step()) break;
+    lapses += link.peek().log.filter(a => a.t === "lapse").length;
+    assert.ok(link.final(), `Partie ${g} hängt: Raum lastOpen ${JSON.stringify(link.peek().lastOpen)}, Sicht lastOpen ${JSON.stringify(cl.view.lastOpen)}`);
+  }
+  assert.ok(lapses > 0, "kein stilles Fenster vorgekommen");
+});
+
+test("Älterer Stand ohne Uhrbeginn (clockStart null, Startkarte liegt): Uhr läuft ab dem Fortsetzen", () => {
+  const cfg = buildConfig("grund", { players: players(4), matchTime: 180 });
+  const clock = fakeClock(), a = localLink({ cfg, seed: seed("legacy"), seat: 0, turnTime: 10, clock, times: { intro: 0 } });
+  a.start(); clock.advance(8000);
+  const log = a.save().log; a.close();
+  const c2 = fakeClock(), b = localLink({ cfg, seed: seed("legacy"), seat: 0, turnTime: 10, clock: c2, times: { intro: 0 }, restore: { log, at: 0, readyAt: 0, clockStart: null } });
+  b.start(); const v0 = b.view().clockLeft; c2.advance(3000);
+  assert.equal(v0, 180000); assert.ok(b.view().clockLeft <= 177000, "Uhr steht: " + b.view().clockLeft);
+});

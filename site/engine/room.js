@@ -147,6 +147,7 @@ export function createRoom({ cfg, seed, botSeed = seed, now = 0, turnTime = 0, t
     }
   }
   if (!restore && s.discard.length) R.clockStart = R.readyAt;         // Startkarte liegt (sonst: Startauswahl, Uhr später)
+  if (restore && R.clockStart == null && s.discard.length) R.clockStart = Math.max(now, R.readyAt);   // älterer Stand ohne Uhrbeginn
   plan(now);
 
   const room = {
