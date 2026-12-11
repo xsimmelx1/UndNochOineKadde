@@ -329,9 +329,12 @@ const FLOOR = -4.8;                               // Boden liegt eine Tischhöhe
 // Szene zwischen zwei Partien aufheben statt wegwerfen: Neubau kostet Texturen, Geometrie und vor allem das Übersetzen
 // aller Grafik-Programme (auf Handys Sekunden). Gleiches Thema, gleiche Matte, gleicher Kartenrücken → dieselbe Szene,
 // nur die partiebezogenen Teile (Fächer, Sessel, Ablage, Fächer-Auslage) werden beim Parken geleert.
-let parked = null;
+let parked = null, building = null, hurry = false;
+const sceneKey = opts => [opts.theme || "wiese", opts.mat || "none", BACK_KEY, JSON.stringify(opts.cam || {})].join("|");
 export async function createScene(host, opts = {}) {
-  const key = [opts.theme || "wiese", opts.mat || "none", BACK_KEY, JSON.stringify(opts.cam || {})].join("|");
+  const key = sceneKey(opts);
+  while (building) { hurry = true; try { await building; } catch { } }   // läuft gerade der Vorbau aus der Lobby: ohne Pausen fertig bauen, dann übernehmen
+  hurry = false;
   if (parked) {
     const p = parked; parked = null;
     if (p.key === key && !p.S.renderer.getContext().isContextLost()) { p.S._revive(host, opts); return p.S; }
@@ -339,7 +342,17 @@ export async function createScene(host, opts = {}) {
   }
   const S = await buildScene(host, opts); S._key = key; return S;
 }
-async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlow = null, onResize = null } = {}) {
+// In der Lobby (Leerlauf) den Tisch schon einmal bauen und parken: sonst hält die erste Partie nach dem Start
+// der App beim Aufbau an (auf Handys Sekunden). Gleicher Schlüssel schon geparkt → nichts zu tun.
+export async function prebuildScene(opts = {}) {
+  const key = sceneKey(opts);
+  if (building || parked?.key === key) return false;
+  // zwischen den großen Schritten im Leerlauf weitermachen: Antippen in der Lobby bleibt flüssig
+  const pause = () => new Promise(r => hurry ? setTimeout(r, 0) : (window.requestIdleCallback || (f => setTimeout(f, 30)))(() => r(), { timeout: 1500 }));
+  building = (async () => { const S = await buildScene(document.createElement("div"), { ...opts, pause }); S._key = key; S.dispose(); })();
+  try { await building; return true; } finally { building = null; }
+}
+async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlow = null, onResize = null, pause = () => new Promise(r => setTimeout(r, 0)) } = {}) {
   const L = LOOK[theme] || LOOK.wiese;
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
   renderer.debug.checkShaderErrors = false;           // Fehlerprüfung würde auf jedes Programm warten (Sekunden beim Start)
@@ -360,7 +373,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
   renderer.domElement.style.cssText = "position:absolute;inset:0;width:100%;height:100%;display:block";
 
   const scene = new THREE.Scene();
-  scene.environment = makeEnv(renderer, L); scene.environmentIntensity = .55;
+  await pause(); scene.environment = makeEnv(renderer, L); scene.environmentIntensity = .55; await pause();
   scene.fog = theme === "stube" ? new THREE.Fog(L.fog, 30, 70) : new THREE.Fog(L.fog, 22, 48);
   scene.background = new THREE.Color(L.fog);
   const camera = new THREE.PerspectiveCamera(cam.fov ?? 38, 1, 0.1, 100);
@@ -395,6 +408,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
   const gt = canvasTex(GROUND[theme](), renderer); gt.wrapS = gt.wrapT = THREE.RepeatWrapping; gt.repeat.setScalar(theme === "stube" ? 18 : 12);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshStandardMaterial({ map: gt, roughness: 1 }));
   ground.rotation.x = -Math.PI / 2; ground.position.y = FLOOR; ground.receiveShadow = true; scene.add(ground);
+  await pause();
   if (theme === "stube") {
     // Wohnzimmer: gemusterter Teppich mit Fransen, Wände mit Vertäfelung und Tapete, Bücherregal, Sideboard, Stehlampe
     const rugTex = canvasTex(paint(1024, 1024, (g, w, h) => {
@@ -441,7 +455,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
       const fs = shade(wg, len, 2.2, .35); fs.rotation.x = -Math.PI / 2; fs.rotation.z = Math.PI; fs.position.set(0, .03, 1.5);
       const up = shade(wg, len, 12, .55, true); up.position.set(0, 4.3 + 6, .03);
     }
-    wall(50, 0, -17, 0); wall(44, -22, 5, Math.PI / 2); wall(44, 22, 5, -Math.PI / 2);
+    await pause(); wall(50, 0, -17, 0); wall(44, -22, 5, Math.PI / 2); wall(44, 22, 5, -Math.PI / 2); await pause();
     // Bücherregal (rechts hinten)
     const shelf = new THREE.Group(); shelf.position.set(9.5, FLOOR, -16.1); scene.add(shelf); contact(shelf, 0, .06, .3, 8.4, 3, .55);
     const SW = 7, SH = 10, SD = 1.4;
@@ -461,7 +475,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
       }
     }
     // Sideboard (links hinten) mit Tischlampe und Vase
-    const sb = new THREE.Group(); sb.position.set(-9.5, FLOOR, -16); scene.add(sb);
+    await pause(); const sb = new THREE.Group(); sb.position.set(-9.5, FLOOR, -16); scene.add(sb);
     const body = rbox(7, 3, 1.6, .08, darkWood); body.position.y = .5 + 1.5; sb.add(body); contact(sb, 0, .06, .2, 8.4, 3, .55);
     for (const x of [-3.2, 3.2]) for (const z of [-.6, .6]) { const lg = new THREE.Mesh(new THREE.CylinderGeometry(.1, .06, .5, 10), darkWood); lg.position.set(x, .25, z); sb.add(lg); }
     const brass = new THREE.MeshStandardMaterial({ color: 0xc8a04a, metalness: .8, roughness: .3 });
@@ -475,7 +489,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
     vase.position.set(1.8, 3.5, 0); vase.castShadow = true; sb.add(vase);
     const tl1 = new THREE.PointLight(0xffc98a, 30, 14, 2); tl1.position.set(-2, 3.5 + 2.2, .6); sb.add(tl1);
     // Stehlampe (links) mit warmem Licht
-    const fl = new THREE.Group(); fl.position.set(-14.5, FLOOR, -9); scene.add(fl);
+    await pause(); const fl = new THREE.Group(); fl.position.set(-14.5, FLOOR, -9); scene.add(fl);
     const fb = new THREE.Mesh(new THREE.CylinderGeometry(.9, 1, .2, 32), brass); fb.position.y = .1; fl.add(fb); contact(fl, 0, .06, 0, 2.8, 2.8, .45);
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(.08, .08, 9.4, 12), brass); pole.position.y = 4.8; fl.add(pole);
     const sh2 = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.55, 1.6, 32, 1, true), shadeMat); sh2.position.y = 9.6; fl.add(sh2);
@@ -512,6 +526,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
   }
 
   // Tisch: Platte (mit Zeichen), gedrechselter Rand, Säule
+  await pause();
   const surf = canvasTex(emblem(playMat(SURF[theme](), mat), theme), renderer);
   const top = new THREE.Mesh(new THREE.CircleGeometry(R, 160), new THREE.MeshStandardMaterial({ map: surf, roughness: theme === "wiese" || theme === "stube" ? .55 : .95, envMapIntensity: theme === "wiese" || theme === "stube" ? 1 : .3 }));
   top.rotation.x = -Math.PI / 2; top.receiveShadow = true; scene.add(top);
@@ -550,6 +565,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
   // Richtungsring wie am flachen Tisch: ein einziges Bild flach auf der Platte – zwei dünne Bögen mit Pfeilspitzen
   // (gleiche Form wie das SVG im HTML-Tisch), leichter Schein und dunkle Kante im selben Bild, Farbe über das Material.
   // Darunter ein weicher Farbschein (dreht sich nicht).
+  await pause();
   const RR = 1.75, RP = RR * 116 / 44;                          // Bogenradius 44 von 116 Bildeinheiten
   const ringTex = canvasTex(paint(1024, 1024, (g, w) => {
     const s = w / 116, arcs = new Path2D("M58 6.6A44 44 0 0 1 92 38M42 93.4A44 44 0 0 1 8 62"), heads = new Path2D("M83 38h19L94 54zM-2 62h19L6 46z");
@@ -569,7 +585,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
   scene.add(groups.discard, groups.draw);
   groups.discard.position.set(0, 0, MID_Z); groups.discard.scale.setScalar(2.4);
 
-  const backTex = await cardTex("back:" + BACK_KEY, BACK_SVG, renderer);
+  await pause(); const backTex = await cardTex("back:" + BACK_KEY, BACK_SVG, renderer);
   const faceTex = c => cardTex(`${c.k}:${c.c}:${c.v}:${c.c2 ?? ""}`, cardSvg(c), renderer);
   const edge = edgeTex(renderer); edge.wrapS = edge.wrapT = THREE.RepeatWrapping;
 
@@ -592,7 +608,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
   // dann fallen die Karten abwechselnd von links und rechts zurück (Riffle)
   // onSplit: Stapel teilt sich; onTick(i): Karte i fällt beim Einrascheln auf die andere Hälfte (Ton Karte für Karte im Takt)
   function shuffle(ms = 700, { onSplit, onTick } = {}) {
-    const pile = groups.draw, old = [...pile.children]; if (!old.length) return Promise.resolve();
+    const pile = groups.draw, old = [...pile.children]; if (!pb?.g.visible) return Promise.resolve();
     old.forEach(o => o.visible = false);
     const N = 14, th = drawTh, cards = [];
     for (let i = 0; i < N; i++) { const w = new THREE.Group(), c = flyCard(); c.rotation.x = -Math.PI / 2; w.add(c); pile.add(w); cards.push(w); }
@@ -666,8 +682,11 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
     const up = (.35 + a.p.distanceTo(b.p) * .05) * lift; let hit = !onHit;
     const drop = to.disc ? new THREE.Mesh(cardShadowGeo, cardShadowMat.clone()) : null, top = b.p.y;
     if (drop) { drop.quaternion.copy(b.q); drop.position.set(b.p.x, top - .004, b.p.z); drop.material.opacity = 0; drop.renderOrder = 1; scene.add(drop); }
+    // Schatten liegt unter der Karte (nicht schon am Ziel) und kommt erst, wenn sie nah über dem Stapel ist
     const shade = () => { if (!drop) return; const h = Math.max(0, c.position.y - top), k = Math.max(0, 1 - h / 2.2);
-      drop.material.opacity = .5 * k * k; drop.scale.setScalar(b.s * (1 + h * .35)); };
+      const d = Math.hypot(c.position.x - b.p.x, c.position.z - b.p.z), near = Math.max(0, 1 - d / 1.2);
+      drop.position.set(c.position.x, top - .004, c.position.z);
+      drop.material.opacity = .5 * k * k * near * near; drop.scale.setScalar(b.s * (1 + h * .35)); };
     const HV = heavy ? .6 : 0, hang = up * (1.5 + heavy);                           // Anteil Ausholen / Höhe über dem Stapel
     const tilt = new THREE.Quaternion();
     const step = heavy
@@ -745,17 +764,30 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
   const flash = (ms = 700, amp = .45) => tween(ms, k => { renderer.toneMappingExposure = exposure * (1 + amp * Math.sin(Math.PI * k) * (1 - k * .3)); })
     .then(() => { renderer.toneMappingExposure = exposure; });
 
+  // Ziehstapel: einmal gebaut (Block, zwei Zwischenlagen, oberste Karte), danach ändert sich nur die Höhe.
+  // Früher bei jedem Aufruf neu gebaut (neue Textur, Materialien, Geometrie, nie freigegeben) – beim Austeilen alle
+  // ~0,14 s; auf manchen Handys flackerte dabei der ganze Tisch hell auf.
+  let pb = null;
   function setDraw(n) {
-    groups.draw.clear(); reshadow();
     groups.draw.position.set(-3.2, 0, -3.5); groups.draw.rotation.y = 0.55; groups.draw.scale.setScalar(1.5);
-    if (!n) return;
-    const th = Math.max(0.03, Math.min(0.3, n * 0.0035)); drawTh = th;
-    const e = edge.clone(); e.repeat.set(1, th / 0.012); e.needsUpdate = true;
-    const side = new THREE.MeshStandardMaterial({ map: e, roughness: .8 });
-    const box = new THREE.Mesh(new THREE.BoxGeometry(CW * .97, th, CH * .97), [side, side, new THREE.MeshStandardMaterial({ color: 0xffffff }), side, side, side]);
-    box.position.y = th / 2; box.castShadow = box.receiveShadow = true; groups.draw.add(box);
-    for (const [k, dx, rz] of [[.35, .012, .03], [.7, -.01, -.025]]) { const b2 = box.clone(); b2.scale.y = .02; b2.position.set(dx, th * k, 0); b2.rotation.y = rz; groups.draw.add(b2); }
-    const t = cardMesh(backTex); t.children[0].material = [drawTopMat, edgeMat]; t.rotation.x = -Math.PI / 2; t.position.y = th + CT / 2 + .001; groups.draw.add(t);
+    if (!pb) {
+      const e = edge.clone(); e.needsUpdate = true;
+      const side = new THREE.MeshStandardMaterial({ map: e, roughness: .8 });
+      const geo = new THREE.BoxGeometry(CW * .97, 1, CH * .97), g = new THREE.Group();
+      const box = new THREE.Mesh(geo, [side, side, new THREE.MeshStandardMaterial({ color: 0xffffff }), side, side, side]);
+      box.castShadow = box.receiveShadow = true; g.add(box);
+      const slabs = [[.35, .012, .03], [.7, -.01, -.025]].map(([k, dx, rz]) => { const b2 = box.clone(); b2.position.x = dx; b2.rotation.y = rz; b2.userData.k = k; g.add(b2); return b2; });
+      const t = cardMesh(backTex); t.children[0].material = [drawTopMat, edgeMat]; t.rotation.x = -Math.PI / 2; g.add(t);
+      groups.draw.add(g); pb = { g, box, slabs, t, e, th: -1 };
+    }
+    const on = n > 0, th = on ? Math.max(0.03, Math.min(0.3, n * 0.0035)) : pb.th;
+    if (on !== pb.g.visible || th !== pb.th) reshadow();
+    pb.g.visible = on; if (!on || th === pb.th) return;
+    pb.th = drawTh = th;
+    pb.box.scale.y = th; pb.box.position.y = th / 2;
+    for (const b2 of pb.slabs) { b2.scale.y = th * .02; b2.position.y = th * b2.userData.k; }
+    pb.t.position.y = th + CT / 2 + .001;
+    pb.e.repeat.set(1, th / 0.012);                                  // Kartenkanten-Streifen passend zur Höhe (nur ein Wert, kein Neuladen)
   }
   const setDrawGlow = on => { drawGlow = !!on; };
 
@@ -980,11 +1012,11 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
   }
 
   // Beben (letzte Karte): die Kamera zittert kurz und klingt ab – Teil jedes gezeichneten Bilds, daher ohne Ruckeln
-  const camBase = new THREE.Vector3(), shakeOff = new THREE.Vector3(); let shake = null, fresh = true;
+  const camBase = new THREE.Vector3(), shakeOff = new THREE.Vector3(); let shake = null;
   function quake(amp = .14, ms = 800) { if (!shake) camBase.copy(camera.position); shake = { t0: null, amp, ms }; }
   function resize() {
     const w = host.clientWidth, h = host.clientHeight; if (!w || !h) return;
-    canvasRect = null; fresh = true;
+    canvasRect = null;
     renderer.setSize(w, h, false); camera.aspect = w / h;
     // schmalere Bildschirme: Kamera weiter weg, damit der Tisch in die Breite passt
     const k = Math.max(0.85, Math.min(1.35, 2.17 / camera.aspect));
@@ -1006,6 +1038,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
     if (stage === 0 && avg > 22 && renderer.getPixelRatio() > 1) { renderer.setPixelRatio(Math.max(1, renderer.getPixelRatio() - .5)); resize(); reshadow(); if (renderer.getPixelRatio() <= 1) stage = 1; return; }
     if (avg > 66) { stage = 2; renderer.setAnimationLoop(null); finishAll(); setTimeout(onSlow, 0); }
   }
+  await pause();
   // Raum, Möbel und Tisch: unbeweglich – zusammenfassen (Lichter, Karten, Ring, Zeiger und Tönung bleiben beweglich)
   {
     const moving = new Set([groups.discard, groups.draw, ringHolder, ptr, spreadG, tint]);
@@ -1014,19 +1047,18 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
   }
   // Grafik-Programme vorab im Hintergrund übersetzen: sonst hält das erste Bild die Seite mehrere Sekunden an
   // (genau während Mischen und Austeilen). Karten, Ziehstapel-Glanz und Kartenschatten kommen dafür kurz mit hinein.
+  await pause();
   const warm = new THREE.Group(), wt = cardMesh(backTex); wt.children[0].material = [drawTopMat, edgeMat];
   // Sessel (Samt) gleich mit: sie kommen erst beim Austeilen in die Szene und hielten dort sonst über eine Sekunde an
   warm.add(chair(), new THREE.InstancedMesh(cardGeo, fanMats, 1), cardMesh(backTex), wt, new THREE.Mesh(cardShadowGeo, cardShadowMat), flyCard(), new THREE.Mesh(card2Geo, [cardMat(backTex), edgeMat, cardMat(backTex)]),
     new THREE.Mesh(rippleGeo, new THREE.MeshBasicMaterial({ map: rippleTex, transparent: true, depthWrite: false, toneMapped: false })));
   warm.position.set(0, -50, 0); scene.add(warm);
-  try { await renderer.compileAsync(scene, camera); } catch { }
+  await pause(); try { await renderer.compileAsync(scene, camera); } catch { } await pause();
   // Erstes Bild gleich hier: dabei entstehen die Schatten-Programme (lassen sich nicht vorab übersetzen) –
   // besser jetzt, solange noch die Startanzeige läuft, als im ersten Bild des Mischens. Die Vorab-Teile liegen
   // dafür kurz unter der Tischplatte (im Schattenbereich, aber verdeckt), danach werden die Schatten neu gerechnet.
   warm.position.set(0, -1.6, MID_Z); renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera);
   scene.remove(warm); reshadow();
-  // gleiche Programm-Varianten wie die Zeichenfläche (Tonwerte, sRGB) – sonst würde beim ersten Mal alles neu übersetzt
-  const shadowPrime = new THREE.WebGLRenderTarget(1, 1); shadowPrime.texture.colorSpace = THREE.SRGBColorSpace; shadowPrime.isXRRenderTarget = true;
   const loop = t => {
     watch(t - last);
     if (stage > 1) return;
@@ -1045,12 +1077,6 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
     for (const tw of tweens) { tw.t0 ??= clock; const k = Math.min(1, (clock - tw.t0) / tw.ms); tw.step(k); if (k >= 1) { tweens.delete(tw); tw.res(); } }
     // Ruhe (nur Ring und Zeiger bewegen sich langsam): jedes zweite Bild reicht – halbiert die Last zwischen den Zügen
     if (!moving && (skip = !skip)) return;
-    // Schatten nie im sichtbaren Bild neu rechnen: Manche Handy-Grafikchips zeichnen genau dieses eine Bild ohne
-    // Schatten (Tischrand und Platte blitzen hell auf – beim Austeilen alle ~0,3 s). Darum erneuert ein unsichtbarer
-    // Durchgang in ein 1×1-Ziel nur die Schattenbilder; sichtbar wird erst das nächste Bild (bis dahin bleibt das alte stehen).
-    // Ausnahme: direkt nach einer Größenänderung ist die Zeichenfläche leer – dann sofort sichtbar zeichnen.
-    if (renderer.shadowMap.needsUpdate && !fresh) { renderer.setRenderTarget(shadowPrime); renderer.render(scene, camera); renderer.setRenderTarget(null); return; }
-    fresh = false;
     renderer.render(scene, camera);
   };
   renderer.setAnimationLoop(loop);
@@ -1080,7 +1106,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
     // hard: wirklich freigeben (z. B. Gerät zu langsam); sonst für die nächste Partie parken
     dispose(hard = false) {
       renderer.setAnimationLoop(null); finishAll(); ro.disconnect(); renderer.domElement.remove();
-      if (hard || stage > 1) { shadowPrime.dispose(); renderer.dispose(); return; }
+      if (hard || stage > 1) { renderer.dispose(); return; }
       for (const g of groups.seats.values()) { g.traverse(o => o.isInstancedMesh && o.dispose()); scene.remove(g); }
       groups.seats.clear(); for (const ch of groups.chairs.values()) scene.remove(ch); groups.chairs.clear(); fans.clear();
       groups.discard.clear(); spreadG.clear(); drawGlow = false; setTurn("me");
@@ -1088,7 +1114,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
       if (parked) parked.S._destroy();
       parked = { key: api._key, S: api };
     },
-    _destroy() { shadowPrime.dispose(); renderer.dispose(); },
+    _destroy() { renderer.dispose(); },
     _revive(h, o = {}) {
       host = h; onSlow = o.onSlow ?? null; onResize = o.onResize ?? null;
       halted = false; frames = 0; acc = 0; skip = false;

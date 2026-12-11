@@ -239,10 +239,14 @@ const themeOf = () => THEMES.includes(T.opts.settings?.theme) ? T.opts.settings.
 // Ohne WebGL (oder mit localStorage „fk:gl“ = "0") bleibt der flache CSS-Tisch.
 // In der Lobby (nichts animiert) die Kartenbilder für den 3D-Tisch vorbereiten – sonst rastert der Tisch sie
 // mitten im Spiel und hält dabei kurz an. Bricht ab, sobald ein Tisch aufgeht, und macht beim nächsten Mal weiter.
+// Danach den Tisch selbst vorbauen (Kulisse und Matte wie in der nächsten Partie) – er wird geparkt und dort übernommen.
 let warming = false, warmed = false;
-export function warmCards() {
-  if (warming || warmed || T || !glWanted()) return; warming = true;
-  setTimeout(() => import("./scene3d.js").then(m => m.warmFaces(buildDeck("doppel", ["clear"]), () => !!T)).then(done => { warmed = !!done; }).catch(() => { }).finally(() => { warming = false; }), 1200);
+export function warmCards(look = {}) {
+  if (warming || T || !glWanted()) return; warming = true;
+  setTimeout(() => import("./scene3d.js").then(async m => {
+    if (!warmed) warmed = !!await m.warmFaces(buildDeck("doppel", ["clear"]), () => !!T);
+    if (warmed && !T) await m.prebuildScene({ theme: THEMES.includes(look.theme) ? look.theme : THEMES[0], mat: look.mat || "none" });
+  }).catch(() => { }).finally(() => { warming = false; }), 1200);
 }
 function glWanted() {
   try {

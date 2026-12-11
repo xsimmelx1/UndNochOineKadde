@@ -136,7 +136,7 @@ function whenText(t) {
   return (d.toDateString() === tomorrow.toDateString() ? "morgen " : d.toLocaleDateString("de-DE", { day: "numeric", month: "numeric" }) + " ") + tm;
 }
 function lobby() {
-  topbar(); warmCards();
+  topbar(); warmCards({ theme: P.settings.theme, mat: lookOf(P).mat });
   if (refreshQuests(P.quests, questCtx())) save();
   const L = lvl(), sup = supplyState(P.wallet), day = dailyState(P.wallet), qOpen = P.quests.slots.filter(x => !x.done), qNext = qOpen.map(x => [x, questOf(x.k)]).sort((a, b) => b[0].p / b[1].goal - a[0].p / a[1].goal)[0];
   const modes = Object.entries(MODES).map(([k, m]) => {
@@ -854,7 +854,7 @@ function settings() {
     <input type="file" id="file" accept="application/json,.json" hidden>
     <h3>Über UNOK</h3><p><b>Datenschutz:</b> UNOK sammelt keine Daten, hat keine Werbung und kein Tracking. Es gibt kein Konto. Der Spielstand bleibt im Speicher dieses Browsers bzw. dieser App.</p>
     <p><b>Lizenzen:</b> Eigener Code und eigene Grafik. Schrift „Fredoka“ unter SIL Open Font License 1.1. Klänge: Aufnahmen von Kenney (kenney.nl) unter CC0.</p><p><button class="btn ghost small" data-lic>Lizenztexte anzeigen</button></p>
-    <p class="note">UNOK – UndNochOineKadde · Version 0.25.5</p>`);
+    <p class="note">UNOK – UndNochOineKadde · Version 0.25.6</p>`);
   s.querySelector("[data-lic]").onclick = async () => {
     let txt = "";
     for (const f of ["assets/LIZENZEN.txt", "assets/fonts/OFL.txt"]) { try { txt += (await (await fetch(f)).text()) + "\n\n"; } catch { /* offline ohne Cache */ } }
