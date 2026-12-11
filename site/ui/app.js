@@ -67,7 +67,20 @@ function go(r) { if (location.hash !== "#" + r) { if (r === "tisch") tischPushed
 // Umleitung ohne neuen Verlaufseintrag – sonst landet „Zurück“ immer wieder auf derselben Seite
 function redirect(r) { if (location.hash !== "#" + r) location.replace("#" + r); else route(); }
 const pl = (n, one, many) => `${fmt(n)} ${n === 1 ? one : many}`;
-function screen(html, cls = "") { const s = $("#screen"); s.className = cls; s.innerHTML = html; s.scrollTop = 0; bindGo(s); return s; }
+function screen(html, cls = "") { const s = $("#screen"); s.className = cls; s.innerHTML = html; s.scrollTop = 0; if (!cls) pageLayout(s); bindGo(s); return s; }
+// Einheitlicher Aufbau aller Unterseiten: „Zurück“ + Titel in einer Kopfzeile; jeder Abschnitt (ab h3 bzw. weiterem h2)
+// in einer Papier-Karte. Elemente werden nur umgehängt (nicht neu erzeugt) – Verweise und Ereignisse bleiben gültig.
+function pageLayout(s) {
+  const back = s.querySelector(":scope > .back"), title = back?.nextElementSibling;
+  if (back && title?.tagName === "H2") { const hd = document.createElement("div"); hd.className = "pghead"; back.before(hd); hd.append(back, title); }
+  let card = null;
+  for (const el of [...s.children]) {
+    if (el.classList.contains("pghead")) continue;
+    if (el.tagName === "H3" || (el.tagName === "H2" && !el.classList.contains("keep"))) { card = document.createElement("section"); card.className = "card"; el.before(card); }
+    else if (el.classList.contains("note") || el.tagName === "INPUT" && el.type === "file") { card = null; continue; }
+    if (card) card.append(el);
+  }
+}
 const backLink = `<button class="back" data-go="lobby">‹ Zurück</button>`;
 let saveWarned = false;
 function save() { if (store.save()) { saveWarned = false; return; } if (!saveWarned) { saveWarned = true; fx.toast("Speichern im Browser nicht möglich – Spielstand geht beim Schließen verloren.", 5000); } }
@@ -387,7 +400,7 @@ function profil() {
     const pts = hist.map((v, i) => `${(i / (hist.length - 1) * w).toFixed(1)},${(h - 6 - (v - mn) / k * (h - 12)).toFixed(1)}`).join(" ");
     return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="#ffc23d" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg><small>Chips der letzten ${hist.length} Partien: ${fmt(mn)} – ${fmt(mx)}</small>`; })() : "";
   const S = (v, l) => `<div class="stat"><b>${v}</b><small>${l}</small></div>`;
-  const s = screen(`${backLink}
+  const s = screen(`${backLink}<h2>Profil</h2>
     <div class="hero"><div class="avatar">${faceSvg(P.name)}</div><div class="grow"><b style="font-size:18px">${esc(P.name)}</b><br><small>Level ${L.level} · ${fmt(P.exp)} EXP gesamt · ${fmt(P.wallet.chips)} Chips · ${fmt(P.trophies.cur)} Trophäen (Höchststand ${fmt(P.trophies.best)})</small></div></div>
     <h2>Statistik</h2><div class="stats">
       ${S(fmt(st.games), "Partien")}${S(fmt(st.wins), "Siege")}${S(st.games ? Math.round(st.wins / st.games * 100) + " %" : "–", "Siegquote")}
@@ -439,7 +452,11 @@ function regeln() {
 }
 
 // ---------- Klänge anpassen ----------
-const sfxOpen = new Set();                                            // aufgeklappte Unterklang-Gruppen (bleiben beim Neuzeichnen offen)
+const sfxOpen = new Set();
+// Gruppen der Klänge-Seite (was nicht genannt ist, landet unter „Weitere“)
+const SFX_CATS = [["Karten legen & ziehen", ["card", "deal", "draw", "lift", "shuffle", "tick", "square"]],
+  ["Aktionskarten", ["skip", "reverse", "color", "hit", "boom", "swap", "trick", "bonus", "challenge", "rage"]],
+  ["Rufe & Mitspieler", ["last", "callme", "caught", "say", "out"]], ["Uhr, Chips & Ende", ["clock", "minute", "chip", "win", "lose", "level"]], ["Menü", ["click"]]];                                            // aufgeklappte Unterklang-Gruppen (bleiben beim Neuzeichnen offen)
 async function sounds() {
   topbar();
   const S = await sfxState();
@@ -459,13 +476,21 @@ async function sounds() {
     return `<div class="sfx-grp">${row(k, label, hint)}<details class="sfx-subs" data-g="${k}" ${sfxOpen.has(k) ? "open" : ""}>
       <summary>Feiner einstellen: ${subs.slice(0, 4).map(([, sl]) => esc(sl)).join(", ")}${subs.length > 4 ? " …" : ""}${set ? ` <span class="sfx-cnt">${set} angepasst</span>` : ""}</summary>
       ${subs.map(([sk, sl]) => row(k + "." + sk, esc(sl), "", true)).join("")}</details></div>`; };
-  const list = SOUNDS.map(group).join("");
+  const inCat = new Set(SFX_CATS.flatMap(([, ks]) => ks)), cats = [...SFX_CATS, ["Weitere", SOUNDS.map(x => x[0]).filter(k => !inCat.has(k))]];
+  const list = cats.filter(([, ks]) => ks.length).map(([t, ks]) => `<section class="sfx-cat"><h3>${t}</h3>${ks.map(k => SOUNDS.find(x => x[0] === k)).filter(Boolean).map(group).join("")}</section>`).join("");
+  const nOwn = SOUND_KEYS.filter(k => S[k].mode === "own").length, nOff = SOUND_KEYS.filter(k => S[k].mode === "off").length;
   const s = screen(`<button class="back" data-go="einst">‹ Zurück</button><h2>Klänge anpassen</h2>
-    <p class="hint-s">Für jedes Geräusch: Standard, eigene Tondatei (MP3, OGG, WAV, M4A – bis ${OWN_MAX_MB} MB, gespielt werden höchstens ${OWN_MAX_S} s) oder aus. ${canRecord() ? "Mit dem Mikrofon-Knopf selbst aufnehmen: Die Aufnahme beginnt genau beim ersten Ton und endet nach kurzer Stille. " : ""}▶ spielt die gewählte Variante. „Variationen“ lässt eine eigene Datei jedes Mal etwas anders klingen (Tonhöhe, Lautstärke, Klangfarbe).</p>
-    <p class="hint-s">Unter „Feiner einstellen“ bekommt jede Kartenart, jede Strafkarten-Stufe (+2 … +12 und mehr), jede gewählte Farbe usw. einen eigenen Klang. Steht ein Unterklang auf „Wie oben“, gilt der Hauptklang darüber. Eigene Dateien bleiben nur in diesem Browser und sind nicht im Spielstand-Export.</p>
-    ${P.settings.sound ? "" : `<p class="hint-s"><b>Der Ton ist gerade ausgeschaltet</b> (Einstellungen → Ton). Probehören geht trotzdem.</p>`}
+    <div class="sfx-top">
+      <p>Jedes Geräusch: <b>Standard</b>, <b>Eigener</b> (Tondatei${canRecord() ? " oder Aufnahme mit dem Mikrofon" : ""}) oder <b>Aus</b>. ▶ hört rein.</p>
+      <div class="sfx-stat"><span>${nOwn || nOff ? [nOwn && `${nOwn} eigene`, nOff && `${nOff} aus`].filter(Boolean).join(" · ") : "alles Standard"}</span><button class="btn ghost small" data-allstd ${nOwn || nOff ? "" : "disabled"}>Alle auf Standard</button></div>
+      ${P.settings.sound ? "" : `<p class="sfx-warn"><b>Der Ton ist gerade aus</b> (Einstellungen → Ton). Probehören geht trotzdem.</p>`}
+      <details class="sfx-help"><summary>So funktioniert es</summary>
+        <p><b>Eigene Datei:</b> MP3, OGG, WAV oder M4A bis ${OWN_MAX_MB} MB, gespielt werden höchstens ${OWN_MAX_S} s.${canRecord() ? " <b>Aufnahme:</b> beginnt genau beim ersten Ton und endet nach kurzer Stille – nichts ist zeitversetzt." : ""}</p>
+        <p><b>Variationen:</b> lässt eine eigene Datei jedes Mal etwas anders klingen (Tonhöhe, Lautstärke, Klangfarbe; jeder Mitspieler mit eigener Stimmlage).</p>
+        <p><b>Feiner einstellen:</b> eigener Klang je Kartenart, je Strafkarten-Stufe (+2 … +12 und mehr), je gewählter Farbe usw. „Wie oben“ heißt: Es gilt der Hauptklang darüber.</p>
+        <p>Eigene Dateien bleiben nur in diesem Browser und sind nicht im Spielstand-Export.</p></details>
+    </div>
     <div class="sfx-list">${list}</div>
-    <p class="row wrap"><button class="btn ghost small" data-allstd>Alle auf Standard</button></p>
     <input type="file" id="sfxfile" accept="audio/*,.mp3,.ogg,.wav,.m4a,.aac,.opus,.webm" hidden>`);
   const file = s.querySelector("#sfxfile"); let target = null;
   const rerender = () => { const y = s.scrollTop; sounds().then(ok => { if (ok) $("#screen").scrollTop = y; }); };
@@ -542,28 +567,29 @@ function settings() {
   topbar();
   const st = P.settings;
   const s = screen(`${backLink}<h2>Einstellungen</h2>
-    <label class="field">Dein Name<input id="nm" maxlength="16" value="${esc(P.name)}"></label>
-    <div class="toggles">
+    <h3>Du</h3><label class="field">Dein Name<input id="nm" maxlength="16" value="${esc(P.name)}"></label>
+    <h3>Ton & Anzeige</h3><div class="toggles">
       <button class="tg ${st.sound ? "on" : ""}" data-k="sound"><div><b>Ton</b><small>Klänge beim Legen, Ziehen, Gewinnen</small></div><span class="sw"></span></button>
       <button class="tg" data-go="klaenge"><div><b>Klänge anpassen</b><small>Jedes Geräusch einzeln: eigene Datei, Lautstärke oder aus</small></div><span class="more">›</span></button>
       <button class="tg ${st.chat ? "on" : ""}" data-k="chat"><div><b>Sprüche der Bots</b><small>Bots kommentieren das Spiel und antworten auf deine Sprüche</small></div><span class="sw"></span></button>
       ${fsReq && !fsApp() ? `<button class="tg ${st.fullscreen ? "on" : ""}" data-k="fullscreen"><div><b>Vollbild</b><small>Im Handy-Browser ohne Adress- und Statusleiste, quer festgehalten</small></div><span class="sw"></span></button>` : ""}
     </div>
     ${!fsReq && !fsApp() && !navigator.standalone ? `<p class="hint-s">Vollbild auf dem iPhone: in Safari „Teilen“ → „Zum Home-Bildschirm“, dann startet UNOK ohne Browserleiste.</p>` : ""}
-    <h3>Tisch</h3><div class="seg" data-seg="theme">${[["stube", "Wohnzimmer"], ["wiese", "Wiese"], ["arena", "Arena"], ["nacht", "Nacht"]].map(([v, l]) => `<button class="${st.theme === v ? "sel" : ""}" data-v="${v}">${l}</button>`).join("")}</div>
+    <h3>Tisch</h3><h4 class="opt">Kulisse</h4><div class="seg" data-seg="theme">${[["stube", "Wohnzimmer"], ["wiese", "Wiese"], ["arena", "Arena"], ["nacht", "Nacht"]].map(([v, l]) => `<button class="${st.theme === v ? "sel" : ""}" data-v="${v}">${l}</button>`).join("")}</div>
     <p class="hint-s">Der Tisch steht im Wohnzimmer, im Garten, in der Arena oder bei Nacht unter einer Lampe.</p>
-    <h3>Tempo</h3><div class="seg" data-seg="speed">${["normal", "schnell"].map(v => `<button class="${st.speed === v ? "sel" : ""}" data-v="${v}">${v[0].toUpperCase() + v.slice(1)}</button>`).join("")}</div>
-    <h3>Partie-Uhr</h3><div class="seg" data-seg="matchTime">${[[180, "3 min"], [300, "5 min"], [0, "Aus"]].map(([v, l]) => `<button class="${st.matchTime === v ? "sel" : ""}" data-v="${v}">${l}</button>`).join("")}</div>
+    <h3>Tempo & Zeit</h3><h4 class="opt">Animationen</h4><div class="seg" data-seg="speed">${["normal", "schnell"].map(v => `<button class="${st.speed === v ? "sel" : ""}" data-v="${v}">${v[0].toUpperCase() + v.slice(1)}</button>`).join("")}</div>
+    <h4 class="opt">Partie-Uhr</h4><div class="seg" data-seg="matchTime">${[[180, "3 min"], [300, "5 min"], [0, "Aus"]].map(([v, l]) => `<button class="${st.matchTime === v ? "sel" : ""}" data-v="${v}">${l}</button>`).join("")}</div>
     <p class="hint-s">Wie im Original: Ist die Zeit um, gewinnt die Hand mit den wenigsten Punkten. In der letzten Minute ist die Zugzeit kürzer (höchstens 6 s). Turnierpartien dauern immer 90 s.</p>
-    <h3>Zugzeit</h3><div class="seg" data-seg="turnTime">${[[10, "10 s"], [15, "15 s"], [25, "25 s"], [0, "Aus"]].map(([v, l]) => `<button class="${st.turnTime === v ? "sel" : ""}" data-v="${v}">${l}</button>`).join("")}</div>
+    <h4 class="opt">Zugzeit</h4><div class="seg" data-seg="turnTime">${[[10, "10 s"], [15, "15 s"], [25, "25 s"], [0, "Aus"]].map(([v, l]) => `<button class="${st.turnTime === v ? "sel" : ""}" data-v="${v}">${l}</button>`).join("")}</div>
     <p class="hint-s">Verpasst du zwei Züge hintereinander, spielt Auto-Play für dich weiter, bis du auf „Selbst spielen“ tippst.</p>
-    <label class="field">Eigener Seed für alle Partien (optional)<input id="ps" maxlength="64" value="${esc(st.playerSeed)}" placeholder="leer = zufällig"></label>
+    <h3>Fairness</h3><label class="field">Eigener Seed für alle Partien (optional)<input id="ps" maxlength="64" value="${esc(st.playerSeed)}" placeholder="leer = zufällig"></label>
+    <p class="hint-s">Mischt bei jeder Partie mit – so kannst du sicher sein, dass das Deck nicht vorher feststand. Mehr unter „Fairness“.</p>
     <h3>Spielstand</h3><p>Alles liegt nur auf diesem Gerät. Zum Umziehen exportieren und auf dem neuen Gerät importieren.</p>
     <div class="row wrap"><button class="btn ghost small" data-x="export">Exportieren</button><button class="btn ghost small" data-x="import">Importieren</button><button class="btn red small" data-x="reset">Zurücksetzen</button></div>
     <input type="file" id="file" accept="application/json,.json" hidden>
-    <h3>Datenschutz</h3><p>UNOK sammelt keine Daten, hat keine Werbung und kein Tracking. Es gibt kein Konto. Der Spielstand bleibt im Speicher dieses Browsers bzw. dieser App.</p>
-    <h3>Lizenzen</h3><p>Eigener Code und eigene Grafik. Schrift „Fredoka“ unter SIL Open Font License 1.1. Klänge: Aufnahmen von Kenney (kenney.nl) unter CC0.</p><p><button class="btn ghost small" data-lic>Lizenztexte anzeigen</button></p>
-    <p class="note">UNOK – UndNochOineKadde · Version 0.18.8</p>`);
+    <h3>Über UNOK</h3><p><b>Datenschutz:</b> UNOK sammelt keine Daten, hat keine Werbung und kein Tracking. Es gibt kein Konto. Der Spielstand bleibt im Speicher dieses Browsers bzw. dieser App.</p>
+    <p><b>Lizenzen:</b> Eigener Code und eigene Grafik. Schrift „Fredoka“ unter SIL Open Font License 1.1. Klänge: Aufnahmen von Kenney (kenney.nl) unter CC0.</p><p><button class="btn ghost small" data-lic>Lizenztexte anzeigen</button></p>
+    <p class="note">UNOK – UndNochOineKadde · Version 0.19.0</p>`);
   s.querySelector("[data-lic]").onclick = async () => {
     let txt = "";
     for (const f of ["assets/LIZENZEN.txt", "assets/fonts/OFL.txt"]) { try { txt += (await (await fetch(f)).text()) + "\n\n"; } catch { /* offline ohne Cache */ } }

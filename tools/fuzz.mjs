@@ -22,6 +22,10 @@ for (const k of Object.keys(MODES)) {
 }
 configs.push({ tag: "grund-haus", cfg: buildConfig("grund", { house: { stack: true, sevenZero: true, force: true, clear: true, jumpIn: true }, players: P4 }) });
 configs.push({ tag: "labor-2sp", cfg: buildConfig("labor", { specials: SPECIALS.map(s => s.key), house: { sevenZero: true, jumpIn: true }, players: P4.slice(0, 2) }) });
+// Alles an: alle Sonderkarten + alle Hausregeln (im Labor so einstellbar), auch mit 2/3 Spielern und als Paartisch
+const ALLH = { stack: true, sevenZero: true, force: true, clear: true, jumpIn: true };
+for (const n of [4, 3, 2]) configs.push({ tag: "labor-ALLES-" + n + "sp", cfg: buildConfig("labor", { specials: SPECIALS.map(s => s.key), house: ALLH, players: P4.slice(0, n) }) });
+configs.push({ tag: "paar-ALLE-haus", cfg: buildConfig("paar", { house: ALLH, players: P4 }) });
 configs.push({ tag: "ueberleben-3sp", cfg: buildConfig("ueberleben", { players: P4.slice(0, 3) }) });
 
 // Zustand ohne Funktionen/RNG vergleichbar machen

@@ -115,6 +115,9 @@ for (const [w, h, size] of SIZES) {
       await b.tap('[data-x="import"]', { wait: 400 }); await snap("import"); await closeDlg();
       await b.tap('[data-x="reset"]', { wait: 400 }); await snap("zuruecksetzen"); await b.tap("#modal [data-n]", { wait: 300 });
       await b.tap("[data-lic]", { wait: 700 }); await snap("lizenzen"); await b.tap("#modal [data-ok]", { wait: 300 });
+      await b.tap('[data-go="klaenge"]', { wait: 900 }); await snap("klaenge"); await snap("klaenge-unten", { scrollBottom: true });
+      await b.tap('.sfx-subs[data-g="hit"] summary', { optional: true, wait: 400 }); await snap("klaenge-unterklaenge");
+      await b.tap(`#topbar [data-go="trophaeen"]`, { optional: true, wait: 700 }); await snap("trophaeen"); await snap("trophaeen-unten", { scrollBottom: true });
     });
     for (const f of b.tapFails) findings.push(`${size} · Tippen: ${f}`);
     for (const e of b.realErrors()) findings.push(`${size} · Konsole: ${e}`);

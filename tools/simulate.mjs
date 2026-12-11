@@ -22,6 +22,9 @@ for (const k of Object.keys(MODES)) {
   } else configs.push({ tag: k, cfg: buildConfig(k, { players: bots(LV) }) });
 }
 configs.push({ tag: "grund-hausregeln", cfg: buildConfig("grund", { house: { stack: true, sevenZero: true, force: true, clear: true, jumpIn: true }, players: bots(LV) }) });
+const ALLH = { stack: true, sevenZero: true, force: true, clear: true, jumpIn: true };
+for (const n of [4, 3, 2]) configs.push({ tag: "labor-ALLES-" + n + "sp", cfg: buildConfig("labor", { specials: SPECIALS.map(s => s.key), house: ALLH, players: bots(LV).slice(0, n) }) });
+configs.push({ tag: "paar-ALLE-haus", cfg: buildConfig("paar", { house: ALLH, players: bots(LV) }) });
 configs.push({ tag: "grund-2spieler", cfg: buildConfig("grund", { players: bots(LV).slice(0, 2) }) });
 configs.push({ tag: "grund-3spieler", cfg: buildConfig("grund", { house: { sevenZero: true, jumpIn: true }, players: bots(LV).slice(0, 3) }) });
 

@@ -768,7 +768,10 @@ body[data-theme="nacht"] .wheel-x { background: #241a5c; }
   .sheet.wide .su-head { grid-area: head; } .sheet.wide .su-ladder { grid-area: ladder; min-width: 0; }
   .sheet.wide .su-opts { grid-area: opts; overflow-y: auto; min-height: 0; padding: 0 6px 0 0; border-radius: 14px; }
   .sheet.wide .su-opts > h3:first-child { margin-top: 2px; }
-  .sheet.wide .su-gobox { grid-area: go; display: flex; flex-direction: column; justify-content: flex-end; min-height: 0; }
+  .sheet.wide .su-gobox { grid-area: go; display: flex; flex-direction: column; min-height: 0; }
+  .sheet.wide .su-gobox > :first-child { margin-top: auto !important; }
+  .sheet.wide .su-gobox > .facts { flex: 0 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+  .sheet.wide .su-gobox > .su-go { flex: none; }
   .sheet.wide .su-gobox .facts { margin: 0 0 8px; }
   .sheet.wide .su-go { position: static; margin: 0; min-height: 50px; font-size: 19px; }
 }
@@ -1013,7 +1016,9 @@ body.tablemode::after { display: none; }
 
 /* ========== v0.18 Hauptmenü: gemütliche Stube – Holzvertäfelung im warmen Lampenschein, Modi als Filzkarten mit Ziernaht,
    Geschenke wie Zettel aus Papier, Leiste aus Holz mit Messingknöpfen. Gilt für jeden Tisch-Stil (nur das Menü, nicht der Tisch). */
-body:has(#screen.lobbyscr) {
+/* v0.19: Die Stube gilt für ALLE Menüs (Lobby, Seiten, Ergebnis) und für alle Dialoge – auch über dem Tisch.
+   Eine Farbwelt: Holz (Hintergrund), Papier/Leder (Flächen), Messing (Knöpfe), Gold (Hauptaktion). */
+body:not(.tablemode) {
   --bg1: #5a3820; --bg2: #1a0f07; --ink2: #f3e6cf; --ink3: #cdb898; --line: rgba(255,220,170,.2);
   --panel: rgba(255,226,180,.08); --panel2: rgba(255,226,180,.14); --outline: #2a1608;
   --sheet1: #5a3a22; --sheet2: #2e1c0f; --plate1: #b07a3c; --plate2: #7a4f24;
@@ -1025,12 +1030,24 @@ body:has(#screen.lobbyscr) {
     linear-gradient(180deg, #5c3a21 0%, #3a2413 55%, #1e1209 100%);
   background-attachment: fixed; background-color: #1a0f07;
 }
-body:has(#screen.lobbyscr)::before { display: none; }
-body:has(#screen.lobbyscr) #topbar { background: linear-gradient(180deg, rgba(24,12,4,.55), rgba(24,12,4,.18)); box-shadow: 0 1px 0 rgba(255,214,160,.12); }
-body:has(#screen.lobbyscr) #topbar .icon-btn { background: radial-gradient(circle at 40% 28%, #ffe6b0, #c8923f 55%, #7a5220); border: 2px solid #f6e3c0; box-shadow: 0 2px 0 rgba(0,0,0,.35); }
-body:has(#screen.lobbyscr) #topbar .pill { background: rgba(20,10,4,.45); border-color: rgba(255,220,170,.25); }
-body:has(#screen.lobbyscr) .lvl::before { background: #3a2413; }
-body:has(#screen.lobbyscr) #modal .sheet.wide { background: linear-gradient(180deg, #5c3a21, #2a190c); }
+body:not(.tablemode)::before, body:not(.tablemode)::after { display: none; }
+body:not(.tablemode) #topbar { background: linear-gradient(180deg, rgba(24,12,4,.55), rgba(24,12,4,.18)); box-shadow: 0 1px 0 rgba(255,214,160,.12); }
+body:not(.tablemode) #topbar .icon-btn { background: radial-gradient(circle at 40% 28%, #ffe6b0, #c8923f 55%, #7a5220); border: 2px solid #f6e3c0; box-shadow: 0 2px 0 rgba(0,0,0,.35); }
+body:not(.tablemode) #topbar .icon-btn svg * { stroke: #3b2108; }
+body:not(.tablemode) #topbar .pill { background: rgba(20,10,4,.45); border-color: rgba(255,220,170,.25); }
+body:not(.tablemode) .lvl::before { background: #3a2413; }
+
+/* Dialoge überall: dunkles Holz mit hellem Rand, warmer Schleier statt Blau */
+#modal { background: rgba(20,10,4,.6); }
+#modal .sheet, #modal .sheet.wide, body[data-theme] #modal .sheet.wide {
+  --ink2: #f3e6cf; --ink3: #cdb898; --line: rgba(255,220,170,.22); --panel: rgba(255,226,180,.08); --panel2: rgba(255,226,180,.15); --outline: #2a1608;
+  background: linear-gradient(180deg, #5c3a21, #2e1c0f); box-shadow: inset 0 0 0 2px rgba(255,226,180,.3), 0 -6px 30px rgba(0,0,0,.4); color: #fff; }
+#modal.center .sheet { border-color: rgba(255,226,180,.35); }
+
+/* Knöpfe: Hauptaktion bleibt Gold; der normale Knopf ist Leder statt Lila, „ghost“ ist Papier auf Holz */
+.btn { background: linear-gradient(#a8743f, #7a4e24); box-shadow: 0 4px 0 #4a2c10, 0 8px 18px rgba(0,0,0,.3); color: #fff8ec; }
+.btn:active { box-shadow: 0 1px 0 #4a2c10, 0 4px 10px rgba(0,0,0,.3); }
+.btn.ghost { background: rgba(255,226,180,.12); border: 1px solid rgba(255,220,170,.3); box-shadow: none; }
 
 /* Modi: Filz in gedeckten, satten Farben mit heller Ziernaht, Licht von oben, warmer Schlagschatten */
 .lobby .mode { border: 3px solid #e9d3ac;
@@ -1096,3 +1113,35 @@ body:has(#screen.lobbyscr) #modal .sheet.wide { background: linear-gradient(180d
 .sfx-cnt { margin-left: 6px; padding: 1px 8px; border-radius: 99px; background: var(--good); color: #03311b; font-size: 11.5px; }
 .sfx-row.sub { padding: 6px 0; } .sfx-row.sub .sfx-t b { font-size: 14px; } .sfx-row.sub .sfx-play, .sfx-row.sub .sfx-rec { width: 34px; height: 34px; }
 .sfx-row.sub:last-child { border-bottom: 0; }
+/* Klänge-Seite übersichtlich: Kopf-Karte, Gruppen als Papierkarten */
+.sfx-top, .sfx-cat { border-radius: 18px; background: linear-gradient(180deg, rgba(255,226,180,.1), rgba(255,226,180,.05)); border: 1px solid var(--line);
+  box-shadow: 0 4px 12px rgba(10,4,0,.25), inset 0 1px 0 rgba(255,236,200,.12); }
+.sfx-top { padding: 12px 14px; }
+.sfx-top p { margin: 0 0 8px; }
+.sfx-stat { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-weight: 600; color: var(--ink2); }
+.sfx-warn { margin: 8px 0 0 !important; color: #ffd98a; font-size: 13.5px; }
+.sfx-help { margin-top: 8px; } .sfx-help summary { cursor: pointer; font-size: 13.5px; font-weight: 600; color: var(--gold); }
+.sfx-help p { font-size: 13.5px; margin: 6px 0; }
+.sfx-cat { margin-top: 12px; padding: 4px 14px 6px; }
+.sfx-cat > h3 { margin: 10px 0 2px; font-size: 16.5px; color: #ffe2b0; text-shadow: none; }
+.sfx-cat .sfx-grp:last-child, .sfx-cat > .sfx-row:last-child { border-bottom: 0; }
+.wheel-x, body[data-theme="nacht"] .wheel-x { background: #2e1c0f; }
+/* v0.19 einheitliche Unterseiten: Kopfzeile + Abschnitte als Papier-Karten */
+.pghead { display: flex; align-items: center; gap: 12px; margin: 12px 0 4px; }
+.pghead h2 { margin: 0; flex: 1; min-width: 0; }
+.pghead .back { flex: none; padding: 7px 14px 7px 10px; border-radius: 99px; background: radial-gradient(circle at 40% 28%, #ffe6b0, #c8923f 55%, #7a5220); border: 2px solid #f6e3c0;
+  color: #3b2108; font-weight: 700; box-shadow: 0 2px 0 rgba(0,0,0,.35); }
+#screen > .card { margin: 12px 0 0; padding: 4px 14px 12px; border-radius: 18px; background: linear-gradient(180deg, rgba(255,226,180,.1), rgba(255,226,180,.05)); border: 1px solid var(--line);
+  box-shadow: 0 4px 12px rgba(10,4,0,.25), inset 0 1px 0 rgba(255,236,200,.12); }
+#screen > .card > h3:first-child, #screen > .card > h2:first-child { margin: 10px 0 8px; font-size: 16.5px; color: #ffe2b0; text-shadow: none; }
+#screen > .card > h2:first-child small { font-size: 13px; color: var(--ink3); }
+#screen > .card .toggles .tg:first-child { padding-top: 4px; }
+h4.opt { margin: 12px 0 6px; font-size: 13.5px; font-weight: 600; color: var(--ink3); text-transform: none; }
+.card > h3 + h4.opt { margin-top: 2px; }
+#screen > .card > .t { margin-top: 4px; }
+/* Kleine Querformat-Handys: Tischwahl-Zahlen kompakter, damit der Kasten nie unter die Tischleiste ragt */
+@media (orientation: landscape) and (max-height: 400px) {
+  .sheet.wide .su-gobox .facts { font-size: 12.5px; padding: 6px 10px; }
+  .sheet.wide .su-gobox .facts > * { padding: 1px 0; }
+  .sheet.wide .su-go { min-height: 44px; font-size: 17px; }
+}

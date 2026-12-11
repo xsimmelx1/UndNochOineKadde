@@ -1,5 +1,5 @@
 // Spieltest im Headless-Chrome mit echten Fingertipps: Lobby → Tischwahl → komplette Partie → Ergebnis → Nachrechnen → alle Seiten.
-// Aufruf: node tools/uitest.mjs [modus] [outdir]   Optionen: ALLES=1 (alle Sonderkarten/Hausregeln), NOCALL=1, TURN=10, REDUCED=1, GL=1 (3D-Tisch erzwingen, auch ohne Grafikchip)
+// Aufruf: node tools/uitest.mjs [modus] [outdir]   Optionen: ALLES=1 (alle Sonderkarten/Hausregeln, FORCE=1 auch Zwangsspiel), NOCALL=1, TURN=10, REDUCED=1, GL=1 (3D-Tisch erzwingen, auch ohne Grafikchip)
 import { open, goto, sleep } from "./cdp.mjs";
 import { humanStep } from "./player.mjs";
 const mode = process.argv[2] || "grund", out = process.argv[3] || process.env.TEMP + "/claude";
@@ -16,8 +16,9 @@ try {
   await b.tap(`[data-mode="${mode}"]`, { wait: 700 });
   await b.tap(`[data-t="2"]`, { optional: true, wait: 300 });
   if (process.env.ALLES) {
-    const keys = await b.q(`[...document.querySelectorAll("[data-sp],[data-h]")].filter(x => !x.classList.contains("on") && x.dataset.h !== "force").map(x => x.dataset.sp ? '[data-sp="' + x.dataset.sp + '"]' : '[data-h="' + x.dataset.h + '"]')`);
+    const keys = await b.q(`[...document.querySelectorAll("[data-sp],[data-h]")].filter(x => !x.classList.contains("on") && (${process.env.FORCE ? "true" : "x.dataset.h !== \"force\""})).map(x => x.dataset.sp ? '[data-sp="' + x.dataset.sp + '"]' : '[data-h="' + x.dataset.h + '"]')`);
     for (const k of keys) await b.tap(k, { wait: 120 });
+    console.log("Schalter an:", await b.q(`[...document.querySelectorAll("[data-sp].on,[data-h].on")].map(x => x.dataset.sp || x.dataset.h).join(" ")`));
   }
   await b.shot(out + "/ui-sheet.png");
   await b.tap("[data-start]", { wait: 2500 });
