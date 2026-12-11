@@ -4,7 +4,7 @@ import { LADDERS, fee, maxLoss, settle, supplyState, claimSupply, dailyState, cl
 import { levelOf, expFor, expNeed, recordGame, checkAchievements, ACHIEVEMENTS, UNLOCKS, unlocked, EXP_FFA, EXP_TEAM, TOURNEY, newTourney, tourneyResult, tourneyPrize, applyTrophies, TROPHY, BONUS_MIN, ROAD, medalOf, trophyFloor } from "../engine/progress.js";
 import { newGame, apply, team, handPoints } from "../engine/game.js";
 import { STAGES, stageName } from "../engine/bots.js";
-import { rateGame, pickStages, skillEdge, STAGE_ELO, SKILL } from "../engine/skill.js";
+import { rateGame, pickStages, STAGE_ELO, SKILL } from "../engine/skill.js";
 import { questOf, refreshQuests, progressQuests } from "../engine/quests.js";
 import { reviewGame, luckOf, starsFor } from "../engine/review.js";
 import { PUZZLES, CHAPTERS, buildPuzzle, puzzleAct, hint as puzzleHint } from "../engine/puzzle.js";
@@ -376,11 +376,14 @@ async function setupSheet(modeKey, preset = null) {
   if (P.running) return runningSheet();
   const same = P.last.mode === modeKey;                              // Hausregeln/Sonderkarten nur vom selben Modus übernehmen
   const ladder = m.ladder ? LADDERS[m.ladder] : null;
-  const sel = { table: preset?.table ?? P.last.table?.[modeKey] ?? (ladder ? 1 : 0), house: { ...(same ? P.last.house : {}) }, specials: [...(same ? P.last.specials || [] : [])], bots: P.settings.botLevel };
+  const sel = { table: preset?.table ?? P.last.table?.[modeKey] ?? (ladder ? 1 : 0), house: { ...(same ? P.last.house : {}) }, specials: [...(same ? P.last.specials || [] : [])], bots: "passend" };   // Gegner immer passend zur Spielstärke (keine Wahl)
   const ok = i => ladder[i] && ladder[i].level <= L.level && canEnter(P.wallet, ladder[i]);
   if (!Number.isInteger(sel.table) || sel.table < 0) sel.table = ladder ? 1 : 0;
   if (ladder && !ok(sel.table)) { let i = Math.min(sel.table, ladder.length - 1); while (i > 0 && !ok(i)) i--; sel.table = Math.max(0, i); }
   const fair = await freshFair();
+  const gobox = t => `      <dl class="facts">${t.m ? `<dt>Gebühr</dt><dd>${fmt(fee(t.m))} Chips</dd><dt>Verlust höchstens</dt><dd>${fmt(Math.min(maxLoss(t), P.wallet.chips))} Chips</dd><dt>Abrechnung</dt><dd>${m.teams ? `Teampunkte × ${t.m}, je Verlierer mind. ${MIN_LOSS.team} × ${t.m}, Siegerteam teilt` : `Handpunkte × ${t.m}, Platz 3/4 mind. ${MIN_LOSS.third}/${MIN_LOSS.fourth} × ${t.m}`}</dd>` : `<dt>Einsatz</dt><dd>keiner</dd>`}
+        <dt>Dein Guthaben</dt><dd>${fmt(P.wallet.chips)} Chips</dd></dl>
+      <button class="btn gold wide su-go" data-start>Spielen${t.m ? " ×" + t.m : ""}</button>`;
   const draw = () => {
     const t = ladder ? ladder[sel.table] : { m: 0, entry: 0 };
     const wk = m.weekly ? WEEKLY[weekIndex()] : null, dy = m.daily ? DAY_RULES[dayIndex()] : null;
@@ -390,27 +393,23 @@ async function setupSheet(modeKey, preset = null) {
         return `<button class="tbl ${i === sel.table ? "sel" : ""} ${off ? "off" : ""}" data-t="${i}"><span class="t-coins">${"<i></i>".repeat(Math.min(5, 1 + Math.floor(i / 2)))}</span><b${x.m ? "" : ' class="u"'}>${x.m ? "×" + x.m : "Übung"}</b><small class="t-min">${x.m ? `<span class="chip-ico"></span>ab ${fmt(x.entry)}` : "ohne Einsatz"}</small><small>${x.m ? `Gebühr ${fmt(fee(x.m))}` : "&nbsp;"}</small>${x.level > L.level ? `<small>Level ${x.level}</small>` : ""}</button>`; }).join("")}</div>` : `<p class="muted">Ohne Einsatz – hier geht es nur um Ehre und Erfahrung.</p>`}</div>
       <div class="su-opts">      ${m.houseRules || m.custom ? `<h3>Hausregeln</h3><div class="toggles">${HOUSE_RULES.map(h => `<button class="tg ${sel.house[h.key] ? "on" : ""}" data-h="${h.key}"><div><b>${h.name}</b><small>${h.help}</small></div><span class="sw"></span></button>`).join("")}</div>` : ""}
       ${m.custom ? `<h3>Sonderkarten</h3><div class="toggles">${SPECIALS.map(x => `<button class="tg ${sel.specials.includes(x.key) ? "on" : ""}" data-sp="${x.key}"><div><b>${x.name}</b><small>${KIND_HELP[x.key] || ""}</small></div><span class="sw"></span></button>`).join("")}</div>` : ""}
-      <h3>Gegner</h3><div class="seg">${["leicht", "gemischt", "stark", "passend"].map(b => `<button class="${sel.bots === b ? "sel" : ""}" data-b="${b}">${b[0].toUpperCase() + b.slice(1)}</button>`).join("")}</div>
-      <p class="hint-s su-bots">${botsHint(sel.bots)}</p>
       <p class="hint-s su-stars">Sterne hier: <span class="mstars in">${starStr(P.stars[modeKey] || 0)}</span> – für einen Sieg gegen Gegner, die alle mindestens Stufe 3 (★), 5 (★★) oder 7 (★★★) haben.</p>
       <details><summary class="muted" style="font-size:13px">Fairness-Fingerabdruck dieser Partie</summary>
         <p style="font-size:13px">Das Deck wird aus einem geheimen Seed gemischt. Sein SHA-256-Fingerabdruck steht schon jetzt fest; nach der Partie wird der Seed gezeigt und du kannst alles nachrechnen.</p>
         <div class="hash">${fair.commit}</div>
         <label class="field">Dein Seed (optional, mischt mit)<input id="pseed" maxlength="64" value="${esc(P.settings.playerSeed)}" placeholder="zufällig"></label></details></div>
-      <div class="su-gobox">      <dl class="facts">${t.m ? `<dt>Gebühr</dt><dd>${fmt(fee(t.m))} Chips</dd><dt>Verlust höchstens</dt><dd>${fmt(Math.min(maxLoss(t), P.wallet.chips))} Chips</dd><dt>Abrechnung</dt><dd>${m.teams ? `Teampunkte × ${t.m}, je Verlierer mind. ${MIN_LOSS.team} × ${t.m}, Siegerteam teilt` : `Handpunkte × ${t.m}, Platz 3/4 mind. ${MIN_LOSS.third}/${MIN_LOSS.fourth} × ${t.m}`}</dd>` : `<dt>Einsatz</dt><dd>keiner</dd>`}
-        <dt>Dein Guthaben</dt><dd>${fmt(P.wallet.chips)} Chips</dd></dl>
-      <button class="btn gold wide su-go" data-start>Spielen${t.m ? " ×" + t.m : ""}</button></div></div>`;
+      <div class="su-gobox">${gobox(t)}</div></div>`;
     const sh = modal.open(html, { cls: "wide" });
     sh.querySelector("[data-close]").onclick = () => modal.close();
+    // Tisch wählen: nur Markierung, Zahlen und Knopf erneuern – ein Neuaufbau würde die (seitlich scrollende) Tischreihe zurücksetzen
     sh.querySelectorAll("[data-t]").forEach(b => b.onclick = () => { const x = ladder[+b.dataset.t]; if (x.level > L.level || !canEnter(P.wallet, x)) return; sel.table = +b.dataset.t;
-      const ps = sh.querySelector("#pseed").value, op = sh.querySelector("details").open, y = sh.scrollTop; draw();
-      const n = $("#modal .sheet"); n.querySelector("#pseed").value = ps; n.querySelector("details").open = op; n.scrollTop = y; });
+      sh.querySelectorAll("[data-t]").forEach(o => o.classList.toggle("sel", o === b));
+      const tmp = document.createElement("div"); tmp.innerHTML = gobox(x);
+      sh.querySelector(".setup .facts").replaceWith(tmp.querySelector(".facts")); sh.querySelector("[data-start]").textContent = tmp.querySelector("[data-start]").textContent; });
     sh.querySelectorAll("[data-h]").forEach(b => b.onclick = () => { sel.house[b.dataset.h] = !sel.house[b.dataset.h]; b.classList.toggle("on"); });
     sh.querySelectorAll("[data-sp]").forEach(b => b.onclick = () => { const k = b.dataset.sp; sel.specials = sel.specials.includes(k) ? sel.specials.filter(x => x !== k) : [...sel.specials, k]; b.classList.toggle("on"); });
-    sh.querySelectorAll("[data-b]").forEach(b => b.onclick = () => { sel.bots = b.dataset.b; sh.querySelectorAll("[data-b]").forEach(x => x.classList.toggle("sel", x === b)); sh.querySelector(".su-bots").innerHTML = botsHint(sel.bots); });
     sh.querySelector("[data-start]").onclick = () => {
       const ps = sh.querySelector("#pseed")?.value.trim() || "";
-      P.settings.botLevel = sel.bots;
       P.last = { mode: modeKey, table: { ...(P.last.table || {}), [modeKey]: sel.table }, house: sel.house, specials: sel.specials }; save();
       modal.close();
       begin({ modeKey, tableIdx: sel.table, house: sel.house, specials: sel.specials, bots: sel.bots, playerSeed: ps });
@@ -419,14 +418,6 @@ async function setupSheet(modeKey, preset = null) {
   draw();
 }
 
-// Was die Gegnerwahl bedeutet – offen, mit den Stufen der nächsten Partie
-function botsHint(kind) {
-  if (kind === "passend") {
-    const st = pickStages(P.skill.r, P.gameNo + 1), e = skillEdge(P.skill.r);
-    return `Stufen ${st.join(" · ")} (${[...new Set(st)].map(k => STAGES[k].name).join(", ")}) – passend zu deiner Spielstärke <b>${fmt(Math.round(P.skill.r))}</b>. So gewinnst du etwa jede 3. Partie.${e === "top" ? " Du bist stärker als alle Stufen – es spielen die stärksten Bots." : e === "bottom" ? " Leichter geht es nicht." : ""}`;
-  }
-  return kind === "leicht" ? "Alle Bots auf Stufe 1 (Anfänger)." : kind === "stark" ? "Alle Bots auf Stufe 7 (Profi)." : "Gemischt: Stufen 1, 4 und 7 im Wechsel.";
-}
 function botLevels(kind, n, rnd) {
   if (kind === "passend") return [null, ...pickStages(P.skill.r, rnd).slice(0, n - 1).map(String)];
   if (kind === "leicht" || kind === "stark" || kind === "mittel") return [null, ...Array(n - 1).fill(kind)];
@@ -474,13 +465,16 @@ async function beginInner({ modeKey, tableIdx = 0, house = {}, specials = [], bo
 }
 function resume() { if (!P.running) return false; openTable(); return true; }
 
+// Mit Partie-Uhr gibt es immer eine Zugzeit (auch Tagesdeck/Turnier, deren Uhr nicht aus den Einstellungen kommt):
+// sonst ließe sich die Uhr durch Nichtstun ausnutzen. Ohne Uhr gilt die Einstellung, auch „Aus“.
+const turnTimeFor = cfg => cfg?.matchTime ? (P.settings.turnTime || 10) : P.settings.turnTime;
 function tableOf(run) { const l = run.ladder ? LADDERS[run.ladder] : null; return l ? l[run.tableIdx] || l[0] : { m: 0, entry: 0 }; }
 function openTable() {
   const run = P.running; if (!run) return go("lobby");
   topbar("none");
   const t = tableOf(run), m = MODES[run.mode], cap = Math.min(maxLoss(t), run.chips0 ?? P.wallet.chips);
   startTable({
-    cfg: run.cfg, seed: run.seed, resumeLog: run.log, clockLeft: run.clockLeft, names: run.names, levels: run.levels, settings: P.settings,
+    cfg: run.cfg, seed: run.seed, resumeLog: run.log, clockLeft: run.clockLeft, names: run.names, levels: run.levels, settings: { ...P.settings, turnTime: turnTimeFor(run.cfg) },
     look: lookOf(P), faces: [faceSeed(P.name, lookOf(P).face), ...run.names.slice(1)],
     title: run.tourney ? `Turnier – ${tourneyLabel(P.tourney)}` : m.name, sub: run.daily ? (run.counted ? "gewertet – erster Versuch heute" : "Übung – zählt nicht") : t.m ? `×${t.m} · Gebühr ${fmt(fee(t.m))} · max. −${fmt(cap)}` : "ohne Einsatz",
     resignNote: run.daily && run.counted ? "Aufgeben zählt als heutiger Versuch mit 0 Punkten." : run.tourney ? "Aufgeben zählt im Turnier als letzter Platz." : t.m ? `Aufgeben zählt als letzter Platz und kostet bis zu ${fmt(cap)} Chips.` : "Aufgeben zählt als letzter Platz (ohne Erfahrung).",
@@ -851,8 +845,8 @@ function settings() {
     <h3>Tempo & Zeit</h3><h4 class="opt">Animationen</h4><div class="seg" data-seg="speed">${["normal", "schnell"].map(v => `<button class="${st.speed === v ? "sel" : ""}" data-v="${v}">${v[0].toUpperCase() + v.slice(1)}</button>`).join("")}</div>
     <h4 class="opt">Partie-Uhr</h4><div class="seg" data-seg="matchTime">${[[180, "3 min"], [300, "5 min"], [0, "Aus"]].map(([v, l]) => `<button class="${st.matchTime === v ? "sel" : ""}" data-v="${v}">${l}</button>`).join("")}</div>
     <p class="hint-s">Wie im Original: Ist die Zeit um, gewinnt die Hand mit den wenigsten Punkten. In der letzten Minute ist die Zugzeit kürzer (höchstens 6 s). Turnierpartien dauern immer 90 s.</p>
-    <h4 class="opt">Zugzeit</h4><div class="seg" data-seg="turnTime">${[[10, "10 s"], [15, "15 s"], [25, "25 s"], [0, "Aus"]].map(([v, l]) => `<button class="${st.turnTime === v ? "sel" : ""}" data-v="${v}">${l}</button>`).join("")}</div>
-    <p class="hint-s">Verpasst du zwei Züge hintereinander, spielt Auto-Play für dich weiter, bis du auf „Selbst spielen“ tippst.</p>
+    <h4 class="opt">Zugzeit</h4><div class="seg" data-seg="turnTime">${[[10, "10 s"], [15, "15 s"], [25, "25 s"], [0, "Aus"]].map(([v, l]) => `<button class="${st.turnTime === v ? "sel" : ""}" data-v="${v}"${!v && st.matchTime ? " disabled" : ""}>${l}</button>`).join("")}</div>
+    <p class="hint-s">Gilt für Partien gegen Bots. Mit Partie-Uhr gibt es immer eine Zugzeit („Aus“ nur ohne Uhr). Verpasst du zwei Züge hintereinander, spielt Auto-Play für dich weiter, bis du auf „Selbst spielen“ tippst.</p>
     <h3>Fairness</h3><label class="field">Eigener Seed für alle Partien (optional)<input id="ps" maxlength="64" value="${esc(st.playerSeed)}" placeholder="leer = zufällig"></label>
     <p class="hint-s">Mischt bei jeder Partie mit – so kannst du sicher sein, dass das Deck nicht vorher feststand. Mehr unter „Fairness“.</p>
     <h3>Spielstand</h3><p>Alles liegt nur auf diesem Gerät. Zum Umziehen exportieren und auf dem neuen Gerät importieren.</p>
@@ -860,7 +854,7 @@ function settings() {
     <input type="file" id="file" accept="application/json,.json" hidden>
     <h3>Über UNOK</h3><p><b>Datenschutz:</b> UNOK sammelt keine Daten, hat keine Werbung und kein Tracking. Es gibt kein Konto. Der Spielstand bleibt im Speicher dieses Browsers bzw. dieser App.</p>
     <p><b>Lizenzen:</b> Eigener Code und eigene Grafik. Schrift „Fredoka“ unter SIL Open Font License 1.1. Klänge: Aufnahmen von Kenney (kenney.nl) unter CC0.</p><p><button class="btn ghost small" data-lic>Lizenztexte anzeigen</button></p>
-    <p class="note">UNOK – UndNochOineKadde · Version 0.25.4</p>`);
+    <p class="note">UNOK – UndNochOineKadde · Version 0.25.5</p>`);
   s.querySelector("[data-lic]").onclick = async () => {
     let txt = "";
     for (const f of ["assets/LIZENZEN.txt", "assets/fonts/OFL.txt"]) { try { txt += (await (await fetch(f)).text()) + "\n\n"; } catch { /* offline ohne Cache */ } }
@@ -872,7 +866,11 @@ function settings() {
   s.querySelectorAll("[data-k]").forEach(b => b.onclick = () => { const k = b.dataset.k; st[k] = !st[k]; b.classList.toggle("on", st[k]); setSound(st.sound); save(); if (k === "fullscreen") st.fullscreen ? enterFs() : exitFs(); if (st.sound) snd("click"); });
   s.querySelectorAll("[data-seg]").forEach(seg => seg.querySelectorAll("[data-v]").forEach(b => b.onclick = () => {
     const k = seg.dataset.seg, v = k === "turnTime" || k === "matchTime" ? +b.dataset.v : b.dataset.v; st[k] = v;
-    seg.querySelectorAll("[data-v]").forEach(x => x.classList.toggle("sel", x === b)); fx.setSpeed(st.speed); document.body.dataset.theme = st.theme; save(); }));
+    seg.querySelectorAll("[data-v]").forEach(x => x.classList.toggle("sel", x === b));
+    if (k === "matchTime") {                                         // Uhr an → Zugzeit „Aus“ gesperrt (war sie aus: 10 s)
+      if (v && !st.turnTime) st.turnTime = 10;
+      s.querySelectorAll('[data-seg="turnTime"] [data-v]').forEach(x => { x.classList.toggle("sel", +x.dataset.v === st.turnTime); x.disabled = !+x.dataset.v && !!v; });
+    } fx.setSpeed(st.speed); document.body.dataset.theme = st.theme; save(); }));
   // Export: Datei-Download, dazu der Text zum Kopieren (in der Android-App gibt es keinen Browser-Download)
   s.querySelector('[data-x="export"]').onclick = () => {
     const json = store.exportJson();

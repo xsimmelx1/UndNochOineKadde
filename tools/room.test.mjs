@@ -137,3 +137,18 @@ test("Sicht je Sitz: fremde Karten verdeckt, Ereignisse gekürzt", () => {
   const deal = room.outFor(room.initial, 2);
   assert.ok(deal.every(e => !e.snap || e.snap.hands[0].every(x => x === null)));
 });
+
+test("Zugzeit Pflicht: mit Partie-Uhr oder mehreren Menschen läuft sie auch bei turnTime 0; allein ohne Uhr nicht", () => {
+  const firstTimeout = (cfg, k) => {
+    const room = createRoom({ cfg, seed: seed("tp" + k), now: 0, turnTime: 0 });
+    let now = 0;
+    for (let i = 0; i < 400 && !room.state.finished; i++) { const t = room.nextAt(); if (t === Infinity) return null; now = t;
+      const ev = room.tick(now); const to = ev.find(e => e.e === "timeout"); if (to) return { p: to.p, now }; }
+    return null;
+  };
+  const withClock = firstTimeout(buildConfig("grund", { players: players([0], 4), matchTime: 180 }), "a");
+  assert.ok(withClock, "mit Uhr: Zeitüberschreitung kommt"); assert.equal(withClock.p, 0);
+  const twoHumans = firstTimeout(buildConfig("grund", { players: players([0, 2], 4), matchTime: 0 }), "b");
+  assert.ok(twoHumans, "zwei Menschen: Zeitüberschreitung kommt");
+  assert.equal(firstTimeout(buildConfig("grund", { players: players([0], 4), matchTime: 0 }), "c"), null, "allein ohne Uhr: keine Zugzeit");
+});

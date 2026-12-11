@@ -11,7 +11,7 @@ import { decide, wantsCall, wantsCatch, wantsJump, wantsRage, stageOf } from "./
 import { makeRng } from "./rng.js";
 import { seatView, eventsFor } from "./net.js";
 
-export const ROOM_TIMES = { intro: 4000, think: [500, 1000], jumpHuman: [1500, 2700], jumpBot: [300, 600], lapse: 3000, autoDraw: 900, auto: 1600, grace: 1500, finalTurn: 6 };
+export const ROOM_TIMES = { intro: 4000, think: [500, 1000], jumpHuman: [1500, 2700], jumpBot: [300, 600], lapse: 3000, autoDraw: 900, auto: 1600, grace: 1500, finalTurn: 6, turn: 15 };
 // Erwischen: Stufe 1: 1,7–2,9 s · 4: 1,3–2,5 s · 7: 0,9–2,0 s (wie am Tisch)
 const catchDelay = (lv, r) => { const k = stageOf(lv) - 1, lo = 1700 - k * 800 / 6, hi = 2900 - k * 150; return lo + r * (hi - lo); };
 const INT = x => Number.isInteger(x);
@@ -50,6 +50,9 @@ export function createRoom({ cfg, seed, botSeed = seed, now = 0, turnTime = 0, t
   const T = { ...ROOM_TIMES, ...times };
   const levels = cfg.players.map(x => x.bot || null);                // null = Mensch
   const n = cfg.players.length;
+  // Zugzeit ist nur allein gegen Bots ohne Partie-Uhr abschaltbar: mit Uhr oder mehreren Menschen gilt immer eine
+  // (sonst könnte einer die Uhr bzw. die anderen durch Nichtstun aufhalten)
+  if (!turnTime && (cfg.matchTime || levels.filter(x => x === null).length > 1)) turnTime = T.turn;
   let s, initial;
   if (restore) {
     ({ s } = newGame({ ...cfg, snap: false }, seed)); for (const a of restore.log) apply(s, a); s.snap = !!cfg.snap; initial = [];

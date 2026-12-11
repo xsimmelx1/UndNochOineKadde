@@ -62,6 +62,7 @@ function migrate(p) {
   const old = int(p.v, 1) < 2;
   const settings = { sound: typeof s1.sound === "boolean" ? s1.sound : f.settings.sound, speed: oneOf(s1.speed, ["normal", "schnell"]),
     turnTime: old && !s1.turnTime ? 10 : oneOf(s1.turnTime, [10, 0, 15, 25]), matchTime: oneOf(s1.matchTime, [180, 300, 0]), chat: typeof s1.chat === "boolean" ? s1.chat : true, botLevel: oneOf(s1.botLevel, ["gemischt", "leicht", "stark", "passend"]), playerSeed: str(s1.playerSeed), fullscreen: typeof s1.fullscreen === "boolean" ? s1.fullscreen : true, theme: int(p.v, 1) < 3 && (s1.theme ?? "wiese") === "wiese" ? "stube" : oneOf(s1.theme, ["stube", "wiese", "arena", "nacht"]) };   // ab Version 3: Wohnzimmer statt Wiese als Standard
+  if (settings.matchTime && !settings.turnTime) settings.turnTime = 10;   // Partie-Uhr nie ohne Zugzeit
   const achievements = {};
   for (const [k, v] of Object.entries(obj(p.achievements, {}))) if (typeof v === "number") achievements[k] = v;
   // abgeleitete Zählwerte immer aus den Quelldaten (Sterne, Rätsel) – nie auseinanderlaufen lassen

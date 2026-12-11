@@ -88,7 +88,8 @@ async function faceCanvas(svg) {
       if (r) { const bm = await createImageBitmap(await r.blob()); const c = document.createElement("canvas"); c.width = bm.width; c.height = bm.height; c.getContext("2d").drawImage(bm, 0, 0); bm.close?.(); return c; }
     } catch { /* kein Cache-Speicher (z. B. privat) – dann eben rastern */ }
     const c = await svgToCanvas(svg);
-    try { c.toBlob(b => { if (b) caches.open(FACES).then(cs => cs.put(key, new Response(b, { headers: { "content-type": "image/png" } }))).catch(() => { }); }, "image/png"); } catch { }
+    // als PNG ablegen erst im Leerlauf: das Kodieren kostet je Bild spürbar Zeit (sonst mitten im Tischaufbau)
+    (window.requestIdleCallback || (f => setTimeout(f, 1500)))(() => { try { c.toBlob(b => { if (b) caches.open(FACES).then(cs => cs.put(key, new Response(b, { headers: { "content-type": "image/png" } }))).catch(() => { }); }, "image/png"); } catch { } }, { timeout: 8000 });
     return c;
   })();
   faceCache.set(key, p); p.catch(() => faceCache.delete(key));
@@ -325,7 +326,20 @@ export const SEAT_ANGLE = { top: 0, left: -60, right: 60, "top-left": -28, "top-
 const SEAT_SHIFT = { top: 2.0, left: -1.2, right: 1.2, "top-left": 0.8, "top-right": 0.8 };
 const FLOOR = -4.8;                               // Boden liegt eine Tischhöhe tiefer
 
-export async function createScene(host, { theme = "wiese", mat = "none", cam = {}, onSlow = null, onResize = null } = {}) {
+// Szene zwischen zwei Partien aufheben statt wegwerfen: Neubau kostet Texturen, Geometrie und vor allem das Übersetzen
+// aller Grafik-Programme (auf Handys Sekunden). Gleiches Thema, gleiche Matte, gleicher Kartenrücken → dieselbe Szene,
+// nur die partiebezogenen Teile (Fächer, Sessel, Ablage, Fächer-Auslage) werden beim Parken geleert.
+let parked = null;
+export async function createScene(host, opts = {}) {
+  const key = [opts.theme || "wiese", opts.mat || "none", BACK_KEY, JSON.stringify(opts.cam || {})].join("|");
+  if (parked) {
+    const p = parked; parked = null;
+    if (p.key === key && !p.S.renderer.getContext().isContextLost()) { p.S._revive(host, opts); return p.S; }
+    p.S._destroy();
+  }
+  const S = await buildScene(host, opts); S._key = key; return S;
+}
+async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlow = null, onResize = null } = {}) {
   const L = LOOK[theme] || LOOK.wiese;
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
   renderer.debug.checkShaderErrors = false;           // Fehlerprüfung würde auf jedes Programm warten (Sekunden beim Start)
@@ -966,11 +980,11 @@ export async function createScene(host, { theme = "wiese", mat = "none", cam = {
   }
 
   // Beben (letzte Karte): die Kamera zittert kurz und klingt ab – Teil jedes gezeichneten Bilds, daher ohne Ruckeln
-  const camBase = new THREE.Vector3(), shakeOff = new THREE.Vector3(); let shake = null;
+  const camBase = new THREE.Vector3(), shakeOff = new THREE.Vector3(); let shake = null, fresh = true;
   function quake(amp = .14, ms = 800) { if (!shake) camBase.copy(camera.position); shake = { t0: null, amp, ms }; }
   function resize() {
     const w = host.clientWidth, h = host.clientHeight; if (!w || !h) return;
-    canvasRect = null;
+    canvasRect = null; fresh = true;
     renderer.setSize(w, h, false); camera.aspect = w / h;
     // schmalere Bildschirme: Kamera weiter weg, damit der Tisch in die Breite passt
     const k = Math.max(0.85, Math.min(1.35, 2.17 / camera.aspect));
@@ -979,7 +993,7 @@ export async function createScene(host, { theme = "wiese", mat = "none", cam = {
     renderer.shadowMap.needsUpdate = true;                         // neue Zeichenfläche: Schatten einmal neu
     onResize?.();                                                  // HTML-Anker neu auf die Szene legen
   }
-  const ro = new ResizeObserver(resize); ro.observe(host); resize();
+  let ro = new ResizeObserver(resize); ro.observe(host); resize();
 
   // Leistung beobachten: ruckelt es (langsames Gerät), erst die Auflösung senken, dann aufgeben (onSlow → flacher Tisch)
   let last = performance.now(), frames = 0, acc = 0, stage = 0, skip = false;
@@ -1011,7 +1025,9 @@ export async function createScene(host, { theme = "wiese", mat = "none", cam = {
   // dafür kurz unter der Tischplatte (im Schattenbereich, aber verdeckt), danach werden die Schatten neu gerechnet.
   warm.position.set(0, -1.6, MID_Z); renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera);
   scene.remove(warm); reshadow();
-  renderer.setAnimationLoop(t => {
+  // gleiche Programm-Varianten wie die Zeichenfläche (Tonwerte, sRGB) – sonst würde beim ersten Mal alles neu übersetzt
+  const shadowPrime = new THREE.WebGLRenderTarget(1, 1); shadowPrime.texture.colorSpace = THREE.SRGBColorSpace; shadowPrime.isXRRenderTarget = true;
+  const loop = t => {
     watch(t - last);
     if (stage > 1) return;
     const dt = Math.min(.1, (t - last) / 1000); last = t; ringHolder.rotation.z -= (ring.userData.dir || 1) * dt * Math.PI / 3;
@@ -1029,8 +1045,15 @@ export async function createScene(host, { theme = "wiese", mat = "none", cam = {
     for (const tw of tweens) { tw.t0 ??= clock; const k = Math.min(1, (clock - tw.t0) / tw.ms); tw.step(k); if (k >= 1) { tweens.delete(tw); tw.res(); } }
     // Ruhe (nur Ring und Zeiger bewegen sich langsam): jedes zweite Bild reicht – halbiert die Last zwischen den Zügen
     if (!moving && (skip = !skip)) return;
+    // Schatten nie im sichtbaren Bild neu rechnen: Manche Handy-Grafikchips zeichnen genau dieses eine Bild ohne
+    // Schatten (Tischrand und Platte blitzen hell auf – beim Austeilen alle ~0,3 s). Darum erneuert ein unsichtbarer
+    // Durchgang in ein 1×1-Ziel nur die Schattenbilder; sichtbar wird erst das nächste Bild (bis dahin bleibt das alte stehen).
+    // Ausnahme: direkt nach einer Größenänderung ist die Zeichenfläche leer – dann sofort sichtbar zeichnen.
+    if (renderer.shadowMap.needsUpdate && !fresh) { renderer.setRenderTarget(shadowPrime); renderer.render(scene, camera); renderer.setRenderTarget(null); return; }
+    fresh = false;
     renderer.render(scene, camera);
-  });
+  };
+  renderer.setAnimationLoop(loop);
 
   // Platz eines Mitspielers (für Avatar und Fluganimationen) und Bildschirmpunkt eines Szenenpunkts
   // Avatar sitzt hinter seiner Kartenreihe: seitlich weiter außen, gegenüber links neben der Reihe
@@ -1053,6 +1076,27 @@ export async function createScene(host, { theme = "wiese", mat = "none", cam = {
     const a = project(new THREE.Vector3(-hw, y, MID_Z)), b = project(new THREE.Vector3(hw, y, MID_Z)); r.w = b.x - a.x;
     return r;
   }
-  return { shuffle, dealTo, fly, ripple, spread, shock, whirl, flash, quake, preload, fanPoint: id => groups.seats.get(id)?.children[0] ? project(poseOf({ seat: id }).p) : null, clearSpread: () => { spreadG.clear(); reshadow(); }, setDraw, setDrawGlow, setDiscard, setSeat, setDir, setRing, setTurn, project, seatPoint, drawRect, discardRect, discardPoint: () => new THREE.Vector3(0, 0, MID_Z), drawPoint: () => groups.draw.position.clone(), resize, renderer, scene, camera,
-    dispose() { renderer.setAnimationLoop(null); finishAll(); ro.disconnect(); renderer.dispose(); renderer.domElement.remove(); } };
+  const api = { shuffle, dealTo, fly, ripple, spread, shock, whirl, flash, quake, preload, fanPoint: id => groups.seats.get(id)?.children[0] ? project(poseOf({ seat: id }).p) : null, clearSpread: () => { spreadG.clear(); reshadow(); }, setDraw, setDrawGlow, setDiscard, setSeat, setDir, setRing, setTurn, project, seatPoint, drawRect, discardRect, discardPoint: () => new THREE.Vector3(0, 0, MID_Z), drawPoint: () => groups.draw.position.clone(), resize, renderer, scene, camera,
+    // hard: wirklich freigeben (z. B. Gerät zu langsam); sonst für die nächste Partie parken
+    dispose(hard = false) {
+      renderer.setAnimationLoop(null); finishAll(); ro.disconnect(); renderer.domElement.remove();
+      if (hard || stage > 1) { shadowPrime.dispose(); renderer.dispose(); return; }
+      for (const g of groups.seats.values()) { g.traverse(o => o.isInstancedMesh && o.dispose()); scene.remove(g); }
+      groups.seats.clear(); for (const ch of groups.chairs.values()) scene.remove(ch); groups.chairs.clear(); fans.clear();
+      groups.discard.clear(); spreadG.clear(); drawGlow = false; setTurn("me");
+      if (shake) { camera.position.copy(camBase); shake = null; }
+      if (parked) parked.S._destroy();
+      parked = { key: api._key, S: api };
+    },
+    _destroy() { shadowPrime.dispose(); renderer.dispose(); },
+    _revive(h, o = {}) {
+      host = h; onSlow = o.onSlow ?? null; onResize = o.onResize ?? null;
+      halted = false; frames = 0; acc = 0; skip = false;
+      host.appendChild(renderer.domElement);
+      ro = new ResizeObserver(resize); ro.observe(host); resize(); reshadow();
+      last = performance.now(); clockAt = performance.now();
+      renderer.setAnimationLoop(loop);
+    },
+  };
+  return api;
 }

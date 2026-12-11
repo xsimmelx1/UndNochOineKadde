@@ -281,7 +281,7 @@ async function initGl() {
 // Zurück zum flachen Tisch (Gerät zu langsam): Szene weg, Anker wieder dem CSS überlassen
 function dropGl(t) {
   if (T !== t || !t.gl) return;
-  t.gl.dispose(); t.gl = null;
+  t.gl.dispose(true); t.gl = null;                  // zu langsam: ganz freigeben, nicht parken
   const tbl = $(".table"); tbl?.classList.remove("gl", "glready");
   document.querySelectorAll(".seat").forEach(el => Object.assign(el.style, { left: "", top: "", right: "", transform: "" }));
   const mid = $(".mid"); if (mid) Object.assign(mid.style, { left: "", top: "" });
