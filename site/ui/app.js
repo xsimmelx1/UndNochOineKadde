@@ -3,6 +3,8 @@ import { MODES, WEEKLY, HOUSE_RULES, RAGE_HELP, SPECIALS, buildConfig, weekIndex
 import { LADDERS, fee, maxLoss, settle, supplyState, claimSupply, dailyState, claimDaily, canEnter, START_CHIPS, FEE_FACTOR, MIN_LOSS, SUPPLY, DAILY } from "../engine/economy.js";
 import { levelOf, expFor, expNeed, recordGame, checkAchievements, ACHIEVEMENTS, UNLOCKS, unlocked, EXP_FFA, EXP_TEAM, TOURNEY, newTourney, tourneyResult, tourneyPrize, applyTrophies, TROPHY, BONUS_MIN, ROAD, medalOf, trophyFloor } from "../engine/progress.js";
 import { newGame, apply, team, handPoints } from "../engine/game.js";
+import { STAGES, stageName } from "../engine/bots.js";
+import { rateGame, pickStages, skillEdge, STAGE_ELO, SKILL } from "../engine/skill.js";
 import { randomHex, commitment, gameSeed } from "../engine/rng.js";
 import { buildDeck, KIND_NAMES, KIND_HELP, cardPoints } from "../engine/cards.js";
 import { cardSvg, LOGO_SVG, PAL, installDefs } from "./cardart.js";
@@ -192,7 +194,8 @@ async function setupSheet(modeKey, preset = null) {
         return `<button class="tbl ${i === sel.table ? "sel" : ""} ${off ? "off" : ""}" data-t="${i}"><span class="t-coins">${"<i></i>".repeat(Math.min(5, 1 + Math.floor(i / 2)))}</span><b${x.m ? "" : ' class="u"'}>${x.m ? "×" + x.m : "Übung"}</b><small class="t-min">${x.m ? `<span class="chip-ico"></span>ab ${fmt(x.entry)}` : "ohne Einsatz"}</small><small>${x.m ? `Gebühr ${fmt(fee(x.m))}` : "&nbsp;"}</small>${x.level > L.level ? `<small>Level ${x.level}</small>` : ""}</button>`; }).join("")}</div>` : `<p class="muted">Ohne Einsatz – hier geht es nur um Ehre und Erfahrung.</p>`}</div>
       <div class="su-opts">      ${m.houseRules || m.custom ? `<h3>Hausregeln</h3><div class="toggles">${HOUSE_RULES.map(h => `<button class="tg ${sel.house[h.key] ? "on" : ""}" data-h="${h.key}"><div><b>${h.name}</b><small>${h.help}</small></div><span class="sw"></span></button>`).join("")}</div>` : ""}
       ${m.custom ? `<h3>Sonderkarten</h3><div class="toggles">${SPECIALS.map(x => `<button class="tg ${sel.specials.includes(x.key) ? "on" : ""}" data-sp="${x.key}"><div><b>${x.name}</b><small>${KIND_HELP[x.key] || ""}</small></div><span class="sw"></span></button>`).join("")}</div>` : ""}
-      <h3>Gegner</h3><div class="seg">${["leicht", "gemischt", "stark"].map(b => `<button class="${sel.bots === b ? "sel" : ""}" data-b="${b}">${b[0].toUpperCase() + b.slice(1)}</button>`).join("")}</div>
+      <h3>Gegner</h3><div class="seg">${["leicht", "gemischt", "stark", "passend"].map(b => `<button class="${sel.bots === b ? "sel" : ""}" data-b="${b}">${b[0].toUpperCase() + b.slice(1)}</button>`).join("")}</div>
+      <p class="hint-s su-bots">${botsHint(sel.bots)}</p>
       <details><summary class="muted" style="font-size:13px">Fairness-Fingerabdruck dieser Partie</summary>
         <p style="font-size:13px">Das Deck wird aus einem geheimen Seed gemischt. Sein SHA-256-Fingerabdruck steht schon jetzt fest; nach der Partie wird der Seed gezeigt und du kannst alles nachrechnen.</p>
         <div class="hash">${fair.commit}</div>
@@ -207,7 +210,7 @@ async function setupSheet(modeKey, preset = null) {
       const n = $("#modal .sheet"); n.querySelector("#pseed").value = ps; n.querySelector("details").open = op; n.scrollTop = y; });
     sh.querySelectorAll("[data-h]").forEach(b => b.onclick = () => { sel.house[b.dataset.h] = !sel.house[b.dataset.h]; b.classList.toggle("on"); });
     sh.querySelectorAll("[data-sp]").forEach(b => b.onclick = () => { const k = b.dataset.sp; sel.specials = sel.specials.includes(k) ? sel.specials.filter(x => x !== k) : [...sel.specials, k]; b.classList.toggle("on"); });
-    sh.querySelectorAll("[data-b]").forEach(b => b.onclick = () => { sel.bots = b.dataset.b; sh.querySelectorAll("[data-b]").forEach(x => x.classList.toggle("sel", x === b)); });
+    sh.querySelectorAll("[data-b]").forEach(b => b.onclick = () => { sel.bots = b.dataset.b; sh.querySelectorAll("[data-b]").forEach(x => x.classList.toggle("sel", x === b)); sh.querySelector(".su-bots").innerHTML = botsHint(sel.bots); });
     sh.querySelector("[data-start]").onclick = () => {
       const ps = sh.querySelector("#pseed")?.value.trim() || "";
       P.settings.botLevel = sel.bots;
@@ -219,7 +222,16 @@ async function setupSheet(modeKey, preset = null) {
   draw();
 }
 
+// Was die Gegnerwahl bedeutet – offen, mit den Stufen der nächsten Partie
+function botsHint(kind) {
+  if (kind === "passend") {
+    const st = pickStages(P.skill.r, P.gameNo + 1), e = skillEdge(P.skill.r);
+    return `Stufen ${st.join(" · ")} (${[...new Set(st)].map(k => STAGES[k].name).join(", ")}) – passend zu deiner Spielstärke <b>${fmt(Math.round(P.skill.r))}</b>. So gewinnst du etwa jede 3. Partie.${e === "top" ? " Du bist stärker als alle Stufen – es spielen die stärksten Bots." : e === "bottom" ? " Leichter geht es nicht." : ""}`;
+  }
+  return kind === "leicht" ? "Alle Bots auf Stufe 1 (Anfänger)." : kind === "stark" ? "Alle Bots auf Stufe 7 (Profi)." : "Gemischt: Stufen 1, 4 und 7 im Wechsel.";
+}
 function botLevels(kind, n, rnd) {
+  if (kind === "passend") return [null, ...pickStages(P.skill.r, rnd).slice(0, n - 1).map(String)];
   if (kind === "leicht" || kind === "stark" || kind === "mittel") return [null, ...Array(n - 1).fill(kind)];
   const mix = ["mittel", "leicht", "stark", "mittel"];
   return [null, ...Array.from({ length: n - 1 }, (_, i) => mix[(i + rnd) % mix.length])];
@@ -307,6 +319,15 @@ function finishGame(s) {
   if (!count) P.stats.streak = 0;                  // Aufgeben beendet trotzdem die Siegesserie
   const won = count && recordGame(P.stats, { mode: run.mode, m: t.m, place, n, teams, teamWon, played: me.played, specials: me.specials, drawn: me.drawn, catches: me.catches, caught: me.caught,
     challengesWon: me.challengesWon, challengesLost: me.challengesLost, calls: me.calls, maxHand: me.maxHand, maxDrawOnce: me.maxDraw, stackMax: me.stackMax, delta: st.delta[0], fee: st.fee[0], out: s.out[0], resigned: s.endReason === "resign", chips: P.wallet.chips });
+  // Spielstärke: nur aus Ergebnissen gegen gegnerische Bots (Teams: Teamergebnis); was nicht zählt, ändert sie nicht
+  let skill = null;
+  if (count) {
+    const res = [];
+    for (let q = 1; q < n; q++) if (!(teams && team(s, q) === team(s, 0))) res.push({ level: run.levels?.[q] ?? run.cfg.players[q]?.bot, score: teams ? (teamWon ? 1 : 0) : place < s.ranking.indexOf(q) ? 1 : 0 });
+    const nx = rateGame(P.skill, res);
+    skill = { r: nx.r, delta: nx.delta };
+    P.skill = { r: nx.r, n: nx.n, hist: nx.hist };
+  }
   let tour = null;
   if (run.tourney && P.tourney) {
     P.tourney = tourneyResult(P.tourney, place);
@@ -326,14 +347,14 @@ function finishGame(s) {
   P.fair = P.fair.slice(0, 20);
   save();
   // Ergebnis erscheint auf dem Eintrag vor dem Tisch (Lobby/Turnier): kein Tisch im Verlauf, keine wirkungslosen „Zurück“-Drücke
-  const data = { s, st, run, t, before, gain, Lb, La, unlocks, achs, won, place, tour, tro };
+  const data = { s, st, run, t, before, gain, Lb, La, unlocks, achs, won, place, tour, tro, skill };
   if (tischPushed && location.hash === "#tisch") {
     tischPushed = false; pendingResult = data; history.back();
     setTimeout(() => { if (pendingResult === data) { pendingResult = null; history.replaceState(null, "", "#lobby"); results(data); } }, 600);
   } else { tischPushed = false; if (location.hash === "#tisch") history.replaceState(null, "", "#lobby"); results(data); }
 }
 
-function results({ s, st, run, t, before, gain, Lb, La, unlocks, achs, won, place, tour, tro }) {
+function results({ s, st, run, t, before, gain, Lb, La, unlocks, achs, won, place, tour, tro, skill }) {
   topbar();
   const n = s.hands.length, teams = !!s.cfg.teams;
   const title = s.endReason === "resign" && !s.out[0] ? "Aufgegeben" : won ? (teams ? "Team-Sieg!" : "Gewonnen!") : teams ? "Team verloren" : `${place + 1}. Platz`;
@@ -347,7 +368,7 @@ function results({ s, st, run, t, before, gain, Lb, La, unlocks, achs, won, plac
     <div class="res-m">
     ${t.m ? `<div class="trores ${tro.delta > 0 ? "pos" : tro.delta < 0 ? "neg" : ""}">${ICON.cup}<b>${tro.delta > 0 ? "+" : ""}${tro.delta}</b> <span>Trophäen · jetzt ${fmt(P.trophies.cur)}</span>
       <small>${tro.delta > 0 ? `Sieg +${TROPHY.win}${tro.first ? " · erster Sieg heute ×2" : ""}${tro.bonus ? ` · Tisch-Bonus +${tro.bonus}` : ""}` : tro.loss ? `Niederlage −${tro.loss}${tro.floor ? ` · unter ${fmt(tro.floor)} fällst du nicht mehr` : ""}` : tro.floor && P.trophies.cur === tro.floor && place > 1 ? `Stufe ${fmt(tro.floor)} ist gesichert` : "Platz 2: keine Trophäen verloren"}</small></div>` : ""}
-    <p><b>+${gain} EXP</b> · Level ${L.level}${La > Lb ? " – Aufstieg!" : ""}</p><div class="bar"><i style="width:${(L.into / L.need * 100).toFixed(0)}%"></i></div>
+    <p><b>+${gain} EXP</b> · Level ${L.level}${La > Lb ? " – Aufstieg!" : ""}${skill ? ` · Spielstärke ${fmt(Math.round(skill.r))} <small class="${Math.round(skill.delta) >= 0 ? "pos" : "neg"}">(${Math.round(skill.delta) >= 0 ? "+" : "−"}${Math.abs(Math.round(skill.delta))})</small>` : ""}</p><div class="bar"><i style="width:${(L.into / L.need * 100).toFixed(0)}%"></i></div>
     <div class="unlocks">${unlocks.map(u => `<div class="unlock">Neu frei: <b>${esc(u.what)}</b></div>`).join("")}
       ${tro.road.map(r => `<div class="unlock">Trophäenstraße: <b>${fmt(r.at)}</b>${r.medal ? ` – Medaille <b>${r.medal}</b>` : ""} · +${fmt(r.reward)} Chips</div>`).join("")}
       ${achs.map(a => `<div class="unlock">Erfolg: <b>${esc(a.name)}</b> – ${esc(a.desc)} · +${a.reward} Chips</div>`).join("")}
@@ -383,7 +404,8 @@ function fairness() {
       <p><b>1. Vor dem Austeilen:</b> Ein geheimer Zufalls-Seed wird erzeugt. Sein SHA-256-Fingerabdruck wird dir sofort gezeigt. Ändern lässt er sich danach nicht mehr, ohne dass der Fingerabdruck nicht mehr passt.</p>
       <p><b>2. Dein Seed:</b> Du kannst eigenen Text beisteuern. Gemischt wird mit SHA-256(geheimer Seed : dein Seed : Partie-Nr.).</p>
       <p><b>3. Nach der Partie:</b> Der geheime Seed wird offengelegt. „Nachrechnen“ mischt neu und spielt alle Züge nach.</p>
-      <p><b>Bots</b> sehen nur ihre Hand, die offenen Karten und die Kartenzahlen. Es gibt keine Gewinnquoten-Steuerung, keine Kopplung an dein Guthaben, keine Werbung und keine Käufe.</p>
+      <p><b>Bots</b> sehen nur ihre Hand, die offenen Karten und die Kartenzahlen – und merken sich höchstens, was alle am Tisch gesehen haben. Es gibt keine Kopplung an dein Guthaben, keine Werbung und keine Käufe.</p>
+      <p><b>Passende Gegner</b> (wenn du sie wählst): Vor der Partie werden die Bot-Stufen nach deiner offenen Spielstärke gewählt. Deck, Mischen und Ablauf bleiben davon unberührt, und während der Partie wird nichts nachgesteuert.</p>
     </div>
     <h3>Letzte Partien</h3>
     ${P.fair.length ? P.fair.map((r, i) => `<div class="rank"><div class="nm">${esc(MODES[r.mode]?.name)} · Nr. ${esc(r.gameNo)}<small>${new Date(r.t).toLocaleString("de-DE")} · Platz ${r.ranking.indexOf(0) + 1}</small><div class="hash" style="margin-top:4px">${esc(r.commit)}</div><p data-res="${i}" style="font-size:13px"></p></div><button class="btn ghost small" data-v="${i}">Prüfen</button></div>`).join("") : `<p class="muted">Noch keine Partie gespielt.</p>`}`);
@@ -391,6 +413,14 @@ function fairness() {
 }
 
 // ---------- Profil ----------
+function skillCard() {
+  const k = P.skill, h = k.hist;
+  const spark = h.length > 1 ? (() => { const mn = Math.min(...h, STAGE_ELO[1]), mx = Math.max(...h, STAGE_ELO[7] + SKILL.edge), w = 300, ht = 56;
+    const y = v => (ht - 4 - (v - mn) / ((mx - mn) || 1) * (ht - 8)).toFixed(1);
+    return `<svg class="spark" viewBox="0 0 ${w} ${ht}" preserveAspectRatio="none"><polyline points="${h.map((v, i) => `${(i / (h.length - 1) * w).toFixed(1)},${y(v)}`).join(" ")}" fill="none" stroke="#ffc23d" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>`; })() : "";
+  return `<p><b style="font-size:22px">${fmt(Math.round(k.r))}</b> <small class="muted">nach ${fmt(k.n)} gewerteten Partie${k.n === 1 ? "" : "n"}</small></p>${spark}
+    <p class="hint-s">Steigt, wenn du vor Bots landest, die als stärker gelten, und sinkt bei Niederlagen gegen schwächere. Bei „Passende Gegner“ wählt sie die Bot-Stufen so, dass du etwa jede 3. Partie gewinnst. Sie ändert nur die Wahl der Gegner – nie das Mischen, die Chips oder Belohnungen.</p>`;
+}
 function profil() {
   topbar();
   const st = P.stats, L = lvl();
@@ -402,6 +432,7 @@ function profil() {
   const S = (v, l) => `<div class="stat"><b>${v}</b><small>${l}</small></div>`;
   const s = screen(`${backLink}<h2>Profil</h2>
     <div class="hero"><div class="avatar">${faceSvg(P.name)}</div><div class="grow"><b style="font-size:18px">${esc(P.name)}</b><br><small>Level ${L.level} · ${fmt(P.exp)} EXP gesamt · ${fmt(P.wallet.chips)} Chips · ${fmt(P.trophies.cur)} Trophäen (Höchststand ${fmt(P.trophies.best)})</small></div></div>
+    <h3>Spielstärke</h3>${skillCard()}
     <h2>Statistik</h2><div class="stats">
       ${S(fmt(st.games), "Partien")}${S(fmt(st.wins), "Siege")}${S(st.games ? Math.round(st.wins / st.games * 100) + " %" : "–", "Siegquote")}
       ${S(st.bestStreak, "beste Serie")}${S(st.top2, "Platz 1–2")}${S(st.last, "Letzter")}
@@ -448,7 +479,10 @@ function regeln() {
     <h3>Stufenturnier</h3><p>Start mit ${TOURNEY.start} Punkten, je Partie ${TOURNEY.delta.map(d => (d > 0 ? "+" : "") + d).join(" / ")} nach Platz. Nach Runde 1–8 musst du mindestens ${TOURNEY.targets.join(" / ")} haben. Dann Halbfinale (Platz 1–2 kommen weiter) und Finale. Jede Partie dauert ${TOURNEY.time} s mit ${TOURNEY.hand} Startkarten, danach zählen die Handpunkte. Preise: ${TOURNEY.prizes.map(fmt).join(" / ")} Chips, Halbfinale ${TOURNEY.semiPrize}. Kein Startgeld, Neustart gratis.</p>
     <h3>Decks</h3><table class="t"><tr><th>Deck</th><th class="r">Karten</th><th>Inhalt</th></tr>${decks}</table>
     <h3>Alle Karten</h3>${kinds.map(k => `<div class="cardrow"><div class="c">${cardSvg(sample(k))}</div><div><b>${KIND_NAMES[k]}</b>${KIND_HELP[k] || ""}${["n"].includes(k) ? "" : ` <small>(${cardPoints(sample(k))} Punkte)</small>`}</div></div>`).join("")}
-    <h3>Bots</h3><p>Drei Stufen. Sie sehen nur ihre eigene Hand, die offenen Karten und wie viele Karten jeder hat. Unterschiede: wie gut sie Karten wählen, wie oft sie „Letzte!“ rufen (60 / 85 / 98 %), andere erwischen (30 / 60 / 90 %) und +4 prüfen.</p>`);
+    <h3>Bots</h3><p>Sieben Stufen. Sie sehen nur ihre eigene Hand, die offenen Karten und wie viele Karten jeder hat. Ab Stufe 5 merken sie sich, was alle am Tisch gesehen haben: Wer bei einer Farbe ziehen musste, hat sie vermutlich nicht. Das vergessen sie wieder, sobald derjenige Strafkarten bekommt oder Karten tauscht.</p>
+    <table class="t"><tr><th>Stufe</th><th class="r">Zufallszüge</th><th class="r">„Letzte!“</th><th class="r">Erwischen</th><th class="r">+4 prüfen</th><th class="r">Stärke</th></tr>${Object.entries(STAGES).map(([k, x]) => `<tr><td>${k} ${x.name}</td><td class="r">${Math.round(x.rand * 100)} %</td><td class="r">${Math.round(x.call * 100)} %</td><td class="r">${Math.round(x.catch * 100)} %</td><td class="r">${Math.round(x.challenge * 100)} %</td><td class="r">${fmt(STAGE_ELO[k])}</td></tr>`).join("")}</table>
+    <p>„Stärke“ ist gemessen: je Stufe 8000 Partien gegen drei Bots der Stufe 4 (= 1000). Ehrlich gesagt: Bei diesem Spiel entscheidet viel das Glück – über Stufe 4 hinaus werden Bots beim Kartenlegen kaum besser, nur aufmerksamer (rufen, erwischen, prüfen, schneller reagieren).</p>
+    <p><b>Gegner:</b> Leicht = alle Stufe 1, Stark = alle Stufe 7, Gemischt = Stufen 1, 4 und 7 im Wechsel. <b>Passend</b> wählt vor jeder Partie drei Stufen nach deiner <b>Spielstärke</b> (Elo-Zahl, Start ${SKILL.start}): im Schnitt ${SKILL.edge} Punkte unter dir – dann gewinnst du etwa jede 3. Partie statt jede 4. Die Zahl ändert sich nach jeder Partie um höchstens ${3 * SKILL.kNew} (die ersten ${SKILL.newGames} Partien) bzw. ${3 * SKILL.k}. Aufgeben zählt als letzter Platz, eine nicht gewertete Übungspartie gar nicht.</p>`);
 }
 
 // ---------- Klänge anpassen ----------
@@ -589,7 +623,7 @@ function settings() {
     <input type="file" id="file" accept="application/json,.json" hidden>
     <h3>Über UNOK</h3><p><b>Datenschutz:</b> UNOK sammelt keine Daten, hat keine Werbung und kein Tracking. Es gibt kein Konto. Der Spielstand bleibt im Speicher dieses Browsers bzw. dieser App.</p>
     <p><b>Lizenzen:</b> Eigener Code und eigene Grafik. Schrift „Fredoka“ unter SIL Open Font License 1.1. Klänge: Aufnahmen von Kenney (kenney.nl) unter CC0.</p><p><button class="btn ghost small" data-lic>Lizenztexte anzeigen</button></p>
-    <p class="note">UNOK – UndNochOineKadde · Version 0.19.0</p>`);
+    <p class="note">UNOK – UndNochOineKadde · Version 0.20.0</p>`);
   s.querySelector("[data-lic]").onclick = async () => {
     let txt = "";
     for (const f of ["assets/LIZENZEN.txt", "assets/fonts/OFL.txt"]) { try { txt += (await (await fetch(f)).text()) + "\n\n"; } catch { /* offline ohne Cache */ } }

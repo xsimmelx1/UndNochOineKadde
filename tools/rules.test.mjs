@@ -516,3 +516,40 @@ test("Wutmodus: wer 4+ Karten kassiert, ist sauer auf den Leger – Bot wirft da
   apply(s, { t: "draw", p: 1 });
   assert.equal(s.anger[1], null);
 });
+
+test("Öffentliches Gedächtnis: wer bei einer Farbe zieht, ist dafür markiert – bis er sie legt, Strafkarten bekommt oder tauscht", async () => {
+  const { view } = await import("../site/engine/game.js");
+  const s = setup({ hands: [[N(1, 1), N(1, 2)], [N(0, 3), N(2, 6)], [N(2, 2), N(2, 3)], [N(3, 4), N(3, 5)]], top: N(0, 5) });
+  apply(s, { t: "draw", p: 0 });                                         // Rot liegt, Spieler 0 zieht
+  if (s.pend?.type === "drawn") apply(s, { t: "keep", p: 0 });
+  const bit = 1 << 0;
+  assert.equal(!!(s.miss[0] & bit), !s.log.some(a => a.t === "keep"), "Zug-Ziehen bei Rot merkt sich Rot (außer er behält eine passende Karte)");
+  assert.deepEqual(view(s, 2).miss, s.miss, "jeder sieht dasselbe Gedächtnis");
+  // eigene Hand bleibt geheim: view zeigt nur Bitmasken, keine Karten
+  assert.ok(view(s, 2).miss.every(x => typeof x === "number"));
+  const t = setup({ hands: [[N(1, 1)], [N(0, 3), N(2, 6)], [N(2, 2), N(2, 3)], [N(3, 4), N(3, 5)]], top: N(0, 5) });
+  t.miss[1] = 0b1111;
+  apply(t, { t: "draw", p: 0 });                                         // irrelevant für 1
+  t.cur = 1; t.pend = null; t.color = 0;
+  apply(t, { t: "play", p: 1, id: t.hands[1].find(id => t.cards[id].c === 0) });
+  assert.equal(t.miss[1] & 1, 0, "Rot gelegt → hatte Rot doch");
+  assert.equal(t.miss[1] & 0b1110, 0b1110);
+  const u = setup({ hands: [[K("d2", 0), N(1, 1)], [N(2, 3), N(2, 6)], [N(2, 2)], [N(3, 4)]], top: N(0, 5) });
+  u.miss[1] = 0b0101;
+  apply(u, { t: "play", p: 0, id: u.hands[0][0] });                      // +2 auf Spieler 1
+  apply(u, { t: "draw", p: 1 });
+  assert.equal(u.miss[1], 0, "Strafkarten: Gedächtnis gelöscht");
+});
+
+test("Bot-Stufen: alte Namen bleiben gültig, Stufe 1 = alt „leicht“, 4 = „mittel“, 7 = „stark“ (+ Gedächtnis)", async () => {
+  const { STAGES, stageOf, stageName, levelName, LEVELS } = await import("../site/engine/bots.js");
+  assert.equal(stageOf("leicht"), 1); assert.equal(stageOf("mittel"), 4); assert.equal(stageOf("stark"), 7);
+  assert.equal(stageOf("3"), 3); assert.equal(stageOf(5), 5); assert.equal(stageOf("gemischt"), 4); assert.equal(stageOf("99"), 4); assert.equal(stageOf(undefined), 4);
+  assert.equal(stageName("2"), "Locker"); assert.equal(levelName("stark"), "Profi (7)");
+  for (const [k, v] of [["call", [.6, .85, .98]], ["catch", [.3, .6, .9]], ["challenge", [.08, .2, .3]]]) assert.deepEqual([STAGES[1][k], STAGES[4][k], STAGES[7][k]], v);
+  assert.equal(LEVELS.mittel, STAGES[4]);
+  const ks = Object.keys(STAGES).map(Number);
+  assert.deepEqual(ks, [1, 2, 3, 4, 5, 6, 7]);
+  for (let k = 2; k <= 7; k++) for (const f of ["call", "catch", "jump", "challenge"]) assert.ok(STAGES[k][f] >= STAGES[k - 1][f], `${f} steigt mit der Stufe`);
+  for (let k = 2; k <= 7; k++) assert.ok(STAGES[k].rand <= STAGES[k - 1].rand && STAGES[k].rage <= STAGES[k - 1].rage);
+});

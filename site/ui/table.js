@@ -1,6 +1,6 @@
 // Der Spieltisch: verbindet Engine, Bots, Animationen und Eingaben. Sitz 0 ist immer der Mensch.
 import { newGame, apply, legal, view, canPlay, playable, snapshot, team } from "../engine/game.js";
-import { decide, wantsCall, wantsCatch, wantsJump, wantsRage } from "../engine/bots.js";
+import { decide, wantsCall, wantsCatch, wantsJump, wantsRage, stageOf, stageName, levelName } from "../engine/bots.js";
 import { makeRng } from "../engine/rng.js";
 import { COLOR_NAMES, KIND_NAMES, KIND_HELP, isWild, drawValue, cardLabel, cardPoints, buildDeck } from "../engine/cards.js";
 import { cardSvg, BACK_SVG, PAL, shapeSvg, LOGO_SVG } from "./cardart.js";
@@ -149,7 +149,7 @@ function buildDom() {
     <div class="seat pos-${seatPos(p)}" data-seat="${p}">
       <div class="avatar">${faceSvg(opts.names[p])}<div class="ring"></div><div class="cnt">0</div><div class="think" aria-hidden="true"><i></i><i></i><i></i></div></div>
       <div class="nm">${BOT_ICON}<span>${esc(opts.names[p])}</span></div>
-      <div class="badge ${isPartner(p) ? "team" : ""}">${isPartner(p) ? "Partner · " : ""}Bot · ${opts.levels[p]}</div>
+      <div class="badge ${isPartner(p) ? "team" : ""}">${isPartner(p) ? "Partner · " : ""}Bot · ${esc(stageName(opts.levels[p]))}</div>
       <div class="fan"></div>
     </div>`).join("");
   scr.innerHTML = `<div class="table th-${themeOf()}${glWanted() ? " gl" : ""}${opts.settings?.turnTime ? " timed" : ""}" style="--turn-s:${opts.settings?.turnTime || 10}s"><div class="stage3d" aria-hidden="true"></div>
@@ -627,7 +627,7 @@ function lastWindow() {
     if (q === owner || s.out[q] || (s.cfg.teams && team(s, q) === team(s, owner))) continue;   // den eigenen Partner erwischt man nicht
     const lv = T.opts.levels[q];
     if (!wantsCatch(view(s, q), T.botRng, lv)) continue;
-    const [lo, hi] = lv === "stark" ? [900, 2000] : lv === "leicht" ? [1700, 2900] : [1250, 2600];
+    const k = stageOf(lv) - 1, lo = 1700 - k * 800 / 6, hi = 2900 - k * 150;   // Stufe 1: 1,7–2,9 s · 4: 1,3–2,5 s · 7: 0,9–2,0 s
     later(lo + Math.random() * (hi - lo), () => { if (T.s.lastOpen?.p === owner) act({ t: "catch", p: q }); });
   }
   later(3000, () => { if (T.s.lastOpen?.p === owner) { apply(T.s, { t: "lapse", p: owner }); T.opts.onAction?.(T.s); controls(); renderSnap(snapshot(T.s)); advance(); } });
@@ -961,7 +961,7 @@ function menu() {
   if (!T || T.s.finished) return;
   const out = T.s.out[ME];
   hold("menu", true);
-  const who = T.opts.names.map((nm, p) => p === ME ? null : `${esc(nm)} (${isPartner(p) ? "Partner · " : ""}Bot · ${esc(T.opts.levels[p])})`).filter(Boolean).join(", ");
+  const who = T.opts.names.map((nm, p) => p === ME ? null : `${esc(nm)} (${isPartner(p) ? "Partner · " : ""}Bot · ${esc(levelName(T.opts.levels[p]))})`).filter(Boolean).join(", ");
   const sh = modal.open(`<h2>Pause</h2><p class="hint-s">${esc(T.opts.title)} · ${esc(T.opts.sub)}<br>Mitspieler: ${who}</p><div class="stack">
     <button class="btn wide" data-m="on">Weiterspielen</button>
     <div class="row"><button class="btn ghost" style="flex:1" data-m="rules">Regeln</button><button class="btn ghost" style="flex:1" data-m="fair">Fairness</button></div>
@@ -985,7 +985,7 @@ function menu() {
 async function intro() {
   const { opts } = T, tbl = $(".table"); if (!tbl) return;
   const el = document.createElement("div"); el.className = "intro";
-  el.innerHTML = `<div class="intro-t">${esc(opts.title)}<small>${esc(opts.sub || "")}</small></div><div class="intro-p">${opts.names.map((nm, p) => `<div class="ip" style="--i:${p}"><div class="avatar">${faceSvg(nm)}</div><b>${esc(nm)}</b><small>${p === ME ? "Du" : (isPartner(p) ? "Partner · " : "") + "Bot · " + esc(opts.levels[p])}</small></div>`).join("")}</div><div class="intro-go">Los geht's!</div>`;
+  el.innerHTML = `<div class="intro-t">${esc(opts.title)}<small>${esc(opts.sub || "")}</small></div><div class="intro-p">${opts.names.map((nm, p) => `<div class="ip" style="--i:${p}"><div class="avatar">${faceSvg(nm)}</div><b>${esc(nm)}</b><small>${p === ME ? "Du" : (isPartner(p) ? "Partner · " : "") + "Bot · " + esc(levelName(opts.levels[p]))}</small></div>`).join("")}</div><div class="intro-go">Los geht's!</div>`;
   tbl.appendChild(el);
   await Promise.race([new Promise(r => setTimeout(r, fx.pace(1500))), new Promise(r => { el.onclick = r; })]);
   el.classList.add("out");

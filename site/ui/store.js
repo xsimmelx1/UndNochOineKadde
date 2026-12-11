@@ -3,14 +3,15 @@ import { newWallet, LADDERS } from "../engine/economy.js";
 import { newStats, TOURNEY, newTrophies, ROAD } from "../engine/progress.js";
 import { MODES, SPECIALS, HOUSE_RULES } from "../engine/modes.js";
 import { newGame, apply } from "../engine/game.js";
+import { newSkill, SKILL } from "../engine/skill.js";
 
 const KEY = "fk:profil";
 export const STORE_KEY = KEY;
 export const VERSION = 3;
 export function freshProfile() {
   return { v: VERSION, name: "Du", wallet: newWallet(), exp: 0, stats: newStats(), achievements: {}, trophies: newTrophies(),
-    settings: { sound: true, speed: "normal", turnTime: 10, matchTime: 180, chat: true, botLevel: "gemischt", playerSeed: "", theme: "stube", fullscreen: true },
-    fair: [], tourney: null, running: null, gameNo: 0, last: { mode: "grund", table: {}, house: {}, specials: [] }, created: Date.now() };
+    settings: { sound: true, speed: "normal", turnTime: 10, matchTime: 180, chat: true, botLevel: "passend", playerSeed: "", theme: "stube", fullscreen: true },
+    skill: newSkill(), fair: [], tourney: null, running: null, gameNo: 0, last: { mode: "grund", table: {}, house: {}, specials: [] }, created: Date.now() };
 }
 // Es gibt genau ein Profil-Objekt; Import/Zurücksetzen ersetzen seinen Inhalt, nicht das Objekt (die App hält eine Referenz darauf)
 const mem = {};
@@ -56,11 +57,16 @@ function migrate(p) {
   // Ab Version 2 wie im Original: Zugzeit 10 s und Partie-Uhr 3 Minuten (beides in den Einstellungen abschaltbar)
   const old = int(p.v, 1) < 2;
   const settings = { sound: typeof s1.sound === "boolean" ? s1.sound : f.settings.sound, speed: oneOf(s1.speed, ["normal", "schnell"]),
-    turnTime: old && !s1.turnTime ? 10 : oneOf(s1.turnTime, [10, 0, 15, 25]), matchTime: oneOf(s1.matchTime, [180, 300, 0]), chat: typeof s1.chat === "boolean" ? s1.chat : true, botLevel: oneOf(s1.botLevel, ["gemischt", "leicht", "stark"]), playerSeed: str(s1.playerSeed), fullscreen: typeof s1.fullscreen === "boolean" ? s1.fullscreen : true, theme: int(p.v, 1) < 3 && (s1.theme ?? "wiese") === "wiese" ? "stube" : oneOf(s1.theme, ["stube", "wiese", "arena", "nacht"]) };   // ab Version 3: Wohnzimmer statt Wiese als Standard
+    turnTime: old && !s1.turnTime ? 10 : oneOf(s1.turnTime, [10, 0, 15, 25]), matchTime: oneOf(s1.matchTime, [180, 300, 0]), chat: typeof s1.chat === "boolean" ? s1.chat : true, botLevel: oneOf(s1.botLevel, ["gemischt", "leicht", "stark", "passend"]), playerSeed: str(s1.playerSeed), fullscreen: typeof s1.fullscreen === "boolean" ? s1.fullscreen : true, theme: int(p.v, 1) < 3 && (s1.theme ?? "wiese") === "wiese" ? "stube" : oneOf(s1.theme, ["stube", "wiese", "arena", "nacht"]) };   // ab Version 3: Wohnzimmer statt Wiese als Standard
   const achievements = {};
   for (const [k, v] of Object.entries(obj(p.achievements, {}))) if (typeof v === "number") achievements[k] = v;
   return { ...f, v: VERSION, created: num(p.created, now), name: typeof p.name === "string" && p.name.trim() ? p.name.trim().slice(0, 16) : f.name, wallet, exp: int(p.exp), stats,
-    achievements, settings, fair, trophies: cleanTrophies(p.trophies), running: cleanRunning(p.running), tourney: cleanTourney(p.tourney), gameNo: int(p.gameNo), last: cleanLast(p.last, f.last) };
+    achievements, settings, fair, trophies: cleanTrophies(p.trophies), running: cleanRunning(p.running), tourney: cleanTourney(p.tourney), skill: cleanSkill(p.skill), gameNo: int(p.gameNo), last: cleanLast(p.last, f.last) };
+}
+function cleanSkill(k) {
+  k = obj(k, {});
+  const clamp = x => Math.min(SKILL.hi, Math.max(SKILL.lo, x));
+  return { r: clamp(num(k.r, SKILL.start)), n: int(k.n), hist: arr(k.hist).filter(x => typeof x === "number" && Number.isFinite(x)).map(x => Math.round(clamp(x))).slice(-SKILL.hist) };
 }
 function cleanTrophies(t) {
   t = obj(t, {});

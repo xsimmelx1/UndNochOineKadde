@@ -20,6 +20,9 @@ export function newGame(cfg, seedHex) {
     turn: 0, countdown: null, finished: false, winner: -1, ranking: null, endReason: "",
     log: [], stats: Array.from({ length: n }, () => ({ played: 0, specials: 0, drawn: 0, caught: 0, catches: 0, challengesWon: 0, challengesLost: 0, stackMax: 0, maxHand: 0, maxDraw: 0, calls: 0 })),
     initial: null, snap: !!cfg.snap, anger: Array(n).fill(null), lastBy: -1,
+    // Öffentliches Gedächtnis (je Sitz Bitmaske der Farben): wer bei Farbe X ziehen musste, hat X vermutlich nicht.
+    // Das sieht jeder am Tisch – starke Bots dürfen es sich merken. Unsicher wird es durch Strafkarten und Tausch.
+    miss: Array(n).fill(0),
   };
   const ev = evList(s);
   const first = (s.dealer + 1) % n;
@@ -96,6 +99,7 @@ function drawCards(s, ev, p, n, why) {
   s.stats[p].maxDraw = Math.max(s.stats[p].maxDraw, ids.length);
   s.stats[p].maxHand = Math.max(s.stats[p].maxHand, s.hands[p].length);
   ev.push({ e: "draw", p, ids, why });
+  if (why !== "turn" && ids.length) s.miss[p] = 0;               // neue Karten unbekannter Farbe
   // Wut (Wutmodus): wer auf einen Schlag 4+ Strafkarten bekommt, ist sauer auf den, der zuletzt gelegt hat
   if (ids.length >= 4 && why !== "turn" && why !== "rage" && s.lastBy !== p) s.anger[p] = { n: ids.length, from: s.lastBy };
   if (s.lastOpen && s.lastOpen.p === p && s.hands[p].length !== 1) s.lastOpen = null;
@@ -288,7 +292,7 @@ export function apply(s, a) {
     }
     case "pick": {
       const pd = s.pend; if (!pd || pd.type !== "pick" || pd.p !== p || !s.offer.includes(a.id)) break;
-      s.offer.splice(s.offer.indexOf(a.id), 1); s.hands[p].push(a.id);
+      s.offer.splice(s.offer.indexOf(a.id), 1); s.hands[p].push(a.id); s.miss[p] = 0;
       ev.push({ e: "pick", p, id: a.id });
       pd.picked++;
       const n = active(s).length;
@@ -368,7 +372,7 @@ export function apply(s, a) {
     }
     case "keep": {
       const pd = s.pend; if (!pd || pd.type !== "drawn" || pd.p !== p) break;
-      s.pend = null; endTurn(s, ev, 1); break;
+      s.pend = null; s.miss[p] &= ~(1 << s.color); endTurn(s, ev, 1); break;   // behält eine passende Karte – vielleicht diese Farbe
     }
     case "draw": {
       if (s.cur !== p) break;
@@ -380,6 +384,7 @@ export function apply(s, a) {
         break;
       }
       if (pd) break;
+      if (s.color >= 0 && s.color < 4) s.miss[p] |= 1 << s.color;
       const ids = drawCards(s, ev, p, 1, "turn");
       if (s.finished) break;
       if (s.out[p]) { endTurn(s, ev, 1); break; }
@@ -416,6 +421,7 @@ function openLast(s, ev, p) {
   else { s.lastOpen = { p }; ev.push({ e: "lastopen", p }); }
 }
 function postSwapChecks(s, ev, ps) {
+  for (const q of ps) s.miss[q] = 0;                             // fremde Hand: Gedächtnis gilt nicht mehr
   // Nach Tausch/Weitergeben mit 1 Karte gilt der Ruf automatisch (wie im Original)
   for (const q of ps) { if (s.hands[q].length === 1) { s.armed[q] = true; openLast(s, ev, q); } else if (s.lastOpen?.p === q) s.lastOpen = null; }
   for (const q of ps) { s.stats[q].maxHand = Math.max(s.stats[q].maxHand, s.hands[q].length); checkKnockout(s, ev, q); }
@@ -429,6 +435,7 @@ function giveCards(s, ev, p, want, n) {
   const order = s.rng.shuffle([...ids]);
   const given = order.map((id, i) => { removeFromHand(s, p, id); const to = others[i % others.length]; s.hands[to].push(id); return { id, to }; });
   ev.push({ e: "give", p, given });
+  for (const q2 of others) s.miss[q2] = 0;
   for (const q2 of others) { s.stats[q2].maxHand = Math.max(s.stats[q2].maxHand, s.hands[q2].length); checkKnockout(s, ev, q2); }
   if (s.finished) return;
   if (s.hands[p].length === 1) openLast(s, ev, p);
@@ -456,6 +463,7 @@ function playCard(s, ev, p, a) {
   s.discard.push(a.id);
   s.pend = null;
   s.stats[p].played++; if (c.k !== "n") s.stats[p].specials++; s.lastBy = p;
+  if (!isWild(c)) s.miss[p] &= ~(1 << c.c);                      // hatte diese Farbe also doch
   ev.push({ e: "play", p, id: a.id, auto: !!a.auto });
 
   // Farbräumer & Co.: weitere Karten mitablegen
@@ -599,11 +607,11 @@ function afterWild(s, ev, p, c, a, w4legalArg, prevColor = null) {
 export function view(s, p) {
   return {
     me: p, hand: handCards(s, p), top: topCard(s), color: s.color, dir: s.dir, cur: s.cur,
-    counts: s.hands.map(h => h.length), out: [...s.out], stack: s.stack ? { amount: s.stack.amount, last: s.stack.last, from: s.stack.from } : null,
+    counts: s.hands.map(h => h.length), out: [...s.out], stack: s.stack ? { amount: s.stack.amount, last: s.stack.last, from: s.stack.from, prev: s.stack.prev ?? null } : null,
     pend: s.pend && s.pend.p === p ? s.pend : null, rules: R(s), teams: s.cfg.teams || null,
     team: q => team(s, q), next: (k = 1) => nextSeat(s, p, k), lastOpen: s.lastOpen ? { p: s.lastOpen.p } : null,
     offer: s.pend?.type === "pick" ? s.offer.map(id => s.cards[id]) : [], legal: legal(s, p),
-    canPlay: c => canPlay(s, p, c), drawLeft: s.draw.length, trick: s.trick, anger: s.anger?.[p] || null,
+    canPlay: c => canPlay(s, p, c), drawLeft: s.draw.length, trick: s.trick, anger: s.anger?.[p] || null, miss: [...s.miss],
     // Teams: die Karten des Partners liegen offen – für beide Teams gleich
     partner: s.cfg.teams ? s.hands.map((_, q) => q).filter(q => q !== p && team(s, q) === team(s, p)).map(q => ({ p: q, hand: handCards(s, q) }))[0] || null : null,
   };
