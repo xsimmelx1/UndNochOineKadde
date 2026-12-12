@@ -27,8 +27,11 @@ const saved = () => { try { const x = JSON.parse(localStorage.getItem(KEY)); ret
 const remember = () => { if (R?.token) localStorage.setItem(KEY, JSON.stringify({ code: R.code, token: R.token, seed: R.seed, at: Date.now(), table: !!R.tableShown })); };
 // laufende Online-Partie (für „Zurück in Raum“ in der App-Lobby)
 export const onlineSaved = () => saved()?.code || null;
-// Startseite: „Schnelles Spiel“/„2 gegen 2“ – ein Tipp, und die Suche läuft (Einsatz: zuletzt gewählter, der passt)
+// Lobby: „Spielen“ – ein Tipp, und die Suche läuft (Einsatz: der in der Lobby gewählte, sonst der höchste, der passt)
 let autoGo = false;
+export const isQuickMode = k => QUICK_MODES.some(x => x[0] === k);
+export const quickStake = () => quick.m;
+export function setQuickStake(m) { if (QUICK_TABLES.some(t => t.m === m)) { quick.m = m; localStorage.setItem(QKEY, JSON.stringify(quick)); } }
 export function onlineQuick(mode) { if (QUICK_MODES.some(x => x[0] === mode)) { quick.mode = mode; localStorage.setItem(QKEY, JSON.stringify(quick)); autoGo = true; } }
 // gemerkter Einsatz passt nicht mehr (Guthaben/Level): der höchste, der passt
 function fitStake(ui) { if (!stakeOk(ui, QUICK_TABLES.find(t => t.m === quick.m))) quick.m = [...QUICK_TABLES].reverse().find(t => stakeOk(ui, t))?.m ?? quick.m; }
@@ -146,39 +149,22 @@ function page(ui) {
 const stakeOk = (ui, t) => ui.level() >= t.level && ui.P.wallet.chips >= t.entry;
 
 function startPage(ui) {
-  const { esc, fmt } = ui, sv = saved(), m = MODES[form.mode];
-  fitStake(ui);
-  const qt = QUICK_TABLES.find(t => t.m === quick.m), busy = busyCode(ui), can = stakeOk(ui, qt) && !busy;
+  const { esc } = ui, sv = saved(), m = MODES[form.mode];
   const pr = on => `aria-pressed="${on}"`;
   const seg = (k, opts) => `<div class="seg" data-seg="${k}">${opts.map(([v, l]) => `<button class="${form[k] === v ? "sel" : ""}" ${pr(form[k] === v)} data-v="${v}">${l}</button>`).join("")}</div>`;
-  const s = ui.screen(`${ui.backLink}<h2>Online spielen</h2>
+  // „Mit Freunden“: Raum mit Code/Link, ohne Einsatz. (Online gegen alle startet „Spielen“ in der Lobby.)
+  const s = ui.screen(`${ui.backLink}<h2>Mit Freunden</h2>
     ${sv ? `<button class="btn gold wide" data-back>Zurück in Raum ${esc(sv.code)}</button>` : ""}
-    <section class="quickbox"><h3>Schnelles Spiel</h3>
-    <div class="qmodes">${QUICK_MODES.map(([k, nm, sub], i) => `<button class="btn ${i ? "" : "green"} big qplay" data-find="${k}" ${can ? "" : "disabled"}><b>${esc(nm)}</b><small>${esc(sub)}</small></button>`).join("")}</div>
-    <details class="qstake"><summary>Einsatz ×${qt.m} · ändern</summary>
-    <div class="stakes">${QUICK_TABLES.map(t => { const ok = stakeOk(ui, t); return `<button class="stake ${t.m === quick.m ? "sel" : ""} ${ok ? "" : "locked"}" ${pr(t.m === quick.m)} data-stake="${t.m}" ${ok ? "" : "aria-disabled=\"true\""}><b>×${t.m}</b><small>${ui.level() < t.level ? `ab Level ${t.level}` : `ab ${fmt(t.entry)} Chips`}</small></button>`; }).join("")}</div>
-    <p class="hint-s">Abrechnung wie an den Tischen: Handpunkte × ${qt.m} (2 gegen 2: das Siegerteam teilt) · Verlust höchstens ${fmt(Math.min(maxLoss(qt), ui.P.wallet.chips))} Chips · Wer die Partie verlässt, zahlt den Höchstverlust.</p></details>
-    ${busy ? `<p class="hint-s">Erst die laufende Partie in Raum ${esc(busy)} zu Ende spielen.</p>` : can ? "" : `<p class="hint-s">Zu wenig Chips für diesen Einsatz – wähle einen kleineren oder hol dir Nachschub in der Lobby.</p>`}
-    <p class="hint-s">Gegen Leute, die gerade auch suchen – nach spätestens 15 Sekunden geht es los, freie Plätze spielen Bots. Klassische Regeln mit Stapeln (+2 auf +2).</p>
-    </section>
-    <section class="friendsbox"><h3>Mit Freunden</h3>
-    <p class="hint-s">Raum anlegen, Code oder Link weitergeben – ohne Einsatz (zählt für Erfahrung, Aufgaben und Erfolge). Freie Plätze übernehmen Bots.</p>
-    <h4 class="opt">Spielart</h4><div class="online-modes">${ONLINE_MODES.map(k => `<button class="omode ${form.mode === k ? "sel" : ""}" ${pr(form.mode === k)} data-mode="${k}"><b>${esc(MODES[k].name)}</b><small>${esc(MODES[k].short)}</small></button>`).join("")}</div>
-    ${m.teams ? "<p class=\"hint-s\">2 gegen 2 – immer vier Plätze.</p>" : `<h4 class="opt">Plätze</h4>${seg("n", [[2, "2"], [3, "3"], [4, "4"]])}`}
+    <section class="friendsbox"><h3>Beitreten</h3>
+    <div class="row"><input id="ocode" class="codein" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="CODE" aria-label="Raum-Code"><button class="btn" data-join>Beitreten</button></div>
+    <p class="hint-s" id="oerr" role="alert"></p>
+    <h3>Raum anlegen</h3>
+    <div class="online-modes">${ONLINE_MODES.map(k => `<button class="omode ${form.mode === k ? "sel" : ""}" ${pr(form.mode === k)} data-mode="${k}"><b>${esc(MODES[k].name)}</b></button>`).join("")}</div>
+    ${m.teams ? "" : `<h4 class="opt">Plätze</h4>${seg("n", [[2, "2"], [3, "3"], [4, "4"]])}`}
     ${m.noClock ? "" : `<h4 class="opt">Partie-Uhr</h4>${seg("matchTime", [[0, "Aus"], [180, "3 Min"], [300, "5 Min"]])}`}
     <h4 class="opt">Bots auf freien Plätzen</h4>${seg("bot", [["leicht", "Leicht"], ["mittel", "Mittel"], ["stark", "Stark"]])}
-    <button class="btn wide" data-create style="margin-top:12px">Raum anlegen</button>
-    <h4 class="opt">Beitreten</h4>
-    <div class="row"><input id="ocode" class="codein" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="CODE" aria-label="Raum-Code"><button class="btn" data-join>Beitreten</button></div>
-    <p class="hint-s" id="oerr" role="alert"></p></section>`);
+    <button class="btn green wide" data-create style="margin-top:12px">Raum anlegen</button></section>`);
   const err = t => { s.querySelector("#oerr").textContent = t; };
-  s.querySelectorAll("[data-stake]").forEach(b => b.onclick = () => {
-    const t = QUICK_TABLES.find(x => x.m === +b.dataset.stake);
-    if (!stakeOk(ui, t)) { fx.shake(b); return; }
-    quick.m = t.m; localStorage.setItem(QKEY, JSON.stringify(quick)); startPage(ui);
-    document.querySelector(".qstake")?.setAttribute("open", "");
-  });
-  s.querySelectorAll("[data-find]").forEach(b => b.onclick = () => { quick.mode = b.dataset.find; localStorage.setItem(QKEY, JSON.stringify(quick)); startSearch(ui); });
   s.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => { form.mode = b.dataset.mode; startPage(ui); });
   s.querySelectorAll("[data-seg]").forEach(g => g.querySelectorAll("[data-v]").forEach(b => b.onclick = () => {
     const k = g.dataset.seg; form[k] = k === "bot" ? b.dataset.v : +b.dataset.v;
@@ -210,7 +196,8 @@ function startSearch(ui) {
     if (x.t === "match") { F = null; join(ui, x.code, null, undefined, x.ticket, x.commit); if (location.hash === "#online") page(ui); return; }   // sonst holt der Start an den Tisch
     if (x.t === "fail") {
       F = null; if (location.hash !== "#online") return;
-      page(ui); fx.toast(x.why === "Update" ? "Diese App-Version ist zu alt – bitte neu laden." : x.why === "voll" ? "Gerade zu viele Suchende – gleich nochmal." : "Server nicht erreichbar – gleich nochmal."); return;
+      if (x.why === "Update" || x.why === "voll") { ui.go("lobby"); fx.toast(x.why === "Update" ? "Diese App-Version ist zu alt – bitte neu laden." : "Gerade zu viele Suchende – gleich nochmal."); return; }
+      ui.offline(f.mode); return;                                     // kein Server: gleiche Spielart gegen Bots
     }
     if (location.hash === "#online") searchPage(ui);
   });
@@ -226,12 +213,12 @@ function searchPage(ui) {
       <p class="hint-s">${n} von ${size} gefunden · ${esc(QUICK_MODES.find(x => x[0] === f.mode)?.[1] || "")} · Einsatz ×${f.m}</p></div>
       <p class="hint-s" id="qleft">Spätestens in ${left()} s geht es los – freie Plätze spielen Bots.</p></div>
     <button class="btn red ghost wide" data-cancel>Abbrechen</button>`);
-  s.querySelector("[data-cancel]").onclick = () => { f.cancel(); F = null; page(ui); };
+  s.querySelector("[data-cancel]").onclick = () => { f.cancel(); F = null; ui.go("lobby"); };
   stopTick();
   tick = setInterval(() => {
     const el = document.getElementById("qleft"); if (!el || F !== f) return stopTick();
     // hängt die Verbindung (z. B. WLAN mit Anmeldeseite): nach 20 s über der Zeit aufgeben
-    if (Date.now() > (w?.startAt || f.t0 + 15000) + 20000) { stopTick(); f.cancel(); F = null; page(ui); fx.toast("Keine Antwort vom Server – gleich nochmal."); return; }
+    if (Date.now() > (w?.startAt || f.t0 + 15000) + 20000) { stopTick(); f.cancel(); F = null; ui.offline(f.mode); return; }
     el.textContent = `Spätestens in ${left()} s geht es los – freie Plätze spielen Bots.`;
   }, 500);
 }

@@ -34,7 +34,7 @@ async function resignNow(b) {
     await b.shot(out + "/dlg-reset.png");
     await b.click("#modal [data-n]"); await sleep(200);
     await b.tap(`#topbar [data-go="lobby"]`, { wait: 700 });
-    await b.click(`[data-mode="grund"]`); await sleep(700);
+    await b.click(`[data-mode="grund"]`); await sleep(250); await b.click("[data-practice]"); await sleep(700);
     await b.click("[data-start]"); await sleep(3500);
     await b.click("#tMenu"); await sleep(400);
     check(await inView(b) === "ok", "Pause-Menü vollständig sichtbar");
@@ -71,7 +71,7 @@ async function resignNow(b) {
     if (!(await prof(b)).running) {                              // Partie in Teil 2 schon zu Ende gespielt → neue starten
       await sleep(1500);
       await b.tap(`.result [data-go="lobby"]`, { wait: 600 });
-      await b.tap(`[data-mode="grund"]`, { wait: 700 }); await b.tap("[data-start]", { wait: 3500 });
+      await b.tap(`[data-mode="grund"]`, { wait: 250 }); await b.tap("[data-practice]", { wait: 700 }); await b.tap("[data-start]", { wait: 3500 });
     }
     await playUntilBot(b, sleep);
     await b.q(`Object.defineProperty(document, "hidden", { configurable: true, get: () => true }); document.dispatchEvent(new Event("visibilitychange")); true`);
@@ -114,7 +114,7 @@ for (const [w, h, name] of [[390, 844, "hochkant"], [1024, 768, "tablet"], [640,
   const b = await open({ w, h, port: 9335 });
   try {
     await fresh(b);
-    await b.click(`[data-mode="grund"]`); await sleep(700); await b.click("[data-start]"); await sleep(4500);
+    await b.click(`[data-mode="grund"]`); await sleep(250); await b.click("[data-practice]"); await sleep(700); await b.click("[data-start]"); await sleep(4500);
     if (name === "hochkant") {
       const st = await b.q(`({ hint: getComputedStyle(document.querySelector(".rotate-hint")).display, log: JSON.parse(localStorage.getItem("fk:profil")).running.log.length })`);
       await sleep(3000);

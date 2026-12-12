@@ -13,7 +13,7 @@ try {
   await b.q(`localStorage.clear(); const p = { v: 2, name: "Test", wallet: { chips: 5000, supplies: [], dailyLast: null, dailyCount: 0 }, exp: 2000, settings: { sound: false, speed: "schnell", turnTime: ${+(process.env.TURN || 0)}, botLevel: "gemischt", playerSeed: "" } }; localStorage.setItem("fk:profil", JSON.stringify(p)); ${process.env.GL ? `localStorage.setItem("fk:gl", "${process.env.GL}");` : ""} true`);
   await b.cmd("Page.reload", { ignoreCache: true }); await sleep(1500);
   await b.shot(out + "/ui-lobby.png");
-  await b.tap(`[data-mode="${mode}"]`, { wait: 700 });
+  await b.tap(`[data-mode="${mode}"]`, { wait: 250 }); await b.tap("[data-practice]", { wait: 700 });
   await b.tap(`[data-t="2"]`, { optional: true, wait: 300 });
   if (process.env.ALLES) {
     const keys = await b.q(`[...document.querySelectorAll("[data-sp],[data-h]")].filter(x => !x.classList.contains("on") && (${process.env.FORCE ? "true" : "x.dataset.h !== \"force\""})).map(x => x.dataset.sp ? '[data-sp="' + x.dataset.sp + '"]' : '[data-h="' + x.dataset.h + '"]')`);

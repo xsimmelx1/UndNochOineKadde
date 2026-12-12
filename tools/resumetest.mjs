@@ -9,7 +9,7 @@ try {
   await goto(b, "http://127.0.0.1:8765/index.html", 800);
   await b.q(`localStorage.clear(); localStorage.setItem("fk:profil", JSON.stringify({ v: 2, name: "Test", wallet: { chips: 900, supplies: [] }, exp: 0, settings: { sound: false, speed: "schnell" } })); true`);
   await b.cmd("Page.reload", { ignoreCache: true }); await sleep(1200);
-  await b.tap(`[data-mode="grund"]`, { wait: 600 }); await b.tap("[data-start]", { wait: 2500 });
+  await b.tap(`[data-mode="grund"]`, { wait: 250 }); await b.tap("[data-practice]", { wait: 600 }); await b.tap("[data-start]", { wait: 2500 });
   let n = 0; while (n < 4) { const r = await humanStep(b); if (!["wait", "idle", "modal?"].includes(r)) n++; await sleep(500); }
   const before = (await prof()).running.log.length;
   const hand0 = await b.q(`[...document.querySelectorAll("#hand .c")].map(c => c.dataset.id).sort().join()`);

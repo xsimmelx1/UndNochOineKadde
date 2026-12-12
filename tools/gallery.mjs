@@ -67,13 +67,13 @@ for (const [w, h, size] of SIZES) {
       await snap("lobby"); await snap("lobby-unten", { scrollBottom: true });
     });
     await step("Tischwahl", async () => {
-      await b.tap(`[data-mode="grund"]`, { wait: 700 }); await snap("tischwahl-grund"); await snap("tischwahl-grund-unten", { scrollBottom: true }); await closeDlg();
-      await b.tap(`[data-mode="labor"]`, { wait: 700 }); await snap("tischwahl-labor"); await snap("tischwahl-labor-unten", { scrollBottom: true }); await closeDlg();
+      await b.tap(`[data-mode="grund"]`, { wait: 250 }); await b.tap("[data-practice]", { wait: 700 }); await snap("tischwahl-grund"); await snap("tischwahl-grund-unten", { scrollBottom: true }); await closeDlg();
+      await b.tap(`[data-mode="labor"]`, { wait: 250 }); await b.tap("[data-practice]", { wait: 700 }); await snap("tischwahl-labor"); await snap("tischwahl-labor-unten", { scrollBottom: true }); await closeDlg();
     });
     await step("Partie läuft", async () => {
       await setProfile(prof({ running: R1 }));
       await snap("lobby-partie-laeuft");
-      await b.tap(`[data-mode="doppel"]`, { wait: 700 }); await snap("dialog-partie-laeuft");
+      await b.tap(`[data-mode="doppel"]`, { wait: 250 }); await b.tap("[data-practice]", { wait: 700 }); await snap("dialog-partie-laeuft");
       await b.tap("#modal [data-c]", { wait: 3800 }); await snap("tisch");
     });
     if (!hoch) {

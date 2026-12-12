@@ -28,7 +28,8 @@ export const LADDERS = {
 // das eigene echte Guthaben fällt danach höchstens auf 0.
 export const QUICK_TABLES = [1, 2, 4, 6].map(i => LADDERS.grund[i]);
 export const QUICK_STAKES = QUICK_TABLES.map(t => t.m);
-export const QUICK_MODES = ["grund", "paar"];
+// alle Spielarten, die online gehen (Tages-/Wochenregeln und Labor nur lokal: Datum bzw. eigene Auswahl)
+export const QUICK_MODES = ["grund", "doppel", "paar", "startwahl", "eskalation", "nachbar", "ueberleben"];
 // Comeback-Tisch: nur unter 100 Chips. ×20 ohne Gebühr; du verlierst höchstens, was du hast,
 // die Bots zahlen bis zum Deckel (400 je Platz) – ein Sieg bringt dich zurück an die Tische mit Einsatz.
 export const COMEBACK = { below: 100, m: 20, entry: 400, level: 1, noFee: true, comeback: true };

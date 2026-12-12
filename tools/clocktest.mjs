@@ -13,7 +13,7 @@ try {
   await b.q(`localStorage.clear(); localStorage.setItem("fk:profil", JSON.stringify({ v: 2, name: "Test", wallet: { chips: 900, supplies: [] }, exp: 0,
     settings: { sound: false, speed: "schnell", turnTime: 10, matchTime: 180 } })); true`);
   await b.cmd("Page.reload", { ignoreCache: true }); await sleep(1200);
-  await b.tap(`[data-mode="grund"]`, { wait: 600 }); await b.tap("[data-start]", { wait: 3500 });
+  await b.tap(`[data-mode="grund"]`, { wait: 250 }); await b.tap("[data-practice]", { wait: 600 }); await b.tap("[data-start]", { wait: 3500 });
   const c0 = secs(await clock()); await sleep(2200); const c1 = secs(await clock());
   check(c0 <= 180 && c1 < c0, `Uhr läuft (${c0} s → ${c1} s)`);
   // Pause hält die Uhr an
@@ -53,7 +53,7 @@ try {
   check(r === "done" && p.stats.games === 1 && !p.running, "Partie 1 beendet und abgerechnet");
   // Partie 2: kurz vor 0:00 fortsetzen, die Uhr beendet die Partie
   await b.tap(`.result [data-go="lobby"]`, { wait: 800 });
-  await b.tap(`[data-mode="grund"]`, { wait: 600 }); await b.tap("[data-start]", { wait: 3500 });
+  await b.tap(`[data-mode="grund"]`, { wait: 250 }); await b.tap("[data-practice]", { wait: 600 }); await b.tap("[data-start]", { wait: 3500 });
   n = 0; while (n < 2) { const r2 = await humanStep(b); if (r2 === "done") break; if (!["wait", "idle", "modal?"].includes(r2)) n++; await sleep(400); }
   await b.q(`location.hash = "#lobby"; true`); await sleep(800);
   await b.q(`(() => { const p = JSON.parse(localStorage.getItem("fk:profil")); p.running.clockLeft = 8000; delete p.running.room; localStorage.setItem("fk:profil", JSON.stringify(p)); return true; })()`);

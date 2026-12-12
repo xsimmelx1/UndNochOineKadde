@@ -12,7 +12,8 @@ try {
     trophies: { cur: 98, best: 98 }, settings: { sound: false, speed: "schnell", turnTime: 0, matchTime: 180, chat: true } })); true`);
   await b.cmd("Page.reload", { ignoreCache: true }); await sleep(1200);
   check(await b.q(`document.querySelector("#topbar .pill.tro")?.textContent.trim() === "98"`), "Kopfleiste zeigt 98 Trophäen");
-  const day = await b.q(`document.querySelector('[data-mode="tag"] small')?.textContent || ""`);
+  await b.tap(`[data-mode="tag"]`, { wait: 400 });
+  const day = await b.q(`document.querySelector('.playbox .pb-head small')?.textContent || ""`);
   check(/^(Montag|Dienstag|Mittwoch|Donnerstag|Freitag|Samstag|Sonntag): /.test(day), "Tagesregeln zeigen den heutigen Tag: " + day);
   await b.shot(out + "/meta-lobby.png");
   await b.tap(`#topbar .pill.tro`, { wait: 500 });
@@ -23,7 +24,7 @@ try {
   check(await b.q(`/Trophäen/.test(document.querySelector("#screen").textContent) && document.querySelectorAll("#screen table.t").length >= 5`), "Regeln & Zahlen nennen Trophäen-Formeln und Tagesregeln");
   await b.tap(".back", { wait: 400 });
   // Tagesregeln-Partie ×1
-  await b.tap(`[data-mode="tag"]`, { wait: 700 });
+  await b.tap(`[data-mode="tag"]`, { wait: 250 }); await b.tap("[data-practice]", { wait: 700 });
   await b.tap(`[data-t="1"]`, { wait: 300 });
   await b.tap("[data-start]", { wait: 3500 });
   const run = (await prof()).running;

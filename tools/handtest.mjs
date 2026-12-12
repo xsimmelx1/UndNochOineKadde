@@ -9,7 +9,7 @@ try {
   await goto(b, "http://127.0.0.1:8765/index.html", 800);
   await b.q(`localStorage.clear(); localStorage.setItem("fk:profil", JSON.stringify({ v: 2, name: "Test", wallet: { chips: 5000, supplies: [], dailyLast: null, dailyCount: 0 }, exp: 2000, settings: { sound: false, speed: "schnell", turnTime: 0, botLevel: "leicht", playerSeed: "" } })); true`);
   await b.cmd("Page.reload", { ignoreCache: true }); await sleep(1500);
-  await b.tap(`[data-mode="grund"]`, { wait: 700 }); await b.tap("[data-start]", { wait: 3500 });
+  await b.tap(`[data-mode="grund"]`, { wait: 250 }); await b.tap("[data-practice]", { wait: 700 }); await b.tap("[data-start]", { wait: 3500 });
   const t0 = Date.now(); let games = 1;
   while (Date.now() - t0 < 420000) {
     const st = await b.q(`({ n: document.querySelectorAll("#hand .c").length, me: !!document.querySelector("#hint.me"), keep: !!document.querySelector('#actions [data-a="keep"]'), ch: !!document.querySelector('#modal:not([hidden]) [data-ch="no"]'), col: !!document.querySelector("#modal:not([hidden]) [data-c]"), stack: !!document.querySelector('#actions [data-a="draw"]'), res: !!document.querySelector(".result"), q: !!document.querySelector("#modal:not([hidden]) [data-q], #modal:not([hidden]) [data-auto]") })`);
@@ -17,7 +17,7 @@ try {
     if (st.res) {                                                    // ein Bot hat vorher gewonnen → neue Partie
       console.log(`  (Partie ${games} vorher zu Ende – neue Partie)`); games++;
       await sleep(1500); await b.tap(`.result [data-go="lobby"]`, { wait: 800 });
-      await b.tap(`[data-mode="grund"]`, { wait: 700 }); await b.tap("[data-start]", { wait: 3500 }); continue;
+      await b.tap(`[data-mode="grund"]`, { wait: 250 }); await b.tap("[data-practice]", { wait: 700 }); await b.tap("[data-start]", { wait: 3500 }); continue;
     }
     if (st.ch) await b.tap('#modal [data-ch="no"]', { wait: 300 });
     else if (st.col) await b.tap("#modal [data-c]", { wait: 300 });

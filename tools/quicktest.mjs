@@ -25,23 +25,23 @@ try {
   await goto(b, BASE + "/index.html", 1000);
   await b.q(`localStorage.clear(); localStorage.setItem("fk:test","1"); localStorage.setItem("fk:profil", JSON.stringify({ v: 3, name: "Bea", wallet: { chips: 3000, supplies: [], dailyLast: null, dailyCount: 0 }, exp: 2000, settings: { sound: false, speed: "schnell", turnTime: 0, matchTime: 0, botLevel: "passend", playerSeed: "o", theme: "stube" } })); true`);
   await b.q(`history.replaceState(null, "", "#lobby"); true`); await b.cmd("Page.reload", { ignoreCache: true }); await sleep(1500);
-  check(await b.q(`!!document.querySelector(".onlinehero [data-quick='grund']") && !!document.querySelector(".onlinehero [data-quick='paar']")`), "Startseite: Online-Bereich oben (Schnelles Spiel, 2 gegen 2, Mit Freunden)");
-  check(await b.q(`(() => { const h = document.querySelector(".onlinehero"), m = document.querySelector(".modes"); return h && m && (h.compareDocumentPosition(m) & Node.DOCUMENT_POSITION_FOLLOWING); })()`), "Online steht vor den Bot-Spielarten");
+  check(await b.q(`!!document.querySelector(".playbox [data-play]") && !!document.querySelector(".playbox [data-go='online']") && !document.querySelector(".onlinehero")`), "Hauptmenü: ein Spielen-Knopf, „Mit Freunden“ klein daneben, kein eigener Online-Bereich");
+  check(await b.q(`document.querySelectorAll(".modes [data-mode] .mnet").length >= 2`), "Spielarten, die online gehen, sind markiert");
   if (SHOT) await b.shot(SHOT + "/quick-start.png");
   const audit0 = await b.audit(); check(!audit0.length, "Startseite ohne Überlappungen " + JSON.stringify(audit0));
 
-  // 0) Online-Seite: zwei Spielen-Knöpfe, Einsatz eingeklappt
-  await b.q(`location.hash = "#online"; true`); await sleep(600);
-  check(await b.q(`document.querySelectorAll(".quickbox [data-find]").length === 2 && !document.querySelector(".qstake").open`), "Online-Seite: zwei Spielen-Knöpfe, Einsatz eingeklappt");
+  // 0) Einsatz im Hauptmenü; „2 gegen 2“ wählen → Spielen sucht sofort
   const stakes = await b.q(`[...document.querySelectorAll("[data-stake]")].map(x => x.dataset.stake + (x.classList.contains("locked") ? "L" : "") + (x.classList.contains("sel") ? "*" : ""))`);
   console.log("   Einsätze", JSON.stringify(stakes));
   check(stakes.join() === "1*,4,20,80L", "×1 gewählt, ×4/×20 frei (3000 Chips, Level), ×80 gesperrt");
-  if (SHOT) await b.shot(SHOT + "/quick-online.png");
-  await b.q(`document.querySelector("[data-find='paar']").click(); true`);
-  check(await until(() => b.q(`!!document.querySelector(".searching") && /2 gegen 2/.test(document.body.innerText)`), 3000), "Online-Seite: „2 gegen 2“ sucht sofort");
-  await b.q(`document.querySelector("[data-cancel]").click(); location.hash = "#lobby"; true`); await sleep(800);
-  // 1) Suche mit Node-Mitspieler: ein Tipp auf der Startseite genügt
-  await b.q(`document.querySelector(".onlinehero [data-quick='grund']").click(); true`);
+  await b.q(`document.querySelector("[data-mode='paar']").click(); true`); await sleep(300);
+  await b.q(`document.querySelector(".playbox [data-play]").click(); true`);
+  check(await until(() => b.q(`!!document.querySelector(".searching") && /2 gegen 2/.test(document.body.innerText)`), 3000), "„2 gegen 2“ wählen → Spielen sucht sofort");
+  await b.q(`document.querySelector("[data-cancel]").click(); true`);
+  check(await until(() => b.q(`location.hash === "#lobby" && !!document.querySelector(".playbox")`), 3000), "Abbrechen führt zurück ins Hauptmenü");
+  // 1) Suche mit Node-Mitspieler: Spielart wählen, ein Tipp auf Spielen
+  await b.q(`document.querySelector("[data-mode='grund']").click(); true`); await sleep(300);
+  await b.q(`document.querySelector(".playbox [data-play]").click(); true`);
   check(await until(() => b.q(`location.hash === "#online" && !!document.querySelector(".searching")`), 3000), "Startseite: ein Tipp → Suche läuft (keine Einstellungen dazwischen)");
   const NF = findMatch({ base: BASE, mode: "grund", m: 1 });
   check(await until(() => b.q(`document.querySelectorAll(".qs.on").length === 2`), 5000), "Suche zeigt 2 von 4 gefunden");
@@ -94,13 +94,14 @@ try {
 
   // 2) allein suchen → Bots → verlassen
   const c0 = (await prof()).wallet.chips;
-  await b.q(`document.querySelector(".onlinehero [data-quick='grund']").click(); true`); await sleep(600);
+  await b.q(`document.querySelector(".playbox [data-play]").click(); true`); await sleep(600);
   check(await until(() => b.q(`location.hash === "#tisch" && document.querySelectorAll("#hand .c").length > 0`), 35000), "allein gesucht, nach 15 s mit Bots am Tisch");
   const badges = await b.q(`[...document.querySelectorAll(".seat .badge")].map(x => x.textContent)`);
   check(badges.length === 3 && badges.every(x => /Bot/.test(x)), "drei Bots, als Bot markiert " + JSON.stringify(badges));
   // während der Einsatz läuft: keine neue Suche, Einladung verlässt die Partie nicht still
-  await b.q(`location.hash = "#online"; true`); await sleep(800);
-  check(await b.q(`!document.querySelector("[data-find]:not([disabled])") && /läuft|Erst die laufende Partie/.test(document.body.innerText)`), "keine neue Suche, solange der Einsatz läuft");
+  await b.q(`location.hash = "#lobby"; true`); await sleep(800);
+  await b.q(`document.querySelector(".playbox [data-play]").click(); true`); await sleep(900);
+  check(await b.q(`!document.querySelector(".searching") && /^#(tisch|online-)/.test(location.hash)`), "keine neue Suche, solange der Einsatz läuft – Spielen führt zurück an den Tisch (" + await b.q(`location.hash`) + ")");
   await b.q(`location.hash = "#online-ABCDE"; true`); await sleep(800);
   check(await b.q(`/noch eine Online-Partie/.test(document.body.innerText)`), "Einladung: Hinweis statt still verlassen");
   await b.q(`document.querySelector("[data-back]").click(); true`);

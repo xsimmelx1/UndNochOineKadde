@@ -19,14 +19,14 @@ try {
   await b.cmd("Page.reload", { ignoreCache: true }); await sleep(1500);
 
   console.log("1) Laufende Partie lässt sich nicht durch eine neue ersetzen");
-  await b.tap(`[data-mode="grund"]`, { wait: 600 });
+  await b.tap(`[data-mode="grund"]`, { wait: 250 }); await b.tap("[data-practice]", { wait: 600 });
   await b.tap(`[data-t="4"]`, { wait: 200 });                  // ×20
   await b.tap("[data-start]", { wait: 3000 });
   const run1 = (await prof()).running;
   check(run1 && run1.tableIdx === 4, "Partie ×20 läuft");
   await b.q(`history.back(); true`); await sleep(1200);
   check(await b.q(`location.hash === "#lobby" && !!document.querySelector("[data-resume]")`), "Zurück → Lobby mit „Partie läuft“");
-  await b.tap(`[data-mode="doppel"]`, { wait: 700 });
+  await b.tap(`[data-mode="doppel"]`, { wait: 250 }); await b.tap("[data-practice]", { wait: 700 });
   check(await title() === "Es läuft noch eine Partie", "Neuer Modus zeigt „Es läuft noch eine Partie“");
   await b.shot(out + "/flow-laeuft.png");
   const chipsBefore = (await prof()).wallet.chips;
@@ -49,7 +49,7 @@ try {
   await goto(b, "http://127.0.0.1:8765/index.html#lobby", 1200);
 
   console.log("3) Pause hält die Bots an");
-  await b.tap(`[data-mode="grund"]`, { wait: 600 });
+  await b.tap(`[data-mode="grund"]`, { wait: 250 }); await b.tap("[data-practice]", { wait: 600 });
   await b.tap(`[data-t="0"]`, { wait: 200 });
   await b.tap("[data-start]", { wait: 3500 });
   check(await playUntilBot(b, sleep), "selbst gespielt, bis ein Bot dran ist");
@@ -90,7 +90,7 @@ try {
   check(p4.name === "Importiert" && p4.wallet.chips === 1234, "Import übernommen");
   await b.tap("#nm", { wait: 100 }); await ctrlA(); await b.type("NachImport"); await sleep(200);
   await lobbyPage();
-  await b.tap(`[data-mode="grund"]`, { wait: 600 }); await b.tap(`[data-t="0"]`, { wait: 200 }); await b.tap("[data-start]", { wait: 2500 });
+  await b.tap(`[data-mode="grund"]`, { wait: 250 }); await b.tap("[data-practice]", { wait: 600 }); await b.tap(`[data-t="0"]`, { wait: 200 }); await b.tap("[data-start]", { wait: 2500 });
   const p5 = await prof();
   check(p5.name === "NachImport" && !!p5.running && p5.gameNo === imp.profile.gameNo + 1, "nach Import: Name, laufende Partie und Partie-Nr. werden gespeichert");
   await b.cmd("Page.reload", { ignoreCache: true }); await sleep(1500);
@@ -108,7 +108,7 @@ try {
   // Zurücksetzen
   await settingsPage();
   await b.tap('[data-x="reset"]', { wait: 300 }); await b.tap("#modal [data-y]", { wait: 800 });
-  await b.tap(`[data-mode="grund"]`, { wait: 600 }); await b.tap("[data-start]", { wait: 2500 });
+  await b.tap(`[data-mode="grund"]`, { wait: 250 }); await b.tap("[data-practice]", { wait: 600 }); await b.tap("[data-start]", { wait: 2500 });
   const p7 = await prof();
   check(p7.exp === 0 && p7.gameNo === 1 && !!p7.running, "nach Zurücksetzen wird die neue Partie gespeichert");
 

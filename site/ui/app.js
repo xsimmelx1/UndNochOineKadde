@@ -2,7 +2,7 @@
 import { MODES, WEEKLY, HOUSE_RULES, SPECIALS, buildConfig, weekIndex, DAY_RULES, DAY_NAMES, dayIndex, dayRulesText } from "../engine/modes.js";
 import { pickStages } from "../engine/skill.js";
 import { LADDERS, QUICK_TABLES, fee, maxLoss, settle, supplyState, claimSupply, dailyState, claimDaily, canEnter, MIN_LOSS, SUPPLY, COMEBACK, comebackOpen, PRACTICE, practiceState, claimPractice } from "../engine/economy.js";
-import { unlocked, TOURNEY, tourneyResult, tourneyPrize, TROPHY, medalOf } from "../engine/progress.js";
+import { unlocked, TOURNEY, tourneyResult, tourneyPrize, TROPHY } from "../engine/progress.js";
 import { newGame, apply, team, handPoints } from "../engine/game.js";
 import { questOf, refreshQuests } from "../engine/quests.js";
 import { reviewGame } from "../engine/review.js";
@@ -14,13 +14,13 @@ import { KIND_NAMES, KIND_HELP } from "../engine/cards.js";
 import { cardSvg } from "./cardart.js";
 import { faceSeed, lookOf } from "../engine/cosmetics.js";
 import { startTable, stopTable, rulesHtml, tableState, tableClock, tableSave, warmCards } from "./table.js";
-import { onlinePage, onlineTable, onlineReady, onlineSaved, onlineRejoin, onlineAway, onlineQuick, onlineRoute } from "./online.js";
+import { onlinePage, onlineTable, onlineReady, onlineSaved, onlineRejoin, onlineAway, onlineQuick, onlineRoute, isQuickMode, quickStake, setQuickStake } from "./online.js";
 import * as store from "./store.js";
 import * as fx from "./fx.js";
 import * as modal from "./modal.js";
 import { faceSvg } from "./avatar.js";
 import { play as snd, unlock } from "./sound.js";
-import { P, $, esc, fmt, lvl, BOTS, MODE_ART, ICON, topbar, pl, screen, backLink, save, myFace, frameCls } from "./shell.js";
+import { P, $, esc, fmt, lvl, BOTS, MODE_ART, ICON, topbar, pl, screen, backLink, save, myFace, frameCls, bindGo } from "./shell.js";
 import { puzzleList, puzzleView } from "./puzzles.js";
 import { cosLines, collection, starStr, feedbackHtml, questCtx, QUEST_SLOTS_DONE, questSheet, dailyLobbyText, dailyShareText, shareText, dailySheet } from "./meta.js";
 import { verify, verifyText, fairness, profil, regeln, trophaeen, tourneyLabel, turnier } from "./pages.js";
@@ -33,7 +33,9 @@ export function redirect(r) { if (location.hash !== "#" + r) location.replace("#
 // Hilfen für ausgelagerte Seiten (online.js)
 export const ui = { screen: (...a) => screen(...a), topbar: (...a) => topbar(...a), go: r => go(r), esc, backLink, fmt, get P() { return P; },
   replace: r => { history.replaceState(null, "", "#" + r); route(); },        // ohne neuen Verlaufseintrag (Zurück führt nicht an den alten Tisch)
-  level: () => lvl().level, onlineBegin: (...a) => onlineBegin(...a), onlineSettle: (...a) => onlineSettle(...a), snd: (...a) => snd(...a) };
+  level: () => lvl().level, onlineBegin: (...a) => onlineBegin(...a), onlineSettle: (...a) => onlineSettle(...a), snd: (...a) => snd(...a),
+  // kein Server erreichbar: dieselbe Spielart gegen Bots anbieten
+  offline: mode => { redirect("lobby"); setupSheet(mode); fx.toast("Server nicht erreichbar – Partie gegen Bots."); } };
 // Zweiter Tab/zweites Fenster hat gespeichert: neu laden, damit kein alter Stand zurückgeschrieben wird
 addEventListener("storage", e => { if (e.key === store.STORE_KEY) location.reload(); });
 window.addEventListener("hashchange", route);
@@ -56,61 +58,87 @@ export function whenText(t) {
   const tomorrow = new Date(now); tomorrow.setDate(now.getDate() + 1);
   return (d.toDateString() === tomorrow.toDateString() ? "morgen " : d.toLocaleDateString("de-DE", { day: "numeric", month: "numeric" }) + " ") + tm;
 }
+// Hauptmenü wie im Original: Spielarten als große Karten zum Wischen, darunter EIN großer „Spielen“-Knopf mit Einsatz.
+// „Spielen“ sucht online (freie Plätze füllen Bots nach höchstens 15 s); ohne Netz oder für reine Einzel-Spielarten geht es
+// lokal gegen Bots. „Üben“ öffnet die Tischwahl gegen Bots (Hausregeln, Bot-Stärke, Übungstisch).
+const PICK_KEY = "fk:pick";
+const TAG = { grund: "Klassisch", doppel: "160 Karten", paar: "2 gegen 2", startwahl: "Karten wählen", eskalation: "+6 · Wende +4", nachbar: "2 gegen 2 nebeneinander",
+  ueberleben: "Ab 16 Karten raus", labor: "Eigene Regeln" };
+const tagOf = k => k === "raetsel" ? `${PUZZLES.filter(p => P.puzzles.solved[p.id]).length} von ${PUZZLES.length} gelöst` : MODES[k].dailyDeck ? dailyLobbyText()
+  : k === "woche" ? WEEKLY[weekIndex()].name : k === "tag" ? `${DAY_NAMES[dayIndex()]}: ${DAY_RULES[dayIndex()].name}` : TAG[k] || "";
+const online = k => onlineReady() && isQuickMode(k) && navigator.onLine !== false;
 export function lobby() {
   topbar(); warmCards({ theme: P.settings.theme, mat: lookOf(P).mat });
   if (refreshQuests(P.quests, questCtx())) save();
-  const L = lvl(), sup = supplyState(P.wallet), day = dailyState(P.wallet), qOpen = P.quests.slots.filter(x => !x.done), qNext = qOpen.map(x => [x, questOf(x.k)]).sort((a, b) => b[0].p / b[1].goal - a[0].p / a[1].goal)[0];
-  // Spielauswahl als Kartenreihe (wischen); Rätsel stehen gleichwertig mit drin (nach dem Tagesdeck)
-  const pzSolved = PUZZLES.filter(p => P.puzzles.solved[p.id]).length;
-  const pzCard = `<button class="mode pzmode" data-go="raetsel" style="--m1:#2fd3c0;--m2:#1667a8">
-      ${pzSolved ? `<span class="mstars">${pzSolved}/${PUZZLES.length}</span>` : ""}
-      <div class="art">${[{ k: "n", c: 2, v: 4 }, { k: "skip", c: 2 }].map((c, i) => `<div class="mini" style="right:${8 + i * 26}px;top:${10 + i * 6}px;transform:rotate(${i ? -14 : 12}deg)">${cardSvg({ v: 0, ...c })}</div>`).join("")}<span class="pzq" aria-hidden="true">?</span></div>
-      <b>Rätsel</b><small>Alle Karten in einem Zug – ${pzSolved} von ${PUZZLES.length} gelöst</small></button>`;
-  const modes = Object.entries(MODES).map(([k, m]) => {
-    const [g, cards] = MODE_ART[k], lock = L.level < m.level;
+  const L = lvl(), sup = supplyState(P.wallet), day = dailyState(P.wallet), qDone = QUEST_SLOTS_DONE();
+  const keys = [...Object.keys(MODES).filter(k => k !== "labor"), "raetsel", "labor"];
+  let pick = localStorage.getItem(PICK_KEY); if (!keys.includes(pick) || pick !== "raetsel" && L.level < MODES[pick].level) pick = "grund";
+  const mini = (cards, x = "") => cards.map((c, i) => `<div class="mini" style="right:${8 + i * 26}px;top:${10 + i * 6}px;transform:rotate(${i ? -14 : 12}deg)">${cardSvg({ v: 0, ...c })}</div>`).join("") + x;
+  const card = k => {
+    if (k === "raetsel") return `<button class="mode pzmode" data-mode="raetsel" style="--m1:#2fd3c0;--m2:#1667a8"><div class="art">${mini([{ k: "n", c: 2, v: 4 }, { k: "skip", c: 2 }], `<span class="pzq" aria-hidden="true">?</span>`)}</div><b>Rätsel</b></button>`;
+    const m = MODES[k], [g, cards] = MODE_ART[k], lock = L.level < m.level;
     return `<button class="mode ${lock ? "locked" : ""}" data-mode="${k}" style="--m1:${g[0]};--m2:${g[1]}">
       ${lock ? `<span class="lock">ab Level ${m.level}</span>` : P.stars[k] ? `<span class="mstars" aria-label="${P.stars[k]} von 3 Sternen">${starStr(P.stars[k])}</span>` : ""}
-      <div class="art">${cards.map((c, i) => `<div class="mini" style="right:${8 + i * 26}px;top:${10 + i * 6}px;transform:rotate(${i ? -14 : 12}deg)">${cardSvg({ v: 0, ...c })}</div>`).join("")}</div>
-      <b>${m.name}</b><small>${m.dailyDeck ? dailyLobbyText() : k === "woche" ? "Diese Woche: " + WEEKLY[weekIndex()].name : k === "tag" ? `${DAY_NAMES[dayIndex()]}: ${DAY_RULES[dayIndex()].name}` : m.short}</small></button>${k === "tagesdeck" ? pzCard : ""}`;
-  }).join("");
-  const s = screen(`<div class="lobby">
-    ${P.running ? `<button class="hero resume" data-resume style="width:100%;margin-bottom:10px;border-color:rgba(255,194,61,.6)"><div class="grow" style="text-align:left"><b>Partie läuft</b><br><small>${P.running.tourney ? "Turnier – " + tourneyLabel(P.tourney) : esc(MODES[P.running.mode]?.name)} – tippen zum Fortsetzen</small></div><span class="btn gold small">Weiter</span></button>` : ""}
-    <div class="hero profilecard"><button class="avatar ${frameCls()}" data-go="sammlung" aria-label="Sammlung: Avatar, Kartenrücken, Spielmatte">${myFace()}</button>
-      <div class="grow"><b style="font-size:18px">${esc(P.name)}</b> <small>· Level ${L.level}</small>
-        <div class="bar" style="margin:6px 0 3px"><i style="width:${(L.into / L.need * 100).toFixed(0)}%"></i></div>
-        <small>${L.into}/${L.need} EXP · ${pl(P.stats.wins, "Sieg", "Siege")} aus ${pl(P.stats.games, "Partie", "Partien")}</small></div>
-      <button class="trobox" data-go="trophaeen">${ICON.cup}<b>${fmt(P.trophies.cur)}</b><small>${medalOf(P.trophies.best) || "Trophäen"}</small></button></div>
-    ${onlineReady() ? onlineHero() : ""}
+      ${online(k) ? `<span class="mnet" title="online">${ICON.globe}</span>` : ""}
+      <div class="art">${mini(cards)}</div><b class="${m.name.length > 12 ? "long" : ""}">${m.name}</b></button>`;
+  };
+  const s = screen(`<div class="lobby lb2">
+    ${P.running ? `<button class="hero resume" data-resume><b>Partie läuft</b><small>${P.running.tourney ? "Turnier" : esc(MODES[P.running.mode]?.name)} · weiterspielen</small></button>` : ""}
+    <div class="modes" role="listbox" aria-label="Spielart">${keys.map(card).join("")}</div>
+    <section class="playbox" aria-live="polite"></section>
     <div class="gifts">
-      <button class="gift ${day.can && unlocked(L.level, "daily") ? "on" : ""}" data-daily>${ICON.gift}<b>Tagesbonus</b><small>${!unlocked(L.level, "daily") ? "ab Level 3" : day.can ? `Tag ${day.day}: +${day.amount} Chips abholen` : "heute schon abgeholt"}</small></button>
-      <button class="gift quest" data-quests>${ICON.flag}<b>Wochenaufgaben</b><small>${qNext ? `${QUEST_SLOTS_DONE()}/3 erledigt · ${qNext[1].short} ${qNext[0].p}/${qNext[1].goal}` : "alle 3 erledigt – neue ab Montag"}</small></button>
-      <button class="gift ${sup.eligible ? "on" : ""}" data-supply>${ICON.coins}<b>Nachschub</b><small>${sup.eligible ? `+${SUPPLY.amount} Chips abholen` : P.wallet.chips < SUPPLY.below ? "wieder " + whenText(sup.nextAt) : `unter ${SUPPLY.below} Chips: +${SUPPLY.amount} (${sup.left}× frei)`}</small></button>
+      <button class="gift ${day.can && unlocked(L.level, "daily") ? "on" : ""}" data-daily aria-label="Tagesbonus">${ICON.gift}<b>Bonus</b>${day.can && unlocked(L.level, "daily") ? `<i class="dot">+${day.amount}</i>` : ""}</button>
+      <button class="gift quest" data-quests aria-label="Wochenaufgaben: ${qDone} von 3">${ICON.flag}<b>Aufgaben</b><i class="cnt">${qDone}/3</i></button>
+      <button class="gift ${sup.eligible ? "on" : ""}" data-supply aria-label="Nachschub">${ICON.coins}<b>Nachschub</b>${sup.eligible ? `<i class="dot">+${SUPPLY.amount}</i>` : ""}</button>
     </div>
-    <h2 class="lb-h">${onlineReady() ? "Gegen Bots" : "Spielen"}</h2><div class="modes">${modes}</div>
     <nav class="tiles" aria-label="Bereiche">
       <button class="tile" data-go="turnier">${ICON.cup}Turnier</button>
       <button class="tile" data-go="trophaeen">${ICON.road}Trophäen</button>
       <button class="tile" data-go="profil">${ICON.user}Profil</button>
       <button class="tile" data-go="regeln">${ICON.book}Regeln</button>
       <button class="tile" data-go="fair">${ICON.shield}Fairness</button>
-    </nav>
-    <p class="note">Nur Spielgeld – nicht kaufbar, nicht auszahlbar. Keine Werbung. Alle Gegner sind als Bots markiert und sehen nur, was du auch siehst.</p></div>`, "lobbyscr");
-  s.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => {
-    const m = MODES[b.dataset.mode];
-    if (L.level < m.level) { fx.shake(b); fx.toast(`${m.name} wird mit Level ${m.level} frei.`); return; }
-    if (m.dailyDeck) return dailySheet();
-    setupSheet(b.dataset.mode);
-  });
+    </nav></div>`, "lobbyscr");
+  const box = s.querySelector(".playbox");
+  const play = () => {
+    const k = pick, sv = onlineSaved(), net = online(k);
+    const stake = quickStake(), ok = t => L.level >= t.level && P.wallet.chips >= t.entry;
+    box.innerHTML = `<div class="pb-head"><b>${k === "raetsel" ? "Rätsel" : esc(MODES[k].name)}</b><small>${esc(tagOf(k))}</small></div>
+      ${sv ? `<button class="btn gold wide" data-go="online-${sv}">Zurück in Raum ${esc(sv)}</button>` : ""}
+      ${net ? `<div class="stakes" role="radiogroup" aria-label="Einsatz">${QUICK_TABLES.map(t => `<button class="stake ${t.m === stake ? "sel" : ""} ${ok(t) ? "" : "locked"}" role="radio" aria-checked="${t.m === stake}" data-stake="${t.m}"><b>×${t.m}</b><small>${L.level < t.level ? `Level ${t.level}` : fmt(t.entry)}</small></button>`).join("")}</div>` : ""}
+      <button class="btn green big play" data-play>Spielen</button>
+      <div class="pb-alt">${k !== "raetsel" && !MODES[k].dailyDeck ? `<button class="btn ghost small" data-practice>Üben gegen Bots</button>` : ""}<button class="btn ghost small" data-go="online">Mit Freunden</button></div>`;
+    bindGo(box);
+    box.querySelectorAll("[data-stake]").forEach(b => b.onclick = () => { const t = QUICK_TABLES.find(x => x.m === +b.dataset.stake); if (!ok(t)) { fx.shake(b); fx.toast(L.level < t.level ? `×${t.m} ab Level ${t.level}.` : `×${t.m} braucht ${fmt(t.entry)} Chips.`); return; } setQuickStake(t.m); play(); });
+    box.querySelector("[data-play]").onclick = () => {
+      if (k === "raetsel") return go("raetsel");
+      if (MODES[k].dailyDeck) return dailySheet();
+      if (!net) return setupSheet(k);
+      if (sv && P.onlinePending?.code === sv) return go("online-" + sv);   // Einsatz läuft noch: erst diese Partie zu Ende
+      const t = QUICK_TABLES.find(x => x.m === quickStake());
+      if (!ok(t)) { const lower = [...QUICK_TABLES].reverse().find(ok); if (!lower) return setupSheet(k); setQuickStake(lower.m); }
+      onlineQuick(k); go("online");
+    };
+    box.querySelector("[data-practice]")?.addEventListener("click", () => setupSheet(k));
+  };
+  const select = (k, scroll) => {
+    if (k !== "raetsel" && L.level < MODES[k].level) { const b = s.querySelector(`[data-mode="${k}"]`); fx.shake(b); fx.toast(`${MODES[k].name} wird mit Level ${MODES[k].level} frei.`); return; }
+    pick = k; localStorage.setItem(PICK_KEY, k);
+    s.querySelectorAll(".modes [data-mode]").forEach(b => { const on = b.dataset.mode === k; b.classList.toggle("pick", on); b.setAttribute("aria-selected", String(on)); });
+    if (scroll) s.querySelector(`[data-mode="${k}"]`)?.scrollIntoView({ block: "nearest", inline: "center", behavior: scroll === "smooth" ? "smooth" : "auto" });
+    play();
+  };
+  s.querySelectorAll(".modes [data-mode]").forEach(b => b.onclick = () => select(b.dataset.mode, "smooth"));
+  select(pick, true);
   s.querySelector("[data-resume]")?.addEventListener("click", () => go("tisch"));
-  s.querySelectorAll("[data-quick]").forEach(b => b.onclick = () => { onlineQuick(b.dataset.quick); go("online"); });
   s.querySelector("[data-daily]").onclick = e => {
-    if (!unlocked(L.level, "daily")) return;
-    const got = claimDaily(P.wallet); if (!got) return;
+    if (!unlocked(L.level, "daily")) { fx.toast("Tagesbonus ab Level 3."); return; }
+    const got = claimDaily(P.wallet); if (!got) { fx.toast("Heute schon abgeholt."); return; }
     save(); snd("chip", { sub: "gift" }); fx.confetti({ n: 40, chips: true, x: e.clientX, y: e.clientY }); lobby();
   };
   s.querySelector("[data-quests]").onclick = questSheet;
   s.querySelector("[data-supply]").onclick = e => {
-    const got = claimSupply(P.wallet); if (!got) return;
+    const got = claimSupply(P.wallet);
+    if (!got) { fx.toast(P.wallet.chips < SUPPLY.below ? "Nachschub wieder " + whenText(sup.nextAt) + "." : `Nachschub gibt es unter ${SUPPLY.below} Chips.`); return; }
     save(); snd("chip", { sub: "gift" }); fx.confetti({ n: 40, chips: true, x: e.clientX, y: e.clientY }); lobby();
   };
 }
@@ -252,17 +280,6 @@ export function openTable() {
 }
 
 // ---------- Online: Startseite und Abrechnung „Schnelles Spiel“ ----------
-export function onlineHero() {
-  const sv = onlineSaved();
-  return `<section class="onlinehero" aria-label="Online spielen">
-    <div class="oh-head">${ICON.globe}<b>Online spielen</b><small>gegen echte Leute · freie Plätze füllen Bots auf</small></div>
-    ${sv ? `<button class="btn gold wide" data-go="online-${sv}">Zurück in Raum ${esc(sv)}</button>` : ""}
-    <div class="oh-btns">
-      <button class="ohb main" data-quick="grund"><b>Schnelles Spiel</b><small>4 Spieler · mit Einsatz</small></button>
-      <button class="ohb" data-quick="paar"><b>2 gegen 2</b><small>mit Partner</small></button>
-      <button class="ohb" data-go="online"><b>Mit Freunden</b><small>Raum &amp; Code</small></button>
-    </div></section>`;
-}
 // Einsatz gilt ab dem Start der Partie: wer verlässt oder nicht zurückkommt, zahlt den Höchstverlust (wie Aufgeben offline)
 export function onlineBegin({ code, stake, mode }) {
   if (!stake || P.onlinePending?.code === code) return;
