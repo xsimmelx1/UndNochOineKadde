@@ -140,6 +140,8 @@ try {
   await B.q(`document.querySelector("[data-create]").click(); true`);
   check(await until(() => B.q(`!!document.querySelector(".roomcode")`)), "B legt einen neuen Raum an");
   const code2 = (await B.q(`document.querySelector(".roomcode").textContent`)).replace(/\s/g, "");
+  // Partie war evtl. schon vorbei, bevor A verlassen konnte: dann steht A auf der Ergebnisseite → über „Zur Lobby“
+  await A.q(`document.querySelector("[data-lobby]")?.click(); true`); await sleep(600);
   await A.q(`location.hash = "#online"; true`); await sleep(800);
   await A.q(`document.querySelector("#ocode").focus(); true`);
   await A.cmd("Input.insertText", { text: code2.toLowerCase() });
