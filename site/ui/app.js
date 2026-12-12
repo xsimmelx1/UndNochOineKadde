@@ -6,7 +6,8 @@ import { newGame, apply, team, handPoints } from "../engine/game.js";
 import { STAGES, stageName } from "../engine/bots.js";
 import { rateGame, pickStages, STAGE_ELO, SKILL } from "../engine/skill.js";
 import { questOf, refreshQuests, progressQuests } from "../engine/quests.js";
-import { reviewGame, luckOf, starsFor } from "../engine/review.js";
+import { reviewGame, luckOf } from "../engine/review.js";
+import { scoreGame, rewardGame } from "../engine/result.js";
 import { PUZZLES, CHAPTERS, buildPuzzle, puzzleAct, hint as puzzleHint } from "../engine/puzzle.js";
 import { DAILY_DECK, DAILY_POINTS, dayKey, dailyFair, dailyNames, dailyScore, recordDaily, dailySummary } from "../engine/daily.js";
 import { randomHex, commitment, gameSeed } from "../engine/rng.js";
@@ -532,71 +533,60 @@ function onlineBegin({ code, stake, mode }) {
   if (P.onlinePending) onlineSettle({ code: P.onlinePending.code, left: true });
   P.onlinePending = { code, stake, mode, at: Date.now() }; save();
 }
-// Abrechnung nach denselben Regeln wie offline (settle, Trophäen, EXP). levels: Bot-Stufe je Platz (Mensch null) aus
-// der Startnachricht. Liefert die Zusammenfassung oder null (schon abgerechnet).
-function onlineSettle({ code, s = null, me = 0, levels = null, left = false }) {
-  const p = P.onlinePending; if (!p || p.code !== code) return null;
-  P.onlinePending = null;
-  const t = QUICK_TABLES.find(x => x.m === p.stake); if (!t) { save(); return null; }
-  const before = P.wallet.chips, Lb = lvl().level, teams = !!MODES[p.mode]?.teams, n = s ? s.hands.length : 4;
-  let delta, fee0 = 0, place = n - 1, teamWon = teams ? false : null, gain = 0;
-  if (left || !s) delta = -Math.min(maxLoss(t), before);
-  else {
-    const points = s.hands.map((_, q) => handPoints(s, q));
-    // Guthaben meldet niemand: für jeden Menschen der Höchstverlust (deckt der Mindestbestand), Bots unbegrenzt – so rechnen alle Geräte gleich
-    const st = settle({ ranking: s.ranking, points, table: t, balances: s.hands.map((_, q) => (levels?.[q] ? Infinity : maxLoss(t))), teams: s.cfg.teams, teamOf: q => team(s, q) });
-    delta = st.delta[me]; fee0 = st.fee[me]; place = s.ranking.indexOf(me); teamWon = teams ? s.winTeam === team(s, me) : null;
-    gain = expFor({ place, n, teams, teamWon });
-  }
-  P.wallet.chips = Math.max(0, before + delta);
-  P.exp += gain;
-  const won = !left && !!s && (teams ? teamWon : place === 0), ms = s?.stats?.[me] || {};
-  recordGame(P.stats, { mode: p.mode, m: t.m, place, n, teams, teamWon, played: ms.played, specials: ms.specials, drawn: ms.drawn, catches: ms.catches, caught: ms.caught,
-    challengesWon: ms.challengesWon, challengesLost: ms.challengesLost, calls: ms.calls, maxHand: ms.maxHand, maxDrawOnce: ms.maxDraw, stackMax: ms.stackMax,
-    delta, fee: fee0, out: !!s?.out?.[me], resigned: !!left, chips: P.wallet.chips });
-  const tro = applyTrophies(P.trophies, { m: t.m, won, place, n, teams });
-  for (const r of tro.road) P.wallet.chips += r.reward;
-  const achs = checkAchievements(P); for (const a of achs) P.wallet.chips += a.reward;
+// Abrechnung online – derselbe Weg wie gegen Bots (engine/result.js): Chips, Erfahrung, Statistik, Spielstärke (gegen Bots),
+// Trophäen, Wochenaufgaben, Sterne, Erfolge, Freischaltungen.
+//   Schnelles Spiel (offener Einsatz für code): Einsatz-Tisch; ohne Endstand/verlassen = Höchstverlust.
+//   Mit Freunden (friends): wie ein Übungstisch – alles zählt außer Chips und Trophäen; jede Partie nur einmal.
+// levels: Bot-Stufe je Platz (Mensch null) aus der Startnachricht. Liefert die Zusammenfassung oder null (zählt nicht/schon gezählt).
+const SEEN = "fk:onlineSeen";
+function onlineSettle({ code, s = null, me = 0, levels = null, left = false, friends = false }) {
+  let t, mode;
+  const p = P.onlinePending;
+  if (p?.code === code) {
+    P.onlinePending = null;
+    t = QUICK_TABLES.find(x => x.m === p.stake); mode = p.mode;
+    if (!t) { save(); return null; }
+  } else if (friends && s && !left) {
+    let seen = []; try { seen = JSON.parse(localStorage.getItem(SEEN)) || []; } catch { /* leer */ }
+    if (seen.includes(code)) return null;
+    localStorage.setItem(SEEN, JSON.stringify([code, ...seen].slice(0, 30)));
+    t = { m: 0, entry: 0 }; mode = s.cfg.mode;
+  } else return null;
+  const n = s ? s.hands.length : 4;
+  // Guthaben meldet niemand: für jeden Menschen der Höchstverlust (deckt der Mindestbestand), Bots unbegrenzt – so rechnen alle Geräte gleich
+  const ctx = { s: left ? null : s, me, t, mode, left, levels: levels || Array(n).fill(null), balances: s ? s.hands.map((_, q) => (levels?.[q] ? Infinity : maxLoss(t))) : null };
+  const r = rewardGame(P, ctx, scoreGame(P, ctx));
   save();
-  return { delta, before, after: P.wallet.chips, gain, trophies: tro.delta, won, place, left: !!left, levelUp: lvl().level > Lb ? lvl().level : null, achs: achs.map(a => a.name) };
+  return { stake: t.m, mode, delta: r.delta, before: r.before, after: P.wallet.chips, gain: r.gain, trophies: r.tro.delta, won: r.wonGame, place: r.place, left: !!left,
+    levelUp: r.La > r.Lb ? r.La : null, skill: r.skill, lines: rewardLines({ ...r, mode }) };
+}
+// Freischaltungen, Sterne, Trophäenstraße, Wochenaufgaben, Erfolge als Zeilen (Ergebnis gegen Bots und online)
+function rewardLines({ star, unlocks = [], cos = [], tro, quests = [], achs = [], mode }) {
+  return `${star ? `<div class="unlock">Neuer Stern in „${esc(MODES[mode].name)}“: <b class="mstars in">${starStr(star.to)}</b></div>` : ""}${unlocks.map(u => `<div class="unlock">Neu frei: <b>${esc(u.what)}</b></div>`).join("")}${cosLines(cos)}
+      ${(tro?.road || []).map(r => `<div class="unlock">Trophäenstraße: <b>${fmt(r.at)}</b>${r.medal ? ` – Medaille <b>${r.medal}</b>` : ""} · +${fmt(r.reward)} Chips</div>`).join("")}
+      ${quests.map(q => `<div class="unlock">Wochenaufgabe geschafft: <b>${esc(q.text)}</b> · +${q.reward} Chips</div>`).join("")}
+      ${achs.map(a => `<div class="unlock">Erfolg: <b>${esc(a.name)}</b> – ${esc(a.desc)} · +${a.reward} Chips</div>`).join("")}`;
 }
 
 // ---------- Partie-Ende ----------
 function finishGame(s) {
   const run = P.running; if (!run) return;
-  const cosBefore = unlockedSet(P);
   P.running = null;                               // sofort: selbst bei einem Fehler weiter unten wird nie doppelt abgerechnet
   modal.close(); stopTable();
-  const t = tableOf(run), n = s.hands.length, resigned = s.endReason === "resign";
+  const t = tableOf(run), n = s.hands.length;
   const points = s.hands.map((_, q) => handPoints(s, q));
-  const st = settle({ ranking: s.ranking, points, table: t, balances: [Math.min(P.wallet.chips, run.chips0 ?? Infinity), ...Array(n - 1).fill(Infinity)], teams: s.cfg.teams, teamOf: q => team(s, q) });
-  const before = P.wallet.chips, Lb = lvl().level;
-  P.wallet.chips = Math.max(0, P.wallet.chips + st.delta[0]);
-  const place = s.ranking.indexOf(0), teams = !!s.cfg.teams, teamWon = teams ? s.winTeam === team(s, 0) : null;
-  // Aufgeben bringt keine Erfahrung; auf dem Übungstisch zählt eine aufgegebene Partie gar nicht (kein Erfolge-Sammeln durch Aufgeben)
-  const gain = resigned && !s.out[0] ? 0 : expFor({ place, n, teams, teamWon });
-  P.exp += gain;
-  const me = s.stats[0];
-  const count = !(resigned && !t.m && !s.out[0]);
-  if (!count) P.stats.streak = 0;                  // Aufgeben beendet trotzdem die Siegesserie
-  const won = count && recordGame(P.stats, { mode: run.mode, m: t.m, place, n, teams, teamWon, played: me.played, specials: me.specials, drawn: me.drawn, catches: me.catches, caught: me.caught,
-    challengesWon: me.challengesWon, challengesLost: me.challengesLost, calls: me.calls, maxHand: me.maxHand, maxDrawOnce: me.maxDraw, stackMax: me.stackMax, delta: st.delta[0], fee: st.fee[0], out: s.out[0], resigned: s.endReason === "resign", chips: P.wallet.chips });
-  // Spielstärke: nur aus Ergebnissen gegen gegnerische Bots (Teams: Teamergebnis); was nicht zählt, ändert sie nicht
-  let skill = null;
-  if (count) {
-    const res = [];
-    for (let q = 1; q < n; q++) if (!(teams && team(s, q) === team(s, 0))) res.push({ level: run.levels?.[q] ?? run.cfg.players[q]?.bot, score: teams ? (teamWon ? 1 : 0) : place < s.ranking.indexOf(q) ? 1 : 0 });
-    const nx = rateGame(P.skill, res);
-    skill = { r: nx.r, delta: nx.delta };
-    P.skill = { r: nx.r, n: nx.n, hist: nx.hist };
-  }
+  // Chips, Erfahrung, Statistik, Spielstärke – gemeinsam mit online (engine/result.js)
+  const ctx = { s, me: 0, t, mode: run.mode, levels: s.hands.map((_, q) => (q ? run.levels?.[q] ?? run.cfg.players[q]?.bot : null)),
+    balances: [Math.min(P.wallet.chips, run.chips0 ?? Infinity), ...Array(n - 1).fill(Infinity)] };
+  const r = scoreGame(P, ctx);
+  const { st, before, gain, Lb, place, teams, won, count, skill } = r, gaveUp = r.quit;
   // Tagesdeck: erster Versuch des Tages zählt – auch aufgegeben (0 Punkte); Übungspartien danach nicht
   let daily = null;
   if (run.daily) {
-    const score = dailyScore({ place, handPts: points, resigned: resigned && !s.out[0] }), res = { score, place };
+    const score = dailyScore({ place, handPts: points, resigned: gaveUp }), res = { score, place };
     const day = run.counted ? recordDaily(P.daily, run.daily, res) : { d: P.daily, counted: false };
     P.daily = day.d;
-    if (day.counted) { P.stats.dailyPlayed++; if (place === 0 && !resigned) P.stats.dailyWins++; P.stats.dailyBest = Math.max(P.stats.dailyBest, score); }
+    if (day.counted) { P.stats.dailyPlayed++; if (place === 0 && s.endReason !== "resign") P.stats.dailyWins++; P.stats.dailyBest = Math.max(P.stats.dailyBest, score); }
     daily = { key: run.daily, ...res, counted: day.counted };
   }
   let tour = null;
@@ -605,33 +595,15 @@ function finishGame(s) {
     tour = { ...P.tourney, prize: tourneyPrize(P.tourney) };
     if (P.tourney.phase === "done") { P.stats.tournaments++; if (P.tourney.place === 0) P.stats.tournamentWins++; P.wallet.chips += tour.prize; }
   }
-  // Trophäen (nur Tische mit Einsatz); Aufgeben zählt als Niederlage
-  const wonGame = !(resigned && !s.out[0]) && (teams ? teamWon : place === 0);
-  const tro = applyTrophies(P.trophies, { m: t.comeback ? 1 : t.m, won: wonGame, place, n, teams });
   // Übungssieg: kleine Chips-Belohnung (Tisch ohne Einsatz, nicht Tagesdeck/Turnier), höchstens 5× am Tag
+  const wonGame = !gaveUp && (teams ? r.teamWon : place === 0);
   let practice = null;
   if (!t.m && !run.daily && !run.tourney && wonGame && count) { const got = claimPractice(P.wallet); practice = { got, left: practiceState(P.wallet).left }; }
-  for (const r of tro.road) P.wallet.chips += r.reward;
-  // Wochenaufgaben: nur gezählte, nicht aufgegebene Partien
-  const quests = count && !(resigned && !s.out[0]) ? questEvent({ t: "game", won: wonGame, place, teams, mode: run.mode, m: t.m, daily: !!daily?.counted,
-    specials: me.specials, calls: me.calls, catches: me.catches, maxHand: me.maxHand }) : [];
-  // Modus-Sterne: Sieg gegen Gegner ab Stufe 3/5/7 (nicht im Tagesdeck – dort sind die Bots fest)
-  let star = null;
-  if (count && wonGame && !MODES[run.mode]?.dailyDeck) {
-    const opp = [...Array(n).keys()].filter(q => q && !(teams && team(s, q) === team(s, 0))).map(q => run.levels?.[q] ?? run.cfg.players[q]?.bot);
-    const got = starsFor(opp), had = P.stars[run.mode] || 0;
-    if (got > had) { P.stars[run.mode] = got; star = { from: had, to: got }; }
-    P.stats.stars = Object.values(P.stars).reduce((a, b) => a + b, 0); P.stats.star3 = Object.values(P.stars).filter(v => v >= 3).length;
-  }
-  const cos = newlyUnlocked(cosBefore, unlockedSet(P));
+  // Trophäen, Wochenaufgaben, Sterne, Erfolge, Freischaltungen – gemeinsam mit online
+  const { tro, quests, star, cos, achs, La, unlocks } = rewardGame(P, ctx, r, { daily: !!daily?.counted });
   // Ehrliche Rückmeldung (nicht bei Aufgabe)
   let review = null;
-  if (!(resigned && !s.out[0])) try { review = reviewGame(run.cfg, run.seed, s.log); } catch { review = null; }
-  const achs = checkAchievements(P);
-  for (const a of achs) P.wallet.chips += a.reward;
-  const h = P.stats.history.at(-1); if (count && h) h.chips = P.wallet.chips;   // Verlauf mit dem Stand nach Belohnungen
-  const La = lvl().level;
-  const unlocks = UNLOCKS.filter(u => u.level > Lb && u.level <= La);
+  if (!gaveUp) try { review = reviewGame(run.cfg, run.seed, s.log); } catch { review = null; }
   P.fair.unshift({ t: Date.now(), mode: run.mode, cfg: run.cfg, seed: run.seed, serverSeed: run.serverSeed, commit: run.commit, playerSeed: run.playerSeed, gameNo: run.gameNo, log: s.log, ranking: s.ranking, names: run.names });
   P.fair = P.fair.slice(0, 20);
   save();
@@ -661,10 +633,7 @@ function results({ s, st, run, t, before, gain, Lb, La, unlocks, achs, won, plac
     <p><b>+${gain} EXP</b> · Level ${L.level}${La > Lb ? " – Aufstieg!" : ""}${skill ? ` · Spielstärke ${fmt(Math.round(skill.r))} <small class="${Math.round(skill.delta) >= 0 ? "pos" : "neg"}">(${Math.round(skill.delta) >= 0 ? "+" : "−"}${Math.abs(Math.round(skill.delta))})</small>` : ""}</p><div class="bar"><i style="width:${(L.into / L.need * 100).toFixed(0)}%"></i></div>
     ${daily ? `<div class="dd-res"><b>Tagesdeck: ${daily.score} Punkte</b> <small>${daily.counted ? (P.daily.best?.day === daily.key && P.daily.best.score === daily.score && Object.keys(P.daily.days).length > 1 ? "gewertet · neuer Rekord!" : "gewertet") : "Übung – gewertet bleibt " + (P.daily.days[daily.key]?.score ?? 0)}</small>${daily.counted ? `<button class="btn ghost small" data-share>Teilen</button>` : ""}</div>` : ""}
     ${review ? feedbackHtml(review, s, run, won, teams) : ""}
-    <div class="unlocks">${star ? `<div class="unlock">Neuer Stern in „${esc(MODES[run.mode].name)}“: <b class="mstars in">${starStr(star.to)}</b></div>` : ""}${unlocks.map(u => `<div class="unlock">Neu frei: <b>${esc(u.what)}</b></div>`).join("")}${cosLines(cos)}
-      ${tro.road.map(r => `<div class="unlock">Trophäenstraße: <b>${fmt(r.at)}</b>${r.medal ? ` – Medaille <b>${r.medal}</b>` : ""} · +${fmt(r.reward)} Chips</div>`).join("")}
-      ${quests.map(q => `<div class="unlock">Wochenaufgabe geschafft: <b>${esc(q.text)}</b> · +${q.reward} Chips</div>`).join("")}
-      ${achs.map(a => `<div class="unlock">Erfolg: <b>${esc(a.name)}</b> – ${esc(a.desc)} · +${a.reward} Chips</div>`).join("")}
+    <div class="unlocks">${rewardLines({ star, unlocks, cos, tro, quests, achs, mode: run.mode })}
       ${tour ? `<div class="unlock">Turnier: ${tour.phase === "done" ? (tour.place != null ? `Platz ${tour.place + 1}` : tour.out === "semi" ? "im Halbfinale ausgeschieden" : "ausgeschieden") + (tour.prize ? ` · +${fmt(tour.prize)} Chips` : "") : `${tourneyLabel(tour)} · ${tour.score} Punkte`}</div>` : ""}</div>
     </div>
     <div class="row res-btns"><button class="btn ghost" style="flex:1" data-go="lobby">Lobby</button><button class="btn gold" style="flex:1" data-again>${run.tourney ? "Weiter" : "Nochmal"}</button></div></div>`, "resultscr");
@@ -926,7 +895,7 @@ function settings() {
     <input type="file" id="file" accept="application/json,.json" hidden>
     <h3>Über UNOK</h3><p><b>Datenschutz:</b> UNOK sammelt keine Daten, hat keine Werbung und kein Tracking. Es gibt kein Konto. Der Spielstand bleibt im Speicher dieses Browsers bzw. dieser App.</p>
     <p><b>Lizenzen:</b> Eigener Code und eigene Grafik. Schrift „Fredoka“ unter SIL Open Font License 1.1. Klänge: Aufnahmen von Kenney (kenney.nl) unter CC0.</p><p><button class="btn ghost small" data-lic>Lizenztexte anzeigen</button></p>
-    <p class="note">UNOK – UndNochOineKadde · Version 0.29.1</p>`);
+    <p class="note">UNOK – UndNochOineKadde · Version 0.29.2</p>`);
   s.querySelector("[data-lic]").onclick = async () => {
     let txt = "";
     for (const f of ["assets/LIZENZEN.txt", "assets/fonts/OFL.txt"]) { try { txt += (await (await fetch(f)).text()) + "\n\n"; } catch { /* offline ohne Cache */ } }

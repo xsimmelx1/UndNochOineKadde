@@ -81,7 +81,8 @@ function netBar(kind, ui) {
 function finish(ui, r) {
   if (!r.final || r.finished) return;
   const st = r.start; r.finished = true;
-  const money = st.stake ? ui.onlineSettle({ code: r.code, s: r.final, me: r.you, levels: st.levels }) : null;
+  // mit Einsatz: Chips/Trophäen + alles andere; mit Freunden: alles außer Chips/Trophäen (wie ein Übungstisch)
+  const money = ui.onlineSettle({ code: r.code, s: r.final, me: r.you, levels: st.levels, friends: !st.stake });
   result = { s: r.final, names: st.names, you: r.you, verified: r.verified, code: r.code, stake: st.stake, mode: st.cfg.mode, money };
   forget();
 }
@@ -157,7 +158,7 @@ function startPage(ui) {
     Abrechnung wie an den Tischen: Handpunkte × ${qt.m}${MODES[quick.mode].teams ? ", das Siegerteam teilt" : ""} · Verlust höchstens ${fmt(Math.min(maxLoss(qt), ui.P.wallet.chips))} Chips · Wer die Partie verlässt, zahlt den Höchstverlust.</p>
     </section>
     <section class="friendsbox"><h3>Mit Freunden</h3>
-    <p class="hint-s">Raum anlegen, Code oder Link weitergeben – ohne Einsatz. Freie Plätze übernehmen Bots.</p>
+    <p class="hint-s">Raum anlegen, Code oder Link weitergeben – ohne Einsatz (zählt für Erfahrung, Aufgaben und Erfolge). Freie Plätze übernehmen Bots.</p>
     <h4 class="opt">Spielart</h4><div class="online-modes">${ONLINE_MODES.map(k => `<button class="omode ${form.mode === k ? "sel" : ""}" ${pr(form.mode === k)} data-mode="${k}"><b>${esc(MODES[k].name)}</b><small>${esc(MODES[k].short)}</small></button>`).join("")}</div>
     ${m.teams ? "<p class=\"hint-s\">2 gegen 2 – immer vier Plätze.</p>" : `<h4 class="opt">Plätze</h4>${seg("n", [[2, "2"], [3, "3"], [4, "4"]])}`}
     ${m.noClock ? "" : `<h4 class="opt">Partie-Uhr</h4>${seg("matchTime", [[0, "Aus"], [180, "3 Min"], [300, "5 Min"]])}`}
@@ -296,11 +297,12 @@ function resultPage(ui) {
   const pts = s0.hands.map((_, q) => handPoints(s0, q));
   const won = s0.cfg.teams ? s0.winTeam === team(s0, me) : s0.ranking?.[0] === me;
   const s = ui.screen(`${ui.backLink}<h2>${won ? (s0.cfg.teams ? "Team-Sieg!" : "Gewonnen!") : "Partie vorbei"}</h2>
-    ${mo ? `<div class="gain"><span class="chip-ico"></span><span class="${mo.delta >= 0 ? "pos" : "neg"}">${mo.delta > 0 ? "+" : ""}${fmt(mo.delta)}</span></div>
-      <p style="text-align:center"><small>Guthaben: ${fmt(mo.after)} Chips${mo.trophies ? ` · Trophäen ${mo.trophies > 0 ? "+" : ""}${mo.trophies}` : ""}${mo.gain ? ` · +${mo.gain} EXP` : ""}${mo.levelUp ? ` · Level ${mo.levelUp}!` : ""}</small></p>` : ""}
+    ${mo?.stake ? `<div class="gain"><span class="chip-ico"></span><span class="${mo.delta >= 0 ? "pos" : "neg"}">${mo.delta > 0 ? "+" : ""}${fmt(mo.delta)}</span></div>` : ""}
+    ${mo ? `<p style="text-align:center"><small>${mo.stake ? `Guthaben: ${fmt(mo.after)} Chips` : ""}${mo.trophies ? ` · Trophäen ${mo.trophies > 0 ? "+" : ""}${mo.trophies}` : ""}${mo.gain ? `${mo.stake ? " · " : ""}+${mo.gain} EXP` : ""}${mo.levelUp ? ` · Level ${mo.levelUp}!` : ""}${mo.skill ? ` · Spielstärke ${fmt(Math.round(mo.skill.r))}` : ""}</small></p>
+      <div class="unlocks">${mo.lines}</div>` : ""}
     <ol class="oresult">${(s0.ranking || []).map(q => `<li class="${q === me ? "me" : ""}"><b>${esc(r.names[q])}</b>${q === me ? " (du)" : ""}<span>${pts[q]} Punkte</span></li>`).join("")}</ol>
     <p class="${r.verified ? "ok" : "bad"}">${r.verified === null || r.verified === undefined ? "Nachrechnen läuft …" : r.verified ? "✔ Nachgerechnet: Deck und alle Züge stimmen mit dem offengelegten Seed überein." : "✘ Nachrechnen fehlgeschlagen – diese Partie ist nicht bestätigt."}</p>
-    ${r.stake ? "" : `<p class="hint-s">Partien mit Freunden zählen nicht für Chips und Trophäen.</p>`}
+    ${r.stake ? "" : `<p class="hint-s">Partien mit Freunden zählen für Statistik, Erfahrung, Aufgaben und Erfolge – nur nicht für Chips und Trophäen.</p>`}
     <div class="row"><button class="btn" style="flex:1" data-lobby>Zur Lobby</button><button class="btn green" style="flex:1" data-new>${r.stake ? "Nochmal" : "Neuer Raum"}</button></div>`);
   s.querySelector("[data-lobby]").onclick = () => { result = null; R?.close(); R = null; ui.go("lobby"); };
   s.querySelector("[data-new]").onclick = () => {

@@ -79,6 +79,13 @@ try {
   check(hostLeft, "Gastgeber hat mittendrin verlassen, Partie lief weiter");
   const annaNow = await b.q(`document.querySelector('.oresult')?.textContent || ""`);
   check(/Anna/.test(annaNow), "verlassener Platz bleibt in der Wertung (Bot hat zu Ende gespielt)");
+  // Mit Freunden zählt alles außer Chips/Trophäen – genau einmal (auch nach Neuladen)
+  const pf = await b.q(`JSON.parse(localStorage.getItem("fk:profil"))`);
+  check(pf.stats.games === 1 && pf.stats.history.length === 1 && pf.trophies.cur === 0 && pf.exp > 2000, `Freunde-Partie gezählt (Partien ${pf.stats.games}, EXP ${pf.exp}, Trophäen ${pf.trophies.cur})`);
+  check(pf.quests.slots.some(x => x.k === "games") ? pf.quests.slots.find(x => x.k === "games").p === 1 : true, "Wochenaufgabe „Partien“ zählt");
+  check(/zählen für Statistik/.test(await b.q(`document.body.innerText`)), "Ergebnisseite sagt, was zählt");
+  await b.cmd("Page.reload", {}); await sleep(2500);
+  check((await b.q(`JSON.parse(localStorage.getItem("fk:profil")).stats.games`)) === 1, "nach Neuladen nicht doppelt gezählt");
   check(!b.realErrors().length, "keine Fehler " + JSON.stringify(b.realErrors()));
 } finally { A?.close(); await b.close?.(); srv.kill(); }
 console.log(bad ? `✘ ${bad} Probleme` : "✔ Online-Test bestanden"); process.exit(0);

@@ -68,6 +68,8 @@ try {
   check(N.start.chips === undefined && lv.filter(x => !x).length === 2, "zwei Menschen, kein Guthaben im Protokoll");
   check(p1.wallet.chips >= 3000 + st.delta[bSeat] && p1.onlinePending === null, "Chips nach Abrechnung (plus evtl. Belohnungen), Einsatz erledigt");
   check(shown.replace(/[^\d-]/g, "") === String(st.delta[bSeat]), "Ergebnisseite zeigt dieselbe Abrechnung");
+  const gq = p1.quests.slots.find(x => x.k === "games");
+  check(p1.stats.games === 1 && p1.exp > 2000 && (!gq || gq.p === 1) && p1.skill.n === 1, `alles zählt: Statistik, EXP, Aufgaben, Spielstärke (${JSON.stringify({ games: p1.stats.games, exp: p1.exp, quest: gq?.p, skill: p1.skill.n })})`);
   if (SHOT) await b.shot(SHOT + "/quick-ergebnis.png");
   N.close(); N = null;
   // Zurück im Browser: nicht an den fertigen Tisch; „#tisch“ öffnet die beendete Partie nicht wieder
