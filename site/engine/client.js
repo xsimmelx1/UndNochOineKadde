@@ -16,7 +16,7 @@ export function createClient({ cfg }) {
     // Zwischenstand im Format von snapshot(): fremde Hände als Platzhalter (null) mit richtiger Anzahl
     snap() {
       const v = c.view; if (!v) return null;
-      return { hands: v.hands.map(h => [...h]), top: [...v.top], color: v.color, dir: v.dir, cur: v.cur, drawN: v.drawN,
+      return { hands: v.hands.map(h => [...h]), top: [...v.top], discardN: v.discardN, color: v.color, dir: v.dir, cur: v.cur, drawN: v.drawN,
         stack: v.stack ? v.stack.amount : 0, out: [...v.out], trick: v.trick, fuses: [...v.fuses], countdown: v.countdown };
     },
     hand: () => (c.view?.hands[c.me] || []).map(id => cards[id]),

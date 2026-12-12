@@ -1,6 +1,6 @@
 // Offline-Betrieb: Netz zuerst (damit Updates sofort ankommen), Cache als Rückfall ohne Verbindung.
 // Beim Installieren wird alles frisch vom Server geholt (nicht aus dem HTTP-Cache), damit kein alter Stand eingefroren wird.
-const V = "fk-0.30.0";
+const V = "fk-0.31.0";
 const FACES = "fk-faces-2";                    // gespeicherte Kartenbilder (wie in ui/scene3d.js)
 // three.js liegt in einem eigenen Cache, der nur mit einer neuen three.js-Version wechselt – sonst lüde jedes
 // App-Update die Bibliothek neu. Neue three.js-Version → Namen ändern.

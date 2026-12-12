@@ -81,7 +81,7 @@ export async function createHub(env) {
     if (room || (H?.phase !== "play" && H?.phase !== "done")) return room;
     const saved = await env.storage.get("room");
     if (saved?.touched > (H.touched || 0)) H.touched = saved.touched;
-    room = createRoom({ cfg: H.cfg, seed: H.seed, now: env.now(), turnTime: H.turnTime, restore: saved || { log: [] } });
+    room = createRoom({ cfg: H.cfg, seed: H.seed, now: env.now(), turnTime: H.turnTime, restore: saved || { log: [] }, autoDraw: H.seats.map(x => !!x?.autoDraw) });
     return room;
   }
   // nächster Weckzeitpunkt: Spielauftrag oder Aufräumen
@@ -220,6 +220,13 @@ export async function createHub(env) {
     if (p >= 0) {                                          // zurück auf den eigenen Platz (auch mitten in der Partie)
       for (const o of live()) if (o !== c && o.meta.seat === p) { o.meta = {}; o.close(4001, "anderswo verbunden"); }
       c.meta = { seat: p, token: m.token };
+      // Einstellung „Automatisch ziehen“ (kann sich seit dem letzten Verbinden geändert haben)
+      const ad = m.autoDraw === true;
+      if (!!H.seats[p].autoDraw !== ad) {
+        H.seats[p].autoDraw = ad; await saveHub();
+        const r = await getRoom();
+        if (r && !r.state.finished) { const n0 = r.state.log.length, ev = r.setAutoDraw(p, ad, env.now()); await saveRoom(); await afterGame(ev, n0); await arm(); }
+      }
       if (H.phase === "lobby") { H.touched = env.now(); await saveHub(); }
     } else {
       // Grenze nur für neue Plätze – wer einen Schlüssel hat, kommt immer zurück
@@ -231,7 +238,7 @@ export async function createHub(env) {
       p = H.seats.findIndex(x => !x);
       if (p < 0) { c.send({ t: "err", why: "voll" }); return c.close(4002, "Raum voll"); }
       const token = randomHex(16);
-      H.seats[p] = { name, token, ...(ticket ? { ticket } : {}) }; if (isHex(m.seed, 16)) H.seeds[p] = m.seed;
+      H.seats[p] = { name, token, ...(ticket ? { ticket } : {}), ...(m.autoDraw === true ? { autoDraw: true } : {}) }; if (isHex(m.seed, 16)) H.seeds[p] = m.seed;
       if (!H.seats[H.host]) H.host = p;
       c.meta = { seat: p, token };
       H.touched = env.now(); await saveHub();
@@ -290,7 +297,7 @@ export async function createHub(env) {
     // Partie-Seed: geheimer Server-Seed (vorher als Fingerabdruck gezeigt) + Seeds aller Menschen
     H.seed = await sha256Hex(`${H.serverSeed}:${H.seeds.filter(Boolean).join(",")}:1`);
     H.turnTime = 15; H.phase = "play"; H.touched = env.now();
-    room = createRoom({ cfg: H.cfg, seed: H.seed, now: env.now(), turnTime: H.turnTime });
+    room = createRoom({ cfg: H.cfg, seed: H.seed, now: env.now(), turnTime: H.turnTime, autoDraw: H.seats.map(x => !!x?.autoDraw) });
     await saveHub(); await saveRoom();
     for (const x of live()) x.send(startMsg(x));
     broadcast(room.initial);

@@ -882,6 +882,7 @@ function settings() {
     <h3>Ton & Anzeige</h3><div class="toggles">
       <button class="tg ${st.sound ? "on" : ""}" data-k="sound"><div><b>Ton</b><small>Klänge beim Legen, Ziehen, Gewinnen</small></div><span class="sw"></span></button>
       <button class="tg" data-go="klaenge"><div><b>Klänge anpassen</b><small>Jedes Geräusch einzeln: eigene Datei, Lautstärke oder aus</small></div><span class="more">›</span></button>
+      <button class="tg ${st.autoDraw ? "on" : ""}" data-k="autoDraw"><div><b>Automatisch ziehen</b><small>Kannst du nichts legen, zieht das Spiel für dich. Aus: du tippst selbst auf den Stapel</small></div><span class="sw"></span></button>
       <button class="tg ${st.chat ? "on" : ""}" data-k="chat"><div><b>Sprüche der Bots</b><small>Bots kommentieren das Spiel und antworten auf deine Sprüche</small></div><span class="sw"></span></button>
       ${fsReq && !fsApp() ? `<button class="tg ${st.fullscreen ? "on" : ""}" data-k="fullscreen"><div><b>Vollbild</b><small>Im Handy-Browser ohne Adress- und Statusleiste, quer festgehalten</small></div><span class="sw"></span></button>` : ""}
     </div>
@@ -900,7 +901,7 @@ function settings() {
     <input type="file" id="file" accept="application/json,.json" hidden>
     <h3>Über UNOK</h3><p><b>Datenschutz:</b> UNOK sammelt keine Daten, hat keine Werbung und kein Tracking. Es gibt kein Konto. Der Spielstand bleibt im Speicher dieses Browsers bzw. dieser App.</p>
     <p><b>Lizenzen:</b> Eigener Code und eigene Grafik. Schrift „Fredoka“ unter SIL Open Font License 1.1. Klänge: Aufnahmen von Kenney (kenney.nl) unter CC0.</p><p><button class="btn ghost small" data-lic>Lizenztexte anzeigen</button></p>
-    <p class="note">UNOK – UndNochOineKadde · Version 0.30.0</p>`);
+    <p class="note">UNOK – UndNochOineKadde · Version 0.31.0</p>`);
   s.querySelector("[data-lic]").onclick = async () => {
     let txt = "";
     for (const f of ["assets/LIZENZEN.txt", "assets/fonts/OFL.txt"]) { try { txt += (await (await fetch(f)).text()) + "\n\n"; } catch { /* offline ohne Cache */ } }

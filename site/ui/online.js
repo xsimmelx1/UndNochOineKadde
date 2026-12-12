@@ -56,7 +56,7 @@ export function onlineRoute(r) {
 // Verbindung aufbauen (neu oder zurück mit Schlüssel); ui: Hilfen aus app.js (screen, topbar, go, esc, backLink, P, …)
 function join(ui, code, token = null, seed = randomHex(8), ticket = null, commit = null) {
   R?.close();
-  const r = R = connectRoom({ base: serverUrl(), code, name: ui.P.name, token, seed, ticket, commit });
+  const r = R = connectRoom({ base: serverUrl(), code, name: ui.P.name, token, seed, ticket, commit, autoDraw: !!ui.P.settings.autoDraw });
   R.seed = seed;
   R.on(m => {
     if (R !== r) return;                                  // alte Verbindung (schon ersetzt)

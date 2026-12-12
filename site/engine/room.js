@@ -48,7 +48,8 @@ export function sanitize(s, p, a) {
   }
 }
 
-export function createRoom({ cfg, seed, botSeed = seed, now = 0, turnTime = 0, times = {}, restore = null }) {
+// autoDraw: je Platz (oder true für alle) – ohne spielbare Karte zieht der Raum von selbst. Standard: selbst ziehen.
+export function createRoom({ cfg, seed, botSeed = seed, now = 0, turnTime = 0, times = {}, restore = null, autoDraw = false }) {
   const T = { ...ROOM_TIMES, ...times };
   const levels = cfg.players.map(x => x.bot || null);                // null = Mensch
   // online: wer die Partie verlässt, wird durch einen Bot ersetzt (bleibt beim Speichern erhalten)
@@ -68,6 +69,7 @@ export function createRoom({ cfg, seed, botSeed = seed, now = 0, turnTime = 0, t
     clockStart: restore?.clockStart ?? null,
     timeouts: restore?.timeouts ? [...restore.timeouts] : Array(n).fill(0),
     auto: restore?.auto ? [...restore.auto] : Array(n).fill(false),
+    adraw: Array.isArray(restore?.adraw) ? restore.adraw.map(Boolean) : Array.from({ length: n }, (_, q) => autoDraw === true || !!autoDraw?.[q]),
     // gespeicherte Aufträge behalten ihren Zeitpunkt (Zugzeit, Bot-Bedenkzeit): sonst begänne nach jedem Aufwachen
     // des Servers alles von vorn, und ein untätiger Spieler hielte den Raum für immer auf
     jobs: new Map(Array.isArray(restore?.jobs) ? restore.jobs.filter(x => Array.isArray(x) && typeof x[0] === "string" && x[1] && typeof x[1] === "object").map(([k, j]) => [k, { ...j }]) : []),
@@ -107,7 +109,7 @@ export function createRoom({ cfg, seed, botSeed = seed, now = 0, turnTime = 0, t
         if (isBot(p)) keep(`bot:${tk}:${s.log.length}`, () => ({ kind: "bot", p, at: base + between(T.think) }));
         else if (R.auto[p]) keep(`auto:${tk}:${s.log.length}`, () => ({ kind: "auto", p, at: base + T.auto }));
         else {
-          if (!s.pend && !s.stack && !playable(s, p).length) keep(`adraw:${s.log.length}`, () => ({ kind: "act", a: { t: "draw", p }, at: base + T.autoDraw }));
+          if (R.adraw[p] && !s.pend && !s.stack && !playable(s, p).length) keep(`adraw:${s.log.length}`, () => ({ kind: "act", a: { t: "draw", p }, at: base + T.autoDraw }));
           let secs = turnTime; if (secs && finalMinute(now)) secs = Math.min(secs, T.finalTurn);
           if (secs) keep(`turn:${tk}`, () => ({ kind: "timeout", p, at: base + secs * 1000 + T.grace }));
         }
@@ -201,6 +203,12 @@ export function createRoom({ cfg, seed, botSeed = seed, now = 0, turnTime = 0, t
       for (const [k, j] of R.jobs) if (((j.kind === "auto" || j.kind === "timeout") && j.p === p) || (j.kind === "act" && j.a?.p === p)) R.jobs.delete(k);
       plan(now); return room.tick(now);
     },
+    // Einstellung „Automatisch ziehen“ eines Platzes (online: kommt mit hello, auch beim Wiederverbinden)
+    setAutoDraw(p, on, now) {
+      if (!INT(p) || p < 0 || p >= n || R.adraw[p] === !!on) return [];
+      R.adraw[p] = !!on; if (s.finished) return [];
+      plan(now); return room.tick(now);
+    },
     get humans() { return levels.map((x, q) => (x ? -1 : q)).filter(q => q >= 0); },
     nextAt() { let t = Infinity; for (const j of R.jobs.values()) if (j.kind !== "none" && j.at < t) t = j.at; return t; },
     outFor: (ev, p) => eventsFor(ev, s, p),
@@ -214,7 +222,7 @@ export function createRoom({ cfg, seed, botSeed = seed, now = 0, turnTime = 0, t
       return v;
     },
     // zum Speichern (z. B. im Server-Speicher): aus Seed + Protokoll lässt sich alles wieder aufbauen
-    save: () => ({ log: s.log.map(a => ({ ...a })), jobs: [...R.jobs].map(([k, j]) => [k, { ...j }]), bots: cfg.players.map((x, q) => (!x.bot && levels[q] ? levels[q] : null)), readyAt: R.readyAt, clockStart: R.clockStart, timeouts: [...R.timeouts], auto: [...R.auto], loId: R.loId, loAt: R.loAt }),
+    save: () => ({ log: s.log.map(a => ({ ...a })), jobs: [...R.jobs].map(([k, j]) => [k, { ...j }]), bots: cfg.players.map((x, q) => (!x.bot && levels[q] ? levels[q] : null)), readyAt: R.readyAt, clockStart: R.clockStart, timeouts: [...R.timeouts], auto: [...R.auto], adraw: [...R.adraw], loId: R.loId, loAt: R.loAt }),
   };
   return room;
 }

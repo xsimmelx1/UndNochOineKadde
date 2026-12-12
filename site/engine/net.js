@@ -3,7 +3,7 @@
 // eine ID nur, wenn er die Karte sehen darf: eigene Hand, Partnerhand (Teams: liegt offen), Ablage, offene Angebote (Startauswahl),
 // Karten, die er selbst abgibt oder bekommt – und nach dem Ende alle Hände. Verdeckte IDs werden zu null (Anzahl bleibt erkennbar).
 // Ob eine +4 ehrlich war (stack.legal, pend.w4legal), erfährt nur, wer sie gelegt hat.
-import { legal, team } from "./game.js";
+import { legal, team, TOP_N } from "./game.js";
 
 // darf Sitz p die Hand von Sitz q sehen?
 export const sees = (s, p, q) => q === p || s.finished || (!!s.cfg.teams && team(s, q) === team(s, p));
@@ -46,7 +46,7 @@ export function seatView(s, p) {
     cfg: { mode: pub.mode, deck: pub.deck, extras: pub.extras || [], rules: pub.rules || {}, teams: pub.teams || null, matchTime: pub.matchTime || 0,
       handSize: pub.handSize || null, players: pub.players.map(x => ({ name: x.name, bot: !!x.bot })) },
     hands: s.hands.map((h, q) => (sees(s, p, q) ? [...h] : hide(h))),
-    top: s.discard.slice(-6), discardN: s.discard.length, drawN: s.draw.length,
+    top: s.discard.slice(-TOP_N), discardN: s.discard.length, drawN: s.draw.length,
     color: s.color, dir: s.dir, cur: s.cur,
     stack: s.stack ? { amount: s.stack.amount, last: s.stack.last, from: s.stack.from, prev: s.stack.prev ?? null, ...(s.stack.from === p ? { legal: s.stack.legal } : {}) } : null,
     pend: pendFor(s.pend, p), offer: s.pend?.type === "pick" ? [...s.offer] : [],

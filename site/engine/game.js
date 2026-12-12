@@ -59,9 +59,11 @@ function startDraftRound(s, ev, round) {
 }
 
 // ---------- Hilfen ----------
+export const TOP_N = 40;
 // Mit cfg.snap trägt jedes Ereignis den sichtbaren Tischzustand danach – die Oberfläche spielt Schritt für Schritt ab
 export function snapshot(s) {
-  return { hands: s.hands.map(h => [...h]), top: s.discard.slice(-6), color: s.color, dir: s.dir, cur: s.cur, drawN: s.draw.length,
+  // top: die obersten (bis zu 40) Karten der Ablage – der Tisch zeigt sie als wachsenden Haufen; discardN: alle gelegten
+  return { hands: s.hands.map(h => [...h]), top: s.discard.slice(-TOP_N), discardN: s.discard.length, color: s.color, dir: s.dir, cur: s.cur, drawN: s.draw.length,
     stack: s.stack ? s.stack.amount : 0, out: [...s.out], trick: s.trick, fuses: s.fuses.map(f => f.left), countdown: s.countdown ? s.countdown.left : null };
 }
 function evList(s) {

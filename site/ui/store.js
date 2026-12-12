@@ -22,7 +22,7 @@ export function randomName(rnd = Math.random) {
 export const defaultName = n => !n || n === "Du";
 export function freshProfile() {
   return { v: VERSION, name: randomName(), wallet: newWallet(), exp: 0, stats: newStats(), achievements: {}, trophies: newTrophies(),
-    settings: { sound: true, speed: "normal", turnTime: 10, matchTime: 180, chat: true, botLevel: "passend", playerSeed: "", theme: "stube", fullscreen: true },
+    settings: { sound: true, autoDraw: false, speed: "normal", turnTime: 10, matchTime: 180, chat: true, botLevel: "passend", playerSeed: "", theme: "stube", fullscreen: true },
     skill: newSkill(), daily: newDaily(), puzzles: { solved: {} }, quests: newQuests(), stars: {}, look: { ...LOOK_DEFAULT }, fair: [], tourney: null, running: null, onlinePending: null, gameNo: 0, last: { mode: "grund", table: {}, house: {}, specials: [] }, created: Date.now() };
 }
 // Es gibt genau ein Profil-Objekt; Import/Zurücksetzen ersetzen seinen Inhalt, nicht das Objekt (die App hält eine Referenz darauf)
@@ -72,7 +72,7 @@ function migrate(p) {
   const s1 = obj(p.settings, {});
   // Ab Version 2 wie im Original: Zugzeit 10 s und Partie-Uhr 3 Minuten (beides in den Einstellungen abschaltbar)
   const old = int(p.v, 1) < 2;
-  const settings = { sound: typeof s1.sound === "boolean" ? s1.sound : f.settings.sound, speed: oneOf(s1.speed, ["normal", "schnell"]),
+  const settings = { sound: typeof s1.sound === "boolean" ? s1.sound : f.settings.sound, autoDraw: s1.autoDraw === true, speed: oneOf(s1.speed, ["normal", "schnell"]),
     turnTime: old && !s1.turnTime ? 10 : oneOf(s1.turnTime, [10, 0, 15, 25]), matchTime: oneOf(s1.matchTime, [180, 300, 0]), chat: typeof s1.chat === "boolean" ? s1.chat : true, botLevel: oneOf(s1.botLevel, ["gemischt", "leicht", "stark", "passend"]), playerSeed: str(s1.playerSeed), fullscreen: typeof s1.fullscreen === "boolean" ? s1.fullscreen : true, theme: int(p.v, 1) < 3 && (s1.theme ?? "wiese") === "wiese" ? "stube" : oneOf(s1.theme, ["stube", "wiese", "arena", "nacht"]) };   // ab Version 3: Wohnzimmer statt Wiese als Standard
   if (settings.matchTime && !settings.turnTime) settings.turnTime = 10;   // Partie-Uhr nie ohne Zugzeit
   const achievements = {};

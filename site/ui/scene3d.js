@@ -79,6 +79,24 @@ function bake(roots, into) {
 // Browser es im Hintergrund (createImageBitmap), der Hauptfaden kopiert es nur noch (~1 ms).
 const FACES = "fk-faces-2", faceCache = new Map();   // Nummer erhöhen, wenn sich die Kartenzeichnung ändert (alter Speicher wird dann gelöscht)
 const hashStr = s => { let h = 5381, g = 52711; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); h = (h * 33) ^ c; g = (g * 31) ^ c; } return (h >>> 0).toString(36) + (g >>> 0).toString(36) + s.length.toString(36); };
+// Kartenbild als PNG im Cache ablegen (nächster Start lädt es statt neu zu rastern). Das PNG-Kodieren kostet je Bild
+// 30–60 ms – auf dem Haupt-Thread waren das Ruckler mitten im Spiel. Deshalb in einem kleinen Hintergrund-Thread
+// (OffscreenCanvas); ohne den (alte Browser) nur im echten Leerlauf.
+let faceWorker;
+function storeFace(key, c) {
+  if (faceWorker === undefined) {
+    faceWorker = null;
+    try {
+      if (typeof OffscreenCanvas !== "undefined" && window.Worker && window.createImageBitmap) {
+        const src = `onmessage = async e => { const { key, bm, store } = e.data; try { const oc = new OffscreenCanvas(bm.width, bm.height); oc.getContext("2d").drawImage(bm, 0, 0); bm.close();
+          const b = await oc.convertToBlob({ type: "image/png" }); await (await caches.open(store)).put(key, new Response(b, { headers: { "content-type": "image/png" } })); } catch (x) { } };`;
+        faceWorker = new Worker(URL.createObjectURL(new Blob([src], { type: "text/javascript" })));
+      }
+    } catch { faceWorker = null; }
+  }
+  if (faceWorker) { createImageBitmap(c).then(bm => faceWorker.postMessage({ key: new URL(key, location.href).href, bm, store: FACES }, [bm])).catch(() => { }); return; }
+  (window.requestIdleCallback || (f => setTimeout(f, 3000)))(() => { try { c.toBlob(b => { if (b) caches.open(FACES).then(cs => cs.put(key, new Response(b, { headers: { "content-type": "image/png" } }))).catch(() => { }); }, "image/png"); } catch { } });
+}
 async function faceCanvas(svg) {
   const key = `faces/${hashStr(svg)}.png`;
   if (faceCache.has(key)) return faceCache.get(key);
@@ -88,8 +106,7 @@ async function faceCanvas(svg) {
       if (r) { const bm = await createImageBitmap(await r.blob()); const c = document.createElement("canvas"); c.width = bm.width; c.height = bm.height; c.getContext("2d").drawImage(bm, 0, 0); bm.close?.(); return c; }
     } catch { /* kein Cache-Speicher (z. B. privat) – dann eben rastern */ }
     const c = await svgToCanvas(svg);
-    // als PNG ablegen erst im Leerlauf: das Kodieren kostet je Bild spürbar Zeit (sonst mitten im Tischaufbau)
-    (window.requestIdleCallback || (f => setTimeout(f, 1500)))(() => { try { c.toBlob(b => { if (b) caches.open(FACES).then(cs => cs.put(key, new Response(b, { headers: { "content-type": "image/png" } }))).catch(() => { }); }, "image/png"); } catch { } }, { timeout: 8000 });
+    storeFace(key, c);
     return c;
   })();
   faceCache.set(key, p); p.catch(() => faceCache.delete(key));
@@ -649,7 +666,9 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
   // Lagen, zwischen denen Karten fliegen: Ziehstapel (Rückseite oben), Fächer eines Mitspielers (Rückseite zu uns),
   // Platz auf der Ablage (Bild oben) und ein Bildschirm-Rechteck der eigenen Hand (Karte steht zur Kamera, gleich groß wie dort)
   const FLIP = Q().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI), LAY = Q().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
-  const discY = i => CT / 2 + .001 + i * (CT + .0015);
+  // Höhe der i-ten Karte im Haufen: verstreut liegende Karten stapeln sich kaum – flach ansteigend (obere liegt immer
+  // sichtbar über der unteren; wo sie sich überdecken, steckt nur die Kante der oberen ein Stück in der unteren)
+  const discY = i => CT / 2 + .001 + i * CT * .32;
   // Lage der Zeichenfläche im Fenster: einmal je Größenänderung messen statt bei jedem Umrechnen (Messen nach DOM-Änderungen
   // erzwingt sonst eine komplette Layout-Berechnung – mehrmals je Zug)
   let canvasRect = null; const cRect = () => canvasRect ??= renderer.domElement.getBoundingClientRect();
@@ -771,28 +790,48 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
   // Früher bei jedem Aufruf neu gebaut (neue Textur, Materialien, Geometrie, nie freigegeben) – beim Austeilen alle
   // ~0,14 s; auf manchen Handys flackerte dabei der ganze Tisch hell auf.
   let pb = null;
+  // Ziehstapel aus echten Karten (eine Instanz je Karte, ein Zeichenaufruf): leicht versetzt und verdreht wie ein
+  // gemischter Stapel, gerundete Ecken, Kartenkanten sichtbar. Höhe folgt der Kartenzahl – er schrumpft beim Ziehen bis fast
+  // leer; ist er leer, wird aus der Ablage neu gemischt (gather + shuffle).
+  const DRAW_MAX = 120, PER = .0034;                                   // Kartenzahl höchstens, Höhe je Karte (Szenen-Einheiten)
   function setDraw(n) {
     groups.draw.position.set(-3.2, 0, -3.5); groups.draw.rotation.y = 0.55; groups.draw.scale.setScalar(1.5);
     if (!pb) {
-      const e = edge.clone(); e.needsUpdate = true;
-      const side = new THREE.MeshStandardMaterial({ map: e, roughness: .8 });
-      const geo = new THREE.BoxGeometry(CW * .97, 1, CH * .97), g = new THREE.Group();
-      const box = new THREE.Mesh(geo, [side, side, new THREE.MeshStandardMaterial({ color: 0xffffff }), side, side, side]);
-      box.castShadow = box.receiveShadow = true; g.add(box);
-      const slabs = [[.35, .012, .03], [.7, -.01, -.025]].map(([k, dx, rz]) => { const b2 = box.clone(); b2.position.x = dx; b2.rotation.y = rz; b2.userData.k = k; g.add(b2); return b2; });
+      const g = new THREE.Group();
+      const inst = new THREE.InstancedMesh(cardGeo, [cardMat(backTex), edgeMat], DRAW_MAX); inst.castShadow = inst.receiveShadow = true; inst.count = 0; g.add(inst);
       const t = cardMesh(backTex); t.children[0].material = [drawTopMat, edgeMat]; t.rotation.x = -Math.PI / 2; g.add(t);
-      groups.draw.add(g); pb = { g, box, slabs, t, e, th: -1 };
+      groups.draw.add(g); pb = { g, inst, t, n: -1 };
     }
-    const on = n > 0, th = on ? Math.max(0.03, Math.min(0.3, n * 0.0035)) : pb.th;
-    if (on !== pb.g.visible || th !== pb.th) reshadow();
-    pb.g.visible = on; if (!on || th === pb.th) return;
-    pb.th = drawTh = th;
-    pb.box.scale.y = th; pb.box.position.y = th / 2;
-    for (const b2 of pb.slabs) { b2.scale.y = th * .02; b2.position.y = th * b2.userData.k; }
-    pb.t.position.y = th + CT / 2 + .001;
-    pb.e.repeat.set(1, th / 0.012);                                  // Kartenkanten-Streifen passend zur Höhe (nur ein Wert, kein Neuladen)
+    const on = n > 0, k = Math.min(n, DRAW_MAX);
+    if (on !== pb.g.visible || k !== pb.n) reshadow();
+    pb.g.visible = on; if (!on || k === pb.n) return;
+    pb.n = k;
+    const th = Math.max(CT, k * PER), per = th / k, m = new THREE.Matrix4(), q = Q(), sc = V(1, 1, per / CT), pos = V(), e = new THREE.Euler();
+    for (let i = 0; i < k; i++) {
+      // feste Unordnung je Lage (nicht zufällig neu bei jedem Ziehen): ein paar Karten stehen deutlich vor
+      const h1 = Math.sin(i * 12.9898) * 43758.5453, h2 = Math.sin(i * 78.233) * 12543.123, r1 = h1 - Math.floor(h1) - .5, r2 = h2 - Math.floor(h2) - .5;
+      const out = i % 9 === 4 ? 2.6 : 1;
+      pos.set(r1 * .022 * out, per * (i + .5), r2 * .02 * out);
+      q.setFromEuler(e.set(-Math.PI / 2, 0, r1 * .05 * out)); m.compose(pos, q, sc); pb.inst.setMatrixAt(i, m);
+    }
+    pb.inst.count = k; pb.inst.instanceMatrix.needsUpdate = true; pb.inst.computeBoundingSphere();
+    pb.t.position.y = th + CT / 2 + .0005; drawTh = th;
   }
   const setDrawGlow = on => { drawGlow = !!on; };
+  // Neu mischen: der Haufen (ohne die oberste Karte) gleitet Karte für Karte zum Ziehstapel hinüber
+  function gather(ms = 650) {
+    const d = groups.discard, kids = [...d.children]; if (kids.length < 2) return Promise.resolve();
+    const top = kids.reduce((a, b) => (b.position.y > a.position.y ? b : a));
+    const go = kids.filter(w => w !== top);
+    groups.draw.updateMatrixWorld(); d.updateMatrixWorld();
+    const to = d.worldToLocal(groups.draw.localToWorld(V(0, CT, 0))), s1 = groups.draw.scale.x / d.scale.x;
+    const from = go.map(w => w.position.clone()), r0 = go.map(w => w.rotation.y), n = go.length;
+    return tween(ms, k => go.forEach((w, i) => {
+      const t0 = i / Math.max(1, n) * .45, e = easeIO(Math.max(0, Math.min(1, (k - t0) / .55)));
+      w.position.lerpVectors(from[i], to, e); w.position.y += Math.sin(Math.PI * e) * .35;
+      w.rotation.y = r0[i] + (0.55 - r0[i]) * e; w.scale.setScalar(1 + (s1 - 1) * e);
+    })).then(() => { go.forEach(w => d.remove(w)); reshadow(); });
+  }
 
   // Ablage: die obersten Karten flach, je Karte feste Drehung und Versatz
   // weicher Schatten unter jeder liegenden Karte (gerundetes Rechteck, unscharf): hebt sie sichtbar von der Platte ab
@@ -813,15 +852,25 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
     const tok = ++discTok;
     const ms = await Promise.all(items.map(it => faceTex(it.card)));
     if (tok !== discTok) return;                                   // inzwischen kam ein neuerer Stand
-    groups.discard.clear();
+    // Haufen bis zu 40 Karten: liegende Karten wiederverwenden (gleiche Karte, gleiche Lage), nur Neues bauen –
+    // sonst entstünden bei jedem Zug 40 Karten neu
+    const old = new Map(); for (const w of groups.discard.children) if (w.userData.key) old.set(w.userData.key, w);
+    const keep = new Set();
     items.forEach((it, i) => {
-      const m = cardMesh(ms[i]); m.rotation.x = -Math.PI / 2;
-      const w = new THREE.Group(); w.add(m);
-      const sh = new THREE.Mesh(cardShadowGeo, cardShadowMat); sh.rotation.x = -Math.PI / 2; sh.position.set(-.012, -CT / 2 + .0004, -.016); sh.renderOrder = -1; w.add(sh);
-      // jede Karte bleibt so liegen, wie sie gelandet ist (Lage kommt fest je Karte aus dem Spiel)
-      w.position.set(it.ox * CW, discY(i), it.oy * CH); w.rotation.y = -it.rot * Math.PI / 180;
-      groups.discard.add(w);
+      const key = `${it.card.k}:${it.card.c}:${it.card.v}:${it.card.c2 ?? ""}|${it.ox.toFixed(4)}|${it.oy.toFixed(4)}|${it.rot.toFixed(2)}`;
+      let w = old.get(key);
+      if (!w || keep.has(w)) {
+        const m = cardMesh(ms[i]); m.rotation.x = -Math.PI / 2;
+        w = new THREE.Group(); w.add(m); w.userData.key = key;
+        const sh = new THREE.Mesh(cardShadowGeo, cardShadowMat); sh.rotation.x = -Math.PI / 2; sh.position.set(-.012, -CT / 2 + .0004, -.016); sh.renderOrder = -1; w.add(sh);
+        // jede Karte bleibt so liegen, wie sie gelandet ist (Lage kommt fest je Karte aus dem Spiel)
+        w.rotation.y = -it.rot * Math.PI / 180;
+      }
+      w.position.set(it.ox * CW, discY(i), it.oy * CH);
+      keep.add(w);
     });
+    for (const w of [...groups.discard.children]) if (!keep.has(w)) groups.discard.remove(w);
+    for (const w of keep) if (w.parent !== groups.discard) groups.discard.add(w);
     reshadow();
   }
 
@@ -939,8 +988,21 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
     // Seitlich dreht sich jede Karte nach vorn hin mehr zur Kamera: hinten fast hochkant und schmal, vorn fast frontal.
     const isSide = Math.abs(angle) > 40;
     const show = Math.min(n, 12);
+    if (!isSide) {
+      // Gegenüber: echter Handfächer – alle Karten drehen sich um einen gemeinsamen Punkt knapp unter den Kartenfüßen
+      // (wie zwischen Daumen und Fingern gehalten). Füße liegen eng beieinander, die Oberkanten bilden einen runden Bogen;
+      // jede Karte liegt eine Spur vor der linken (rechte obenauf), alle in einer Ebene – nichts wirkt angehoben.
+      const PIV = CH * .42, span = Math.min(62, 10.5 * Math.max(0, show - 1)) * Math.PI / 180, dT = show > 1 ? span / (show - 1) : 0, mats = [];
+      for (let i = 0; i < show; i++) {
+        const k = i - (show - 1) / 2, pivot = new THREE.Group();
+        pivot.position.set(0, 0.05 - PIV, i * 0.014); pivot.rotation.z = -k * dT;
+        const m = new THREE.Object3D(); m.position.y = PIV + CH / 2; pivot.add(m); pivot.updateMatrixWorld(true);
+        mats.push(m.matrixWorld.clone());
+      }
+      return { mats };
+    }
     // Fächer wird nie länger als bei fünf bis sechs Karten: mehr Karten rücken nur enger zusammen (sonst reichte er quer über den Tisch)
-    const base = CW * (isSide ? 0.56 : 0.46), spread = (isSide ? 2 : 4.5) * Math.PI / 180, step = Math.min(base, base * 4.5 / Math.max(1, show - 1));
+    const base = CW * (isSide ? 0.56 : 0.46), spread = (isSide ? 2 : 3) * Math.PI / 180, step = Math.min(base, base * 4.5 / Math.max(1, show - 1));
     // Bogen: jede Karte steht tangential auf einem Kreis (Enden weiter hinten); die rechte Karte liegt immer
     // eine Kartendicke weiter außen = obenauf. So schneiden sich die Karten nirgends.
     const dPhi = (isSide ? Math.min(4.2, 25 / Math.max(1, show - 1)) : Math.min(4.5, 30 / Math.max(1, show - 1))) * Math.PI / 180;
@@ -1057,7 +1119,10 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
   await pause();
   const warm = new THREE.Group(), wt = cardMesh(backTex); wt.children[0].material = [drawTopMat, edgeMat];
   // Sessel (Samt) gleich mit: sie kommen erst beim Austeilen in die Szene und hielten dort sonst über eine Sekunde an
-  warm.add(chair(), new THREE.InstancedMesh(cardGeo, fanMats, 1), cardMesh(backTex), wt, new THREE.Mesh(cardShadowGeo, cardShadowMat), flyCard(), new THREE.Mesh(card2Geo, [cardMat(backTex), edgeMat, cardMat(backTex)]),
+  // Fächer und Ziehstapel sind Instanzen MIT Schatten: genau diese Variante vorab (ohne castShadow entstünde das
+  // Schatten-Programm erst beim Austeilen – ein Hänger von ~200 ms mitten im Mischen)
+  const warmInst = new THREE.InstancedMesh(cardGeo, fanMats, 1); warmInst.castShadow = warmInst.receiveShadow = true;
+  warm.add(chair(), warmInst, cardMesh(backTex), wt, new THREE.Mesh(cardShadowGeo, cardShadowMat), flyCard(), new THREE.Mesh(card2Geo, [cardMat(backTex), edgeMat, cardMat(backTex)]),
     new THREE.Mesh(rippleGeo, new THREE.MeshBasicMaterial({ map: rippleTex, transparent: true, depthWrite: false, toneMapped: false })));
   warm.position.set(0, -50, 0); scene.add(warm);
   await pause(); try { await renderer.compileAsync(scene, camera); } catch { } await pause();
@@ -1110,7 +1175,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
     const a = project(new THREE.Vector3(-hw, y, MID_Z)), b = project(new THREE.Vector3(hw, y, MID_Z)); r.w = b.x - a.x;
     return r;
   }
-  const api = { shuffle, dealTo, fly, ripple, spread, shock, whirl, flash, quake, preload, fanPoint: id => groups.seats.get(id)?.children[0] ? project(poseOf({ seat: id }).p) : null, clearSpread: () => { spreadG.clear(); reshadow(); }, setDraw, setDrawGlow, setDiscard, setSeat, setDir, setRing, setTurn, project, seatPoint, drawRect, discardRect, discardPoint: () => new THREE.Vector3(0, 0, MID_Z), drawPoint: () => groups.draw.position.clone(), resize, renderer, scene, camera,
+  const api = { shuffle, gather, dealTo, fly, ripple, spread, shock, whirl, flash, quake, preload, fanPoint: id => groups.seats.get(id)?.children[0] ? project(poseOf({ seat: id }).p) : null, clearSpread: () => { spreadG.clear(); reshadow(); }, setDraw, setDrawGlow, setDiscard, setSeat, setDir, setRing, setTurn, project, seatPoint, drawRect, discardRect, discardPoint: () => new THREE.Vector3(0, 0, MID_Z), drawPoint: () => groups.draw.position.clone(), resize, renderer, scene, camera,
     // hard: wirklich freigeben (z. B. Gerät zu langsam); sonst für die nächste Partie parken
     dispose(hard = false) {
       renderer.setAnimationLoop(null); finishAll(); ro.disconnect(); renderer.domElement.remove();

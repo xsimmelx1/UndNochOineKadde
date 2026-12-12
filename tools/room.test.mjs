@@ -152,3 +152,29 @@ test("Zugzeit Pflicht: mit Partie-Uhr oder mehreren Menschen läuft sie auch bei
   assert.ok(twoHumans, "zwei Menschen: Zeitüberschreitung kommt");
   assert.equal(firstTimeout(buildConfig("grund", { players: players([0], 4), matchTime: 0 }), "c"), null, "allein ohne Uhr: keine Zugzeit");
 });
+
+test("Ziehen: standardmäßig selbst (kein Auto-Ziehen); mit autoDraw zieht der Raum; umschaltbar und gespeichert", () => {
+  // Grundspiel, Platz 0 Mensch, keine Zugzeit: warten, bis Platz 0 dran ist und nichts legen kann
+  for (let g = 0; g < 40; g++) {
+    const cfg = buildConfig("grund", { players: players([0], 4), matchTime: 0 });
+    const room = createRoom({ cfg, seed: seed("ad" + g), now: 0 }), s = room.state;
+    let now = 0; room.tick(now);
+    while (!s.finished && !(s.cur === 0 && !s.pend && !s.stack && !s.lastOpen) && now < 600e3) { const t = room.nextAt(); if (t === Infinity) break; now = t; room.tick(now); }
+    if (s.finished || s.cur !== 0) continue;
+    const canPlay = legal(s, 0).some(a => a.t === "play");
+    if (canPlay) continue;
+    // ohne Einstellung: kein Auftrag, der für Platz 0 zieht
+    const n0 = s.hands[0].length;
+    assert.equal(room.nextAt(), Infinity, "ohne Zugzeit und ohne Auto-Ziehen wartet der Raum auf den Spieler");
+    // einschalten: Raum zieht nach kurzer Zeit
+    room.setAutoDraw(0, true, now);
+    const saved = room.save(); assert.equal(saved.adraw[0], true, "Einstellung wird gespeichert");
+    now = room.nextAt(); assert.ok(now < Infinity); room.tick(now);
+    assert.ok(s.hands[0].length > n0 || s.cur !== 0, "automatisch gezogen");
+    // Wiederherstellen übernimmt die Einstellung
+    const r2 = createRoom({ cfg, seed: seed("ad" + g), now, restore: room.save() });
+    assert.equal(r2.save().adraw[0], true);
+    return;
+  }
+  assert.fail("keine passende Lage gefunden");
+});

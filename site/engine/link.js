@@ -13,10 +13,10 @@ export const realClock = () => ({
   clear: id => clearTimeout(id),
 });
 
-export function localLink({ cfg, seed, botSeed = seed, seat = 0, turnTime = 0, times = {}, restore = null, clock = realClock() }) {
+export function localLink({ cfg, seed, botSeed = seed, seat = 0, turnTime = 0, times = {}, restore = null, autoDraw = false, clock = realClock() }) {
   let virt = restore?.at ?? 0, base = clock.now(), paused = false, closed = false, timer = null, busyAt = null;
   const now = () => (paused ? virt : virt + (clock.now() - base));
-  const room = createRoom({ cfg, seed, botSeed, now: now(), turnTime, times, restore });
+  const room = createRoom({ cfg, seed, botSeed, now: now(), turnTime, times, restore, autoDraw: autoDraw ? cfg.players.map((_, q) => q === seat) : false });
   const subs = new Set();
   const send = msg => { for (const f of [...subs]) f(msg); };
   const emit = ev => send({ t: "ev", ev: room.outFor(ev, seat), view: room.viewFor(seat, now()) });

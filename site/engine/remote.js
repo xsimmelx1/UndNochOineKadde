@@ -42,7 +42,7 @@ export function findMatch({ base, mode, m, WS = globalThis.WebSocket }) {
 }
 
 // commit: Fingerabdruck des Server-Seeds, falls schon bekannt (vom Matchmaker) – dann geht der eigene Seed gleich mit „hello“
-export function connectRoom({ base, code, name, token = null, seed = null, ticket = null, commit = null, WS = globalThis.WebSocket }) {
+export function connectRoom({ base, code, name, token = null, seed = null, ticket = null, commit = null, autoDraw = false, WS = globalThis.WebSocket }) {
   const url = base.replace(/^http/, "ws").replace(/\/$/, "") + `/api/rooms/${code}/ws`;
   const subs = new Set(), tableSubs = new Set();
   let ws = null, tries = 0, closedByUs = false, retry = null, everOpen = false, seedSent = false;
@@ -112,7 +112,7 @@ export function connectRoom({ base, code, name, token = null, seed = null, ticke
       everOpen = true;
       // Fingerabdruck schon bekannt: Seed gleich mitschicken (der Raum startet sonst womöglich, bevor er da ist)
       const withSeed = !seedSent && !R.token && seed && R.commit0; if (withSeed) seedSent = true;
-      ws.send(JSON.stringify({ t: "hello", v: PROTOCOL, name, token: R.token, ...(ticket && !R.token ? { ticket } : {}), ...(withSeed ? { seed } : {}) }));
+      ws.send(JSON.stringify({ t: "hello", v: PROTOCOL, name, token: R.token, ...(ticket && !R.token ? { ticket } : {}), ...(withSeed ? { seed } : {}), ...(autoDraw ? { autoDraw: true } : {}) }));
     };
     ws.onmessage = ev => {
       let m; try { m = JSON.parse(ev.data); } catch { return; }
