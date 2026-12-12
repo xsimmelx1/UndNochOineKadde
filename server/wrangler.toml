@@ -1,5 +1,5 @@
 # Online-Server für UNOK (Cloudflare Workers, Gratis-Tarif). Anleitung: server/README.md
-name = "unok-server"
+name = "api"
 main = "worker.js"
 compatibility_date = "2026-12-01"
 

@@ -3,7 +3,7 @@
 import { open, goto, sleep } from "./cdp.mjs";
 import { connectRoom } from "../site/engine/remote.js";
 import { createClient } from "../site/engine/client.js";
-const SITE = "http://127.0.0.1:8765", BASE = "https://unok-server.unokspiel.workers.dev", ORIGIN = SITE;
+const SITE = "http://127.0.0.1:8765", BASE = "https://api.unokspiel.workers.dev", ORIGIN = SITE;
 class WS extends WebSocket { constructor(u) { super(u, { headers: { Origin: ORIGIN } }); } }
 let bad = 0; const check = (ok, m) => { console.log((ok ? "  ✔ " : "  ✘ ") + m); if (!ok) bad++; };
 const until = async (f, ms = 20000) => { const t = Date.now(); while (!(await f())) { if (Date.now() - t > ms) return false; await sleep(200); } return true; };

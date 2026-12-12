@@ -10,7 +10,7 @@ import { startTable, stopTable, rulesHtml, tableState } from "./table.js";
 import * as modal from "./modal.js";
 import * as fx from "./fx.js";
 
-const SERVER_DEFAULT = "https://unok-server.unokspiel.workers.dev";   // Cloudflare-Server (server/, Gratis-Tarif)
+const SERVER_DEFAULT = "https://api.unokspiel.workers.dev";   // Cloudflare-Server (server/, Gratis-Tarif)
 const KEY = "fk:online", FRESH = 3 * 3600e3;
 export const serverUrl = () => localStorage.getItem("fk:server") || (location.port === "8766" ? location.origin : SERVER_DEFAULT);
 export const onlineReady = () => !!serverUrl();

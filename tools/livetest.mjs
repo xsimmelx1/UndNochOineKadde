@@ -2,7 +2,7 @@
 // Aufruf: node tools/livetest.mjs [https://…workers.dev]   (schickt Origin der App mit, wie ein Browser)
 import { createRoomOnServer, connectRoom } from "../site/engine/remote.js";
 import { createClient } from "../site/engine/client.js";
-const BASE = process.argv[2] || "https://unok-server.unokspiel.workers.dev", ORIGIN = "https://xsimmelx1.github.io";
+const BASE = process.argv[2] || "https://api.unokspiel.workers.dev", ORIGIN = "https://xsimmelx1.github.io";
 const f0 = globalThis.fetch; globalThis.fetch = (u, o = {}) => f0(u, { ...o, headers: { ...(o.headers || {}), Origin: ORIGIN } });
 class WS extends WebSocket { constructor(u) { super(u, { headers: { Origin: ORIGIN } }); } }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
