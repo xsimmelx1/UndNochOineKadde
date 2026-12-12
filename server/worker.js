@@ -66,9 +66,10 @@ class Sockets {
   wrap(ws) {
     let c = this.wraps.get(ws);
     if (!c) {
+      let meta;                                               // zwischengespeichert: nicht bei jedem Zugriff neu lesen
       c = {
-        get meta() { return ws.deserializeAttachment() || {}; },
-        set meta(v) { ws.serializeAttachment(v || {}); },
+        get meta() { return (meta ??= ws.deserializeAttachment() || {}); },
+        set meta(v) { meta = v || {}; ws.serializeAttachment(meta); },
         send(msg) { try { ws.send(JSON.stringify(msg)); } catch { /* schon zu */ } },
         close(code, why) { try { ws.close(code, why); } catch { /* schon zu */ } },
         closed: false,
@@ -81,7 +82,7 @@ class Sockets {
   accept() {
     const pair = new WebSocketPair(), [client, server] = Object.values(pair);
     this.ctx.acceptWebSocket(server);
-    server.serializeAttachment({});
+    server.serializeAttachment({ at: Date.now() });         // ohne „hello“/Suche nach 10 s wieder zu
     return new Response(null, { status: 101, webSocket: client });
   }
   async webSocketMessage(ws, data) {
@@ -118,7 +119,7 @@ export class GameRoom extends Sockets {
       return json(r, r.ok ? 200 : r.why === "belegt" ? 409 : 400, {});
     }
     if (!hub.exists) return json({ ok: false, why: "Raum unbekannt" }, 404, {});
-    return this.accept();
+    const r = this.accept(); await hub.opened(); return r;
   }
 }
 
@@ -134,5 +135,8 @@ export class Matcher extends Sockets {
     });
   }
   logic() { return this.m; }
-  async fetch() { return this.accept(); }
+  async fetch() {
+    if (!this.m.canAccept()) return json({ ok: false, why: "voll" }, 503, {});
+    const r = this.accept(); await this.m.opened(); return r;
+  }
 }

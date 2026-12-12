@@ -9,7 +9,8 @@
 // Verbindung (conn): { meta: { seat, token } | {} (les- und schreibbar), send(nachricht), close(code, grund) }
 //
 // Nachrichten Client → Server:
-//   { t: "hello", name, token?, seed?, chips? }   beitreten oder zurückkommen (chips: Guthaben für die Abrechnung)
+//   { t: "hello", v, name, token?, seed?, ticket? }  beitreten oder zurückkommen (v: Protokoll-Version der App;
+//                                         ticket: Eintrittskarte vom Matchmaker – nur damit kommt man in ein Schnelles Spiel)
 //   { t: "seed", seed }                   eigener Spieler-Seed (nur in der Lobby)
 //   { t: "start" }                        nur Gastgeber, nur in der Lobby
 //   { t: "act", a }                       Zug (der Raum prüft alles)
@@ -17,17 +18,23 @@
 //   { t: "leave" }                        Lobby: Platz freigeben · Partie: verlassen, ein Bot übernimmt (der Letzte gibt auf)
 // Server → Client:
 //   { t: "lobby", code, mode, n, matchTime, commit, seats: [{ name, online } | null], you, host, token }
-//   { t: "start", cfg, names, levels, you, commit, stake, chips }   danach { t: "ev", ev, view } wie bei localLink
-// Schnelles Spiel (opts.quick, nur vom Matchmaker): kein Gastgeber-Start – los geht's, sobald alle erwarteten Spieler
-// da sind oder nach LIMITS.quickJoin; stake = Multiplikator der Chips-Abrechnung (alle Geräte rechnen mit denselben Guthaben)
+//   { t: "start", cfg, names, levels, you, commit, stake }   danach { t: "ev", ev, view } wie bei localLink
+// Schnelles Spiel (opts.quick, nur vom Matchmaker): kein Gastgeber-Start – los geht's, sobald alle Eintrittskarten
+// eingelöst sind oder nach LIMITS.quickJoin; stake = Multiplikator der Chips-Abrechnung. Guthaben meldet niemand: jedes
+// Gerät rechnet für alle Menschen mit dem Höchstverlust des Tisches – nichts zu fälschen.
 //   { t: "ev", ev, view } · { t: "say", p, text } · { t: "end", serverSeed, playerSeeds, seed, commit, log } · { t: "err", why }
 import { createRoom } from "../site/engine/room.js";
 import { buildConfig, MODES, HOUSE_RULES } from "../site/engine/modes.js";
 import { KIND_NAMES } from "../site/engine/cards.js";
 import { sha256Hex, randomHex } from "../site/engine/rng.js";
+import { QUICK_STAKES } from "../site/engine/economy.js";
 
-export const LIMITS = { name: 16, lobbyIdle: 30 * 60e3, playIdle: 2 * 3600e3, doneKeep: 3 * 3600e3, quickJoin: 10e3, chips: 1e9 };
-export const QUICK_STAKES = [1, 4, 20, 80];
+export const LIMITS = { name: 16, lobbyIdle: 30 * 60e3, playIdle: 2 * 3600e3, doneKeep: 3 * 3600e3, quickJoin: 10e3,
+  extraConns: 4, msgBurst: 40, msgPerSec: 8 };          // Verbindungen ohne Platz · Nachrichten je Verbindung (Eimer)
+// Älteste App-Version (PROTOCOL in site/engine/remote.js), die noch mitspielen darf – ältere bekommen „Update nötig“
+// statt falsch zu rechnen (Regeln und Abrechnung laufen auf jedem Gerät). Erhöhen, wenn sich Regeln/Protokoll ändern.
+export const MIN_PROTOCOL = 2;
+export { QUICK_STAKES };
 export const SAYINGS = ["Gut gespielt!", "Glück gehabt!", "Schnell!", "Danke!", "Uff!", "Haha!", "Oh nein!", "Gleich hab ich dich!", "😀", "😂", "😮", "😢", "😡", "👍", "🔥", "🙏"];
 const BOT_NAMES = ["Ada", "Bo", "Cem", "Dana"];
 const CLOCKS = [0, 120, 180, 300, 600];
@@ -50,9 +57,9 @@ export function checkOpts(o) {
   const bot = ["leicht", "mittel", "stark"].includes(o.bot) ? o.bot : "mittel";
   let quick = null;
   if (o.quick) {
-    const expect = Math.floor(+o.quick.expect), st = +o.quick.m;
-    if (!(expect >= 1 && expect <= n) || !QUICK_STAKES.includes(st)) return { ok: false, why: "Schnelles Spiel" };
-    quick = { expect, m: st };
+    const t = o.quick.tickets, st = +o.quick.m;
+    if (!Array.isArray(t) || t.length < 1 || t.length > n || !t.every(x => isHex(x, 32)) || new Set(t).size !== t.length || !QUICK_STAKES.includes(st)) return { ok: false, why: "Schnelles Spiel" };
+    quick = { tickets: [...t], m: st };
   }
   return { ok: true, opts: { mode, n, matchTime, house, specials, bot, quick } };
 }
@@ -60,6 +67,7 @@ export function checkOpts(o) {
 export async function createHub(env) {
   let H = await env.storage.get("hub") || null;            // Raumdaten (ohne Spielprotokoll)
   let room = null;                                         // Spielraum im Speicher (nach dem Aufwachen neu aus „room“)
+  let starting = false;                                    // startGame wartet auf sha256 – solange keine neuen Plätze
   const sayAt = {};
 
   const live = () => env.conns().filter(c => !c.closed && c.meta?.token);
@@ -80,19 +88,21 @@ export async function createHub(env) {
     let at = H ? (H.touched || env.now()) + (H.phase === "lobby" ? LIMITS.lobbyIdle : H.phase === "play" ? LIMITS.playIdle : LIMITS.doneKeep) : null;
     if (H?.phase === "lobby" && H.opts.quick) at = Math.min(at, H.created + LIMITS.quickJoin);
     if (H?.phase === "play" && room && !room.state.finished) at = Math.min(at, room.nextAt());
+    // Verbindungen ohne „hello“ aufräumen (siehe alarm)
+    if (H) for (const c of env.conns()) if (!c.closed && c.meta?.token == null && c.meta?.at != null) at = Math.min(at, c.meta.at + 10e3 + 1);
     // aufrunden: Cloudflare kürzt auf ganze Millisekunden – ein Wecker kurz vor dem Auftrag fände nichts Fälliges,
     // und ein im Wecker sofort neu gestellter Wecker käme erst ~30 s später (Bots standen live still)
     await env.setAlarm(at === Infinity || at == null ? null : Math.ceil(at));
   }
   function lobbyMsg(c) {
     return { t: "lobby", code: H.code, mode: H.opts.mode, n: H.opts.n, matchTime: H.opts.matchTime, house: H.opts.house, specials: H.opts.specials, commit: H.commit,
-      quick: H.opts.quick ? { expect: H.opts.quick.expect, m: H.opts.quick.m, startAt: H.created + LIMITS.quickJoin } : null,
+      quick: H.opts.quick ? { expect: H.opts.quick.tickets.length, m: H.opts.quick.m, startAt: H.created + LIMITS.quickJoin } : null,
       seats: H.seats.map((x, q) => (x ? { name: x.name, online: online(q) } : null)), you: c.meta.seat, host: H.host, token: c.meta.token };
   }
   const lobbyAll = () => { for (const c of live()) c.send(lobbyMsg(c)); };
   function startMsg(c) {
     return { t: "start", cfg: H.cfg, names: H.cfg.players.map(p => p.name), levels: H.cfg.players.map(p => p.bot || null), you: c.meta.seat, commit: H.commit,
-      stake: H.opts.quick?.m || 0, chips: H.chips || null };
+      stake: H.opts.quick?.m || 0 };
   }
   // Ereignisse an jeden Sitz – jeder bekommt nur seine Sicht
   function broadcast(ev) {
@@ -114,6 +124,8 @@ export async function createHub(env) {
   const hub = {
     get exists() { return !!H; },
     get phase() { return H?.phase || null; },
+    // neue Verbindung angenommen: Wecker fürs Aufräumen (falls sie nie „hello“ schickt)
+    async opened() { if (H) await arm(); },
     // Raum anlegen (einmalig); code kommt vom Worker
     async init(code, o) {
       if (H) return { ok: false, why: "belegt" };
@@ -127,11 +139,12 @@ export async function createHub(env) {
     async message(c, m) {
       if (!H) { c.send({ t: "err", why: "unbekannt" }); return c.close(4004, "Raum unbekannt"); }
       if (!m || typeof m !== "object") return;
+      if (!budget(c)) { c.send({ t: "err", why: "zu viele Nachrichten" }); return c.close(4008, "zu viele Nachrichten"); }
       if (m.t === "hello") return hello(c, m);
       if (c.meta?.token == null || seatOf(c.meta.token) !== c.meta.seat) return c.send({ t: "err", why: "erst hello" });
       const p = c.meta.seat;
       switch (m.t) {
-        case "seed": if (H.phase === "lobby" && isHex(m.seed, 16)) { H.seeds[p] = m.seed; await saveHub(); } return;
+        case "seed": if (H.phase === "lobby" && isHex(m.seed, 16) && H.seeds[p] !== m.seed) { H.seeds[p] = m.seed; H.touched = env.now(); await saveHub(); } return;
         case "leave": if (H.phase === "play") return quit(c, p);
           if (H.phase === "lobby") { H.seats[p] = null; H.seeds[p] = null; if (H.host === p) H.host = H.seats.findIndex(Boolean); c.meta = {}; await saveHub(); lobbyAll(); c.close(1000, "verlassen"); } return;
         case "start": return start(c);              // Schnelles Spiel: startet von selbst
@@ -139,9 +152,11 @@ export async function createHub(env) {
           if (H.phase !== "play") return c.send({ t: "err", why: "keine Partie" });
           // Aufgeben beendete die Partie für alle – online heißt das „verlassen“ (ein Bot übernimmt)
           if (m.a?.t === "resign") return c.send({ t: "reject", a: m.a });
-          const r = await getRoom(), n0 = r.state.log.length, res = r.act(p, m.a, env.now());
-          if (!res.ok) return c.send({ t: "reject", a: m.a });
-          await afterGame(res.ev, m.a?.t === "self" ? -1 : n0); await arm(); return;   // „Selbst spielen“: Sicht ändert sich ohne Zug
+          // erst Fälliges (der Wecker kann nachhinken): ein Zug nach Ablauf der Zugzeit oder des „Letzte!“-Fensters zählt nicht mehr
+          const now = env.now(), r = await getRoom(), n0 = r.state.log.length, pre = r.tick(now);
+          const res = r.state.finished ? { ok: false, ev: [] } : r.act(p, m.a, now);
+          if (!res.ok) { c.send({ t: "reject", a: m.a }); if (pre.length) { await afterGame(pre, n0); await arm(); } return; }
+          await afterGame([...pre, ...res.ev], m.a?.t === "self" ? -1 : n0); await arm(); return;   // „Selbst spielen“: Sicht ändert sich ohne Zug
         }
         case "say": {
           if (!SAYINGS.includes(m.text) || env.now() - (sayAt[p] || 0) < SAY_CD) return;
@@ -165,40 +180,57 @@ export async function createHub(env) {
       // Schnelles Spiel: Wartezeit um – mit allen, die da sind (keiner da: Raum zu)
       if (H.phase === "lobby" && H.opts.quick && now >= H.created + LIMITS.quickJoin) {
         if (H.seats.some((x, q) => x && online(q))) await startGame();
-        else { await env.storage.deleteAll(); await env.setAlarm(null); H = null; room = null; return; }
+        else return drop();
       }
       const idle = now - (H.touched || H.created);
-      if ((H.phase === "lobby" && idle >= LIMITS.lobbyIdle) || (H.phase === "play" && idle >= LIMITS.playIdle) || (H.phase === "done" && idle >= LIMITS.doneKeep)) {
-        for (const c of live()) c.close(4000, "Raum geschlossen");
-        await env.storage.deleteAll(); await env.setAlarm(null); H = null; room = null; return;
-      }
+      if ((H.phase === "lobby" && idle >= LIMITS.lobbyIdle) || (H.phase === "play" && idle >= LIMITS.playIdle) || (H.phase === "done" && idle >= LIMITS.doneKeep)) return drop();
+      // Verbindungen, die nie „hello“ geschickt haben, belegen nur Platz
+      for (const c of env.conns()) if (!c.closed && c.meta?.token == null && now - (c.meta?.at ?? now) > 10e3) c.close(4009, "kein hello");
       await arm();
     },
   };
 
+  // Nachrichten-Eimer je Verbindung (nur im Speicher – nach dem Schlafen wieder voll, das reicht gegen Dauerfeuer)
+  function budget(c) {
+    const now = env.now(), b = c.bucket ??= { n: LIMITS.msgBurst, at: now };
+    b.n = Math.min(LIMITS.msgBurst, b.n + (now - b.at) / 1000 * LIMITS.msgPerSec); b.at = now;
+    if (b.n < 1) return false;
+    b.n -= 1; return true;
+  }
+  // Raum weg: alle Verbindungen zu (auch die ohne Platz), Speicher leeren
+  async function drop() {
+    for (const c of env.conns()) if (!c.closed) c.close(4000, "Raum geschlossen");
+    await env.storage.deleteAll(); await env.setAlarm(null); H = null; room = null;
+  }
+
   async function hello(c, m) {
+    if (!(+m.v >= MIN_PROTOCOL)) { c.send({ t: "err", why: "Update" }); return c.close(4006, "App zu alt"); }
     const name = clean(m.name, LIMITS.name) || "Gast";
     if (c.meta?.token != null && seatOf(c.meta.token) >= 0) m = { ...m, token: c.meta.token };   // hat schon einen Platz: kein zweiter
-    if (env.conns().filter(x => !x.closed).length > H.seats.length + 4) { c.send({ t: "err", why: "voll" }); return c.close(4002, "zu viele Verbindungen"); }
     let p = typeof m.token === "string" ? seatOf(m.token) : -1;
     if (p >= 0) {                                          // zurück auf den eigenen Platz (auch mitten in der Partie)
       for (const o of live()) if (o !== c && o.meta.seat === p) { o.meta = {}; o.close(4001, "anderswo verbunden"); }
       c.meta = { seat: p, token: m.token };
+      if (H.phase === "lobby") { H.touched = env.now(); await saveHub(); }
     } else {
-      if (H.phase !== "lobby") { c.send({ t: "err", why: "läuft schon" }); return c.close(4003, "Partie läuft"); }
+      // Grenze nur für neue Plätze – wer einen Schlüssel hat, kommt immer zurück
+      if (env.conns().filter(x => !x.closed && x.meta?.token == null).length > LIMITS.extraConns) { c.send({ t: "err", why: "voll" }); return c.close(4002, "zu viele Verbindungen"); }
+      if (H.phase !== "lobby" || starting) { c.send({ t: "err", why: "läuft schon" }); return c.close(4003, "Partie läuft"); }
+      // Schnelles Spiel: nur mit unverbrauchter Eintrittskarte vom Matchmaker (sonst könnte jeder mit dem Code Plätze besetzen)
+      const q = H.opts.quick, ticket = q && typeof m.ticket === "string" && q.tickets.includes(m.ticket) && !H.seats.some(x => x?.ticket === m.ticket) ? m.ticket : null;
+      if (q && !ticket) { c.send({ t: "err", why: "kein Zutritt" }); return c.close(4007, "kein Zutritt"); }
       p = H.seats.findIndex(x => !x);
       if (p < 0) { c.send({ t: "err", why: "voll" }); return c.close(4002, "Raum voll"); }
       const token = randomHex(16);
-      const chips = Number.isFinite(+m.chips) ? Math.max(0, Math.min(LIMITS.chips, Math.floor(+m.chips))) : 0;
-      H.seats[p] = { name, token, chips }; if (isHex(m.seed, 16)) H.seeds[p] = m.seed;
+      H.seats[p] = { name, token, ...(ticket ? { ticket } : {}) }; if (isHex(m.seed, 16)) H.seeds[p] = m.seed;
       if (!H.seats[H.host]) H.host = p;
       c.meta = { seat: p, token };
       H.touched = env.now(); await saveHub();
     }
     if (H.phase === "lobby") {
       lobbyAll();
-      // Schnelles Spiel: alle Erwarteten da → sofort los
-      if (H.opts.quick && H.seats.filter((x, q) => x && online(q)).length >= H.opts.quick.expect) await startGame();
+      // Schnelles Spiel: alle Eintrittskarten eingelöst und verbunden → sofort los
+      if (H.opts.quick && H.seats.filter((x, q) => x && online(q)).length >= H.opts.quick.tickets.length) await startGame();
       return;
     }
     const r = await getRoom(); if (!r) return;
@@ -226,14 +258,17 @@ export async function createHub(env) {
     return startGame();
   }
   async function startGame() {
-    if (H.phase !== "lobby") return;
+    if (H.phase !== "lobby" || starting) return;
+    starting = true;
+    try { await startInner(); } finally { starting = false; }
+  }
+  async function startInner() {
     const o = H.opts; let b = 0;
     // wer in der Lobby nicht mehr verbunden ist, wird durch einen Bot ersetzt (sonst spielte Auto-Play die ganze Partie)
     H.seats = H.seats.map((x, q) => (x && online(q) ? x : null));
     const players = H.seats.map(x => (x ? { name: x.name, bot: false } : { name: "Bot " + BOT_NAMES[b++], bot: o.bot }));
     H.cfg = { ...buildConfig(o.mode, { players, matchTime: o.matchTime, house: o.house, specials: o.specials }), snap: true };
     H.seeds = H.seeds.map((x, q) => (H.seats[q] ? x || randomHex(8) : null));
-    H.chips = o.quick ? H.seats.map(x => (x ? x.chips || 0 : null)) : null;     // Guthaben je Mensch (Bots: null = unbegrenzt)
     // Partie-Seed: geheimer Server-Seed (vorher als Fingerabdruck gezeigt) + Seeds aller Menschen
     H.seed = await sha256Hex(`${H.serverSeed}:${H.seeds.filter(Boolean).join(",")}:1`);
     H.turnTime = 15; H.phase = "play"; H.touched = env.now();

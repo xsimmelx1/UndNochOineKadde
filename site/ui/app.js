@@ -14,7 +14,7 @@ import { buildDeck, KIND_NAMES, KIND_HELP, cardPoints, COLOR_NAMES, isWild } fro
 import { cardSvg, LOGO_SVG, PAL, installDefs, shapeSvg, setBack, backSvg } from "./cardart.js";
 import { COSMETICS, MAT_COLORS, FACES, faceSeed, lookOf, unlockedSet, newlyUnlocked, isUnlocked, KIND_NAMES as COS_NAMES } from "../engine/cosmetics.js";
 import { startTable, stopTable, rulesHtml, tableState, tableClock, tableSave, warmCards } from "./table.js";
-import { onlinePage, onlineTable, onlineReady, onlineSaved, onlineRejoin, onlineAway, onlineQuick } from "./online.js";
+import { onlinePage, onlineTable, onlineReady, onlineSaved, onlineRejoin, onlineAway, onlineQuick, onlineRoute } from "./online.js";
 import * as store from "./store.js";
 import * as fx from "./fx.js";
 import * as modal from "./modal.js";
@@ -97,6 +97,7 @@ function pageLayout(s) {
 const backLink = `<button class="back" data-go="lobby">‹ Zurück</button>`;
 // Hilfen für ausgelagerte Seiten (online.js)
 const ui = { screen: (...a) => screen(...a), topbar: (...a) => topbar(...a), go: r => go(r), esc, backLink, fmt, get P() { return P; },
+  replace: r => { history.replaceState(null, "", "#" + r); route(); },        // ohne neuen Verlaufseintrag (Zurück führt nicht an den alten Tisch)
   level: () => lvl().level, onlineBegin: (...a) => onlineBegin(...a), onlineSettle: (...a) => onlineSettle(...a) };
 let saveWarned = false;
 function save() { if (store.save()) { saveWarned = false; return; } if (!saveWarned) { saveWarned = true; fx.toast("Speichern im Browser nicht möglich – Spielstand geht beim Schließen verloren.", 5000); } }
@@ -127,7 +128,8 @@ setSound(P.settings.sound); fx.setSpeed(P.settings.speed);
 function route() {
   if (pendingResult) { const d = pendingResult; pendingResult = null; stopTable(); modal.close(); results(d); return; }
   const r = (location.hash || "#lobby").slice(1);
-  if (r !== "tisch") { stopTable(); modal.close(); }
+  if (r !== "tisch") { stopTable(); modal.close(); tischPushed = false; }
+  onlineRoute(r);                                         // Online-Zustand aufräumen, wenn man die Online-Seiten verlässt
   if (r.startsWith("raetsel-")) return puzzleView(r.slice(8));
   if (r === "sammlung") return collection();
   if (r === "online" || r.startsWith("online-")) return onlinePage(ui, r.slice(6));
@@ -526,11 +528,13 @@ function onlineHero() {
 // Einsatz gilt ab dem Start der Partie: wer verlässt oder nicht zurückkommt, zahlt den Höchstverlust (wie Aufgeben offline)
 function onlineBegin({ code, stake, mode }) {
   if (!stake || P.onlinePending?.code === code) return;
+  // eine andere Partie war noch offen (sollte die Online-Seite verhindern): zählt wie Verlassen – nie einfach überschreiben
+  if (P.onlinePending) onlineSettle({ code: P.onlinePending.code, left: true });
   P.onlinePending = { code, stake, mode, at: Date.now() }; save();
 }
-// Abrechnung nach denselben Regeln wie offline (settle, Trophäen, EXP). chips: gemeldete Guthaben aller Plätze
-// (Bots null) – so rechnen alle Geräte gleich. Liefert die Zusammenfassung oder null (schon abgerechnet).
-function onlineSettle({ code, s = null, me = 0, chips = null, left = false }) {
+// Abrechnung nach denselben Regeln wie offline (settle, Trophäen, EXP). levels: Bot-Stufe je Platz (Mensch null) aus
+// der Startnachricht. Liefert die Zusammenfassung oder null (schon abgerechnet).
+function onlineSettle({ code, s = null, me = 0, levels = null, left = false }) {
   const p = P.onlinePending; if (!p || p.code !== code) return null;
   P.onlinePending = null;
   const t = QUICK_TABLES.find(x => x.m === p.stake); if (!t) { save(); return null; }
@@ -539,7 +543,8 @@ function onlineSettle({ code, s = null, me = 0, chips = null, left = false }) {
   if (left || !s) delta = -Math.min(maxLoss(t), before);
   else {
     const points = s.hands.map((_, q) => handPoints(s, q));
-    const st = settle({ ranking: s.ranking, points, table: t, balances: s.hands.map((_, q) => (chips?.[q] == null ? Infinity : chips[q])), teams: s.cfg.teams, teamOf: q => team(s, q) });
+    // Guthaben meldet niemand: für jeden Menschen der Höchstverlust (deckt der Mindestbestand), Bots unbegrenzt – so rechnen alle Geräte gleich
+    const st = settle({ ranking: s.ranking, points, table: t, balances: s.hands.map((_, q) => (levels?.[q] ? Infinity : maxLoss(t))), teams: s.cfg.teams, teamOf: q => team(s, q) });
     delta = st.delta[me]; fee0 = st.fee[me]; place = s.ranking.indexOf(me); teamWon = teams ? s.winTeam === team(s, me) : null;
     gain = expFor({ place, n, teams, teamWon });
   }
@@ -921,7 +926,7 @@ function settings() {
     <input type="file" id="file" accept="application/json,.json" hidden>
     <h3>Über UNOK</h3><p><b>Datenschutz:</b> UNOK sammelt keine Daten, hat keine Werbung und kein Tracking. Es gibt kein Konto. Der Spielstand bleibt im Speicher dieses Browsers bzw. dieser App.</p>
     <p><b>Lizenzen:</b> Eigener Code und eigene Grafik. Schrift „Fredoka“ unter SIL Open Font License 1.1. Klänge: Aufnahmen von Kenney (kenney.nl) unter CC0.</p><p><button class="btn ghost small" data-lic>Lizenztexte anzeigen</button></p>
-    <p class="note">UNOK – UndNochOineKadde · Version 0.29.0</p>`);
+    <p class="note">UNOK – UndNochOineKadde · Version 0.29.1</p>`);
   s.querySelector("[data-lic]").onclick = async () => {
     let txt = "";
     for (const f of ["assets/LIZENZEN.txt", "assets/fonts/OFL.txt"]) { try { txt += (await (await fetch(f)).text()) + "\n\n"; } catch { /* offline ohne Cache */ } }

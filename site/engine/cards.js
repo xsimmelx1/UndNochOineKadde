@@ -1,6 +1,5 @@
 // Karten und Decks – reine Daten, keine Logik mit Zufall.
 // Farben: 0 Rot (Kreis), 1 Gelb (Dreieck), 2 Grün (Quadrat), 3 Blau (Stern); -1 = schwarz (Joker-Familie)
-export const COLORS = ["rot", "gelb", "gruen", "blau"];
 export const COLOR_NAMES = ["Rot", "Gelb", "Grün", "Blau"];
 
 // Kartenarten. Farbig: n (Zahl), d2 (+2), skip, rev, clear (Farbräumer), dclear (Doppelräumer, Haupt- + Zweitfarbe),

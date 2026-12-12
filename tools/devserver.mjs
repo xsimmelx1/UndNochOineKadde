@@ -55,7 +55,7 @@ function frame(text) {
   return Buffer.concat([head, b]);
 }
 function wsConn(sock, R) {
-  let buf = Buffer.alloc(0), meta = {};
+  let buf = Buffer.alloc(0), meta = { at: Date.now() };          // wie worker.js: Zeitpunkt der Verbindung
   const c = {
     closed: false,
     get meta() { return meta; }, set meta(v) { meta = v || {}; },
@@ -104,8 +104,10 @@ server.on("upgrade", async (req, sock) => {
   const path = new URL(req.url, "http://x").pathname, m = path.match(/^\/api\/rooms\/([A-Z0-9]{5})\/ws$/);
   const R = path === "/api/match/ws" ? M : m && await roomFor(m[1], false);
   if (!R || !R.hub.exists) { sock.end("HTTP/1.1 404 Not Found\r\n\r\n"); return; }
+  if (R === M && !M.hub.canAccept()) { sock.end("HTTP/1.1 503 Service Unavailable\r\n\r\n"); return; }
   const acc = createHash("sha1").update(req.headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
   sock.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${acc}\r\n\r\n`);
   wsConn(sock, R);
+  R.chain = R.chain.then(() => R.hub.opened?.()).catch(e => console.error(e));
 });
 server.listen(port, "127.0.0.1", () => console.log("http://127.0.0.1:" + port));

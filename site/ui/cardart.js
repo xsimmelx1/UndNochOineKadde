@@ -1,6 +1,6 @@
 // Eigenes Kartendesign als SVG. Jede Farbe hat zusätzlich eine eigene Form (Kreis, Dreieck, Quadrat, Stern),
 // damit das Spiel auch bei Farbsehschwäche lesbar ist.
-import { COLOR_NAMES, KIND_NAMES, cardLabel } from "../engine/cards.js";
+import { cardLabel } from "../engine/cards.js";
 
 export const PAL = [
   { a: "#ff6b6b", b: "#d92f3a", d: "#8f1520" },   // Rot
@@ -154,5 +154,3 @@ export function setBack(k) { BACK_KEY = BACK_STYLES[k] ? k : "klassik"; BACK_SVG
 export const LOGO_SVG = (size = 64) => `<svg width="${size}" height="${size}" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><g stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="9" transform="translate(50 50)">
 <path d="M-28 -34L0 -19L28 -34" stroke="${PAL[0].b}"/><path d="M-28 -14L0 1L28 -14" stroke="${PAL[1].b}"/><path d="M-28 6L0 21L28 6" stroke="${PAL[2].b}"/><path d="M-28 26L0 41L28 26" stroke="${PAL[3].b}"/></g></svg>`;
 
-export const colorName = i => COLOR_NAMES[i];
-export const kindName = k => KIND_NAMES[k];

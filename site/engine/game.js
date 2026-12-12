@@ -257,7 +257,6 @@ function finish(s, ev, winner, reason) {
   s.winTeam = winTeam;
   ev.push({ e: "end", ranking, points: pts, winner: s.winner, winTeam, reason });
 }
-export function finishByTime(s) { const ev = []; finish(s, ev, -1, "time"); return ev; }
 
 // ---------- Aktionen ----------
 export function apply(s, a) {

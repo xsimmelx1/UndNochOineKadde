@@ -43,7 +43,7 @@ try {
   check(await until(() => b.q(`document.querySelectorAll(".qs.on").length === 2`), 5000), "Suche zeigt 2 von 4 gefunden");
   if (SHOT) await b.shot(SHOT + "/quick-suche.png");
   check(await until(() => NF.state === "matched", 20000), "nach der Wartezeit gefunden");
-  N = connectRoom({ base: BASE, code: NF.code, name: "Nils", chips: 777 });
+  N = connectRoom({ base: BASE, code: NF.code, name: "Nils", ticket: NF.ticket });
   check(await until(() => b.q(`location.hash === "#tisch" && document.querySelectorAll("#hand .c").length > 0`), 20000), "Raum startet von selbst, Browser am Tisch");
   await until(() => N.link, 5000);
   const cl = createClient({ cfg: N.start.cfg }); let wait = false;
@@ -59,24 +59,39 @@ try {
   const done = await until(async () => { if (await b.q(`!!document.querySelector(".oresult")`)) return true; await step(); return false; }, 400000);
   check(done, "Partie zu Ende, Ergebnisseite");
   await until(() => N.final, 5000);
-  const s = N.final, me = 1 - N.you, chips = N.start.chips;     // Browser-Platz: der andere Mensch
+  const s = N.final, lv = N.start.levels;                        // Browser-Platz: der andere Mensch
   const bSeat = N.start.levels.findIndex((x, q) => !x && q !== N.you);
-  const st = settle({ ranking: s.ranking, points: s.hands.map((_, q) => handPoints(s, q)), table: QUICK_TABLES[0], balances: s.hands.map((_, q) => (chips[q] == null ? Infinity : chips[q])), teams: s.cfg.teams, teamOf: q => team(s, q) });
+  const st = settle({ ranking: s.ranking, points: s.hands.map((_, q) => handPoints(s, q)), table: QUICK_TABLES[0], balances: s.hands.map((_, q) => (lv[q] ? Infinity : maxLoss(QUICK_TABLES[0]))), teams: s.cfg.teams, teamOf: q => team(s, q) });
   const p1 = await prof();
   const shown = await b.q(`document.querySelector(".gain span:last-child")?.textContent || ""`);
   console.log("   Abrechnung Browser-Platz", bSeat, "delta", st.delta[bSeat], "· angezeigt", shown, "· Chips", p1.wallet.chips, "· Trophäen", p1.trophies.cur);
-  check(chips[bSeat] === 3000 && chips[N.you] === 777, "Server kennt beide Guthaben");
+  check(N.start.chips === undefined && lv.filter(x => !x).length === 2, "zwei Menschen, kein Guthaben im Protokoll");
   check(p1.wallet.chips >= 3000 + st.delta[bSeat] && p1.onlinePending === null, "Chips nach Abrechnung (plus evtl. Belohnungen), Einsatz erledigt");
   check(shown.replace(/[^\d-]/g, "") === String(st.delta[bSeat]), "Ergebnisseite zeigt dieselbe Abrechnung");
   if (SHOT) await b.shot(SHOT + "/quick-ergebnis.png");
   N.close(); N = null;
+  // Zurück im Browser: nicht an den fertigen Tisch; „#tisch“ öffnet die beendete Partie nicht wieder
+  await b.q(`history.back(); true`); await sleep(800);
+  check(await b.q(`location.hash !== "#tisch" && !document.querySelector("#hand")`), "Zurück führt nicht an den fertigen Tisch (" + await b.q(`location.hash`) + ")");
+  await b.q(`location.hash = "#tisch"; true`); await sleep(1000);
+  check(await b.q(`location.hash === "#lobby" && !document.querySelector("#hand")`), "beendete Online-Partie öffnet sich nicht wieder");
+  const chipsAfter1 = (await prof()).wallet.chips;
+  check(chipsAfter1 === p1.wallet.chips, "keine zweite Abrechnung");
 
   // 2) allein suchen → Bots → verlassen
   const c0 = (await prof()).wallet.chips;
-  await b.q(`[...document.querySelectorAll("button")].find(x => /Nochmal/.test(x.textContent)).click(); true`);
-  check(await until(() => b.q(`location.hash === "#tisch" && document.querySelectorAll("#hand .c").length > 0`), 35000), "„Nochmal“: allein gesucht, nach 15 s mit Bots am Tisch");
-  const lv = await b.q(`[...document.querySelectorAll(".seat .badge")].map(x => x.textContent)`);
-  check(lv.length === 3 && lv.every(x => /Bot/.test(x)), "drei Bots, als Bot markiert " + JSON.stringify(lv));
+  await b.q(`document.querySelector(".onlinehero [data-quick='grund']").click(); true`); await sleep(600);
+  await b.q(`document.querySelector("[data-find]").click(); true`);
+  check(await until(() => b.q(`location.hash === "#tisch" && document.querySelectorAll("#hand .c").length > 0`), 35000), "allein gesucht, nach 15 s mit Bots am Tisch");
+  const badges = await b.q(`[...document.querySelectorAll(".seat .badge")].map(x => x.textContent)`);
+  check(badges.length === 3 && badges.every(x => /Bot/.test(x)), "drei Bots, als Bot markiert " + JSON.stringify(badges));
+  // während der Einsatz läuft: keine neue Suche, Einladung verlässt die Partie nicht still
+  await b.q(`location.hash = "#online"; true`); await sleep(800);
+  check(await b.q(`!document.querySelector("[data-find]:not([disabled])") && /läuft|Erst die laufende Partie/.test(document.body.innerText)`), "keine neue Suche, solange der Einsatz läuft");
+  await b.q(`location.hash = "#online-ABCDE"; true`); await sleep(800);
+  check(await b.q(`/noch eine Online-Partie/.test(document.body.innerText)`), "Einladung: Hinweis statt still verlassen");
+  await b.q(`document.querySelector("[data-back]").click(); true`);
+  check(await until(() => b.q(`location.hash === "#tisch" && document.querySelectorAll("#hand .c").length > 0`), 8000), "zurück an den Tisch");
   await sleep(1500);
   await b.q(`document.querySelector("#tMenu").click(); true`); await sleep(500);
   await b.q(`document.querySelector('#modal [data-m="resign"]').click(); true`); await sleep(500);

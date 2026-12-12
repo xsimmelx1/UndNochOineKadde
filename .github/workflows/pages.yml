@@ -24,7 +24,8 @@ jobs:
       - name: Tests
         run: |
           node tools/syntaxcheck.mjs
-          node --test tools/rules.test.mjs tools/economy.test.mjs
+          # alle schnellen Tests (online.test spielt in Echtzeit gegen den Testserver – nur lokal)
+          node --test $(ls tools/*.test.mjs | grep -v online.test)
       - name: Seite zusammenstellen (ohne Entwicklerseiten)
         run: |
           cp -r site _site

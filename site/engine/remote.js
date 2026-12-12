@@ -6,7 +6,10 @@ import { newGame, apply } from "./game.js";
 import { sha256Hex } from "./rng.js";
 import { sanitize } from "./room.js";
 
-const FINAL = new Set([4000, 4001, 4002, 4003, 4004]);       // Raum zu, anderswo verbunden, voll, läuft schon, unbekannt
+// Protokoll-Version dieser App (der Server nimmt ab server/hub.js MIN_PROTOCOL) – erhöhen, wenn sich Regeln/Nachrichten ändern
+export const PROTOCOL = 2;
+// Raum zu, anderswo verbunden, voll, läuft schon, unbekannt, App zu alt, kein Zutritt, zu viele Nachrichten
+const FINAL = new Set([4000, 4001, 4002, 4003, 4004, 4006, 4007, 4008]);
 
 export async function createRoomOnServer(base, opts) {
   const r = await fetch(base.replace(/\/$/, "") + "/api/rooms", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(opts) });
@@ -15,30 +18,30 @@ export async function createRoomOnServer(base, opts) {
   return d;                                                  // { ok, code, commit }
 }
 
-// „Schnelles Spiel“: beim Matchmaker suchen. Meldet { t: "wait", n, size, startAt } und am Ende { t: "match", code }
+// „Schnelles Spiel“: beim Matchmaker suchen. Meldet { t: "wait", n, size, startAt } und am Ende { t: "match", code, ticket }
 // oder { t: "fail", why }. cancel() bricht ab.
 export function findMatch({ base, mode, m, WS = globalThis.WebSocket }) {
   const url = base.replace(/^http/, "ws").replace(/\/$/, "") + "/api/match/ws";
   const subs = new Set(); let done = false, ws;
   const tell = x => { for (const f of [...subs]) try { f(x); } catch (e) { console.error(e); } };
   const F = {
-    state: "searching", wait: null, code: null,
+    state: "searching", wait: null, code: null, ticket: null,
     on(f) { subs.add(f); return () => subs.delete(f); },
     cancel() { if (done) return; done = true; F.state = "cancelled"; try { ws.send(JSON.stringify({ t: "cancel" })); ws.close(1000); } catch { } },
   };
   try { ws = new WS(url); } catch { done = true; F.state = "failed"; setTimeout(() => tell({ t: "fail", why: "Server" })); return F; }
-  ws.onopen = () => ws.send(JSON.stringify({ t: "find", mode, m }));
+  ws.onopen = () => ws.send(JSON.stringify({ t: "find", v: PROTOCOL, mode, m }));
   ws.onmessage = ev => {
     let x; try { x = JSON.parse(ev.data); } catch { return; }
     if (x.t === "wait") { F.wait = x; tell(x); }
-    else if (x.t === "match" && !done) { done = true; F.state = "matched"; F.code = x.code; tell(x); }
+    else if (x.t === "match" && !done) { done = true; F.state = "matched"; F.code = x.code; F.ticket = x.ticket; tell(x); }
     else if (x.t === "err" && !done) { done = true; F.state = "failed"; tell({ t: "fail", why: x.why }); }
   };
   ws.onclose = () => { if (!done) { done = true; F.state = "failed"; tell({ t: "fail", why: "Verbindung" }); } };
   return F;
 }
 
-export function connectRoom({ base, code, name, token = null, seed = null, chips = null, WS = globalThis.WebSocket }) {
+export function connectRoom({ base, code, name, token = null, seed = null, ticket = null, WS = globalThis.WebSocket }) {
   const url = base.replace(/^http/, "ws").replace(/\/$/, "") + `/api/rooms/${code}/ws`;
   const subs = new Set(), tableSubs = new Set();
   let ws = null, tries = 0, closedByUs = false, retry = null, everOpen = false, seedSent = false;
@@ -93,14 +96,18 @@ export function connectRoom({ base, code, name, token = null, seed = null, chips
       for (const a of end.log) { if (a.t !== "lapse" && a.t !== "timeup" && !sanitize(s, a.p, a)) legalOk = false; apply(s, a); }
       const mine = seed == null || end.playerSeeds[R.you] === seed;
       R.final = s; R.verified = okCommit && okSeed && legalOk && s.finished && mine;
-    } catch (e) { console.error(e); R.verified = false; }
+    } catch (e) {
+      console.error(e); R.verified = false;
+      // Nachrechnen ging nicht (z. B. ohne crypto.subtle): Endstand trotzdem aus dem Protokoll, damit die Partie abschließt
+      try { const { s } = newGame({ ...R.start.cfg, snap: false }, end.seed); for (const a of end.log) apply(s, a); if (s.finished) R.final = s; } catch { /* bleibt offen */ }
+    }
     tell({ t: "verified", ok: R.verified });
   }
 
   function connect() {
     R.state = R.start ? "play" : "connecting";
     try { ws = new WS(url); } catch (e) { R.error = "Verbindung"; R.state = "error"; tell({ t: "state" }); return; }
-    ws.onopen = () => { everOpen = true; ws.send(JSON.stringify({ t: "hello", name, token: R.token, ...(chips != null ? { chips } : {}) })); };
+    ws.onopen = () => { everOpen = true; ws.send(JSON.stringify({ t: "hello", v: PROTOCOL, name, token: R.token, ...(ticket && !R.token ? { ticket } : {}) })); };
     ws.onmessage = ev => {
       let m; try { m = JSON.parse(ev.data); } catch { return; }
       tries = 0;                                             // erst eine Antwort zählt als gelungene Verbindung
@@ -125,7 +132,8 @@ export function connectRoom({ base, code, name, token = null, seed = null, chips
     ws.onclose = ev => {
       ws = null;
       if (closedByUs) return;
-      if (FINAL.has(ev.code) || R.state === "done") { R.state = R.state === "done" ? "done" : "closed"; R.error ??= ev.reason || "geschlossen"; tell({ t: "state" }); return; }
+      // „voll“ trifft nur neue Plätze – mit Schlüssel weiter versuchen
+      if ((FINAL.has(ev.code) && !(ev.code === 4002 && R.token)) || R.state === "done") { R.state = R.state === "done" ? "done" : "closed"; R.error ??= ev.reason || "geschlossen"; tell({ t: "state" }); return; }
       // nie verbunden (Raum unbekannt, Server nicht da): nach drei Versuchen aufgeben
       if (!everOpen && tries >= 2) { R.state = "closed"; R.error ??= "nicht erreichbar"; tell({ t: "state" }); return; }
       // lange keine Antwort mehr (Raum gelöscht, Server weg): aufgeben statt ewig weiter zu versuchen

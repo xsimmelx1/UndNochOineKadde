@@ -77,7 +77,7 @@ test("Beitritt zu unbekanntem Raum und zu laufender Partie wird abgewiesen; Anle
   A.close();
 });
 
-test("Schnelles Spiel: zwei Suchende finden sich, Raum startet von selbst mit Einsatz und Guthaben, Partie bis zum Ende", { timeout: 240000 }, async () => {
+test("Schnelles Spiel: zwei Suchende finden sich, Raum startet von selbst mit Einsatz, nur mit Eintrittskarte, Partie bis zum Ende", { timeout: 240000 }, async () => {
   const F1 = findMatch({ base: BASE, mode: "grund", m: 4 }); await sleep(300);
   const F2 = findMatch({ base: BASE, mode: "grund", m: 4 });
   const other = findMatch({ base: BASE, mode: "paar", m: 4 });       // andere Schlange
@@ -86,11 +86,14 @@ test("Schnelles Spiel: zwei Suchende finden sich, Raum startet von selbst mit Ei
   await until(() => F1.state === "matched" && F2.state === "matched", 20000);
   assert.equal(F1.code, F2.code);
   other.cancel();
-  const A = connectRoom({ base: BASE, code: F1.code, name: "Anna", chips: 900 });
-  const B = connectRoom({ base: BASE, code: F2.code, name: "Ben", chips: 50 });
+  assert.ok(F1.ticket && F2.ticket && F1.ticket !== F2.ticket, "je eine Eintrittskarte");
+  // nur mit dem Code (ohne Karte) kommt niemand hinein
+  const X = connectRoom({ base: BASE, code: F1.code, name: "Fremd" });
+  await until(() => X.state === "closed", 5000); assert.equal(X.error, "kein Zutritt");
+  const A = connectRoom({ base: BASE, code: F1.code, name: "Anna", ticket: F1.ticket });
+  const B = connectRoom({ base: BASE, code: F2.code, name: "Ben", ticket: F2.ticket });
   await until(() => A.link && B.link, 8000);                          // ohne Startknopf
-  assert.equal(A.start.stake, 4);
-  assert.deepEqual(A.start.chips.filter(x => x != null).sort((a, b) => a - b), [50, 900]);
+  assert.equal(A.start.stake, 4); assert.equal(A.start.chips, undefined, "kein Guthaben im Protokoll");
   assert.equal(A.start.levels.filter(Boolean).length, 2, "zwei Bots füllen auf");
   seat(A); seat(B);
   await until(() => A.state === "done" && B.state === "done" && A.verified !== null && B.verified !== null, 200000);

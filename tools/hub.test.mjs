@@ -1,7 +1,8 @@
 // Online-Raum (server/hub.js) ohne Cloudflare: Speicher, Uhr, Wecker und Verbindungen sind nachgebaut.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createHub, checkOpts, LIMITS } from "../server/hub.js";
+import { createHub, checkOpts, LIMITS, MIN_PROTOCOL } from "../server/hub.js";
+import { PROTOCOL } from "../site/engine/remote.js";
 import { createClient } from "../site/engine/client.js";
 import { newGame, apply } from "../site/engine/game.js";
 import { sha256Hex } from "../site/engine/rng.js";
@@ -22,10 +23,10 @@ async function world() {
   W.store = store;
   W.hibernate = async () => { W.hub = await createHub(env); };
   W.connect = (name, extra = {}) => {
-    const c = { meta: {}, inbox: [], closed: false, name, send(m) { c.inbox.push(JSON.parse(JSON.stringify(m))); }, close(code) { c.closed = true; c.code = code; } };
+    const c = { meta: { at: W.t }, inbox: [], closed: false, name, send(m) { c.inbox.push(JSON.parse(JSON.stringify(m))); }, close(code) { c.closed = true; c.code = code; } };
     conns.push(c); return c;
   };
-  W.say = (c, m) => W.hub.message(c, m);
+  W.say = (c, m) => W.hub.message(c, m?.t === "hello" && !("v" in m) ? { ...m, v: PROTOCOL } : m);   // wie die App
   W.drop = async c => { c.closed = true; conns.splice(conns.indexOf(c), 1); await W.hub.close(c); };
   // Zeit vorspulen; fällige Wecker auslösen
   W.run = async ms => { const end = W.t + ms; while (W.alarm != null && W.alarm <= end) { W.t = Math.max(W.t, W.alarm); W.alarm = null; W.inAlarm = true; try { await W.hub.alarm(); } finally { W.inAlarm = false; } } W.t = end; };
@@ -272,29 +273,92 @@ test("Bots ziehen zügig, auch mit Cloudflares ganzen Millisekunden (Wecker nie 
   assert.ok(r.log.length >= n0 + 21, `Bots stehen: ${n0} → ${r.log.length}`);
 });
 
-test("Schnelles Spiel: startet von selbst, sobald alle Erwarteten da sind – mit Einsatz und Guthaben; kein Gastgeber-Start", async () => {
-  assert.equal(checkOpts({ mode: "grund", quick: { expect: 2, m: 3 } }).ok, false, "Einsatz nur aus der Liste");
-  assert.equal(checkOpts({ mode: "grund", quick: { expect: 5, m: 4 } }).ok, false, "höchstens n Erwartete");
+const TK = ["a".repeat(32), "b".repeat(32), "c".repeat(32)];
+test("Schnelles Spiel: startet von selbst, sobald alle Eintrittskarten eingelöst sind – mit Einsatz; kein Gastgeber-Start", async () => {
+  assert.equal(checkOpts({ mode: "grund", quick: { tickets: TK.slice(0, 2), m: 3 } }).ok, false, "Einsatz nur aus der Liste");
+  assert.equal(checkOpts({ mode: "grund", n: 2, quick: { tickets: TK, m: 4 } }).ok, false, "höchstens n Karten");
+  assert.equal(checkOpts({ mode: "grund", quick: { tickets: [TK[0], TK[0]], m: 4 } }).ok, false, "Karten verschieden");
+  assert.equal(checkOpts({ mode: "grund", quick: { tickets: ["xyz"], m: 4 } }).ok, false, "Karten-Format");
   const W = await world();
-  const r = await W.hub.init("QUICK", { mode: "grund", n: 4, quick: { expect: 2, m: 4 } }); assert.ok(r.ok);
-  const a = W.connect("Anna"); await W.say(a, { t: "hello", name: "Anna", chips: 1234.7 });
-  assert.equal(W.hub.phase, "lobby"); assert.ok(last(a, "lobby").quick);
+  const r = await W.hub.init("QUICK", { mode: "grund", n: 4, quick: { tickets: TK.slice(0, 2), m: 4 } }); assert.ok(r.ok);
+  const a = W.connect("Anna"); await W.say(a, { t: "hello", name: "Anna", ticket: TK[0] });
+  assert.equal(W.hub.phase, "lobby"); assert.equal(last(a, "lobby").quick.expect, 2);
   await W.say(a, { t: "start" }); assert.equal(W.hub.phase, "lobby"); assert.equal(last(a, "err").why, "startet von selbst");
-  const b = W.connect("Ben"); await W.say(b, { t: "hello", name: "Ben", chips: -50 });
+  // ohne oder mit falscher/schon benutzter Karte kein Platz – auch nicht mit dem Code (zweite Verbindung desselben Spielers)
+  for (const tk of [undefined, "f".repeat(32), TK[0]]) {
+    const x = W.connect("X"); await W.say(x, { t: "hello", name: "X", ...(tk ? { ticket: tk } : {}) });
+    assert.equal(x.code, 4007, "kein Zutritt " + tk); assert.equal(last(x, "err").why, "kein Zutritt");
+  }
+  assert.equal(W.hub.phase, "lobby", "keine fremden Plätze");
+  const b = W.connect("Ben"); await W.say(b, { t: "hello", name: "Ben", ticket: TK[1] });
   assert.equal(W.hub.phase, "play");
   const st = last(b, "start");
-  assert.equal(st.stake, 4); assert.deepEqual(st.chips, [1234, 0, null, null]); assert.deepEqual(st.levels.map(Boolean), [false, false, true, true]);
+  assert.equal(st.stake, 4); assert.equal(st.chips, undefined, "kein Guthaben im Protokoll"); assert.deepEqual(st.levels.map(Boolean), [false, false, true, true]);
   assert.ok(last(a, "ev") && last(b, "ev"));
 });
 
 test("Schnelles Spiel: Erwartete kommen nicht alle – nach der Wartezeit mit denen, die da sind; keiner da → Raum weg", async () => {
   const W = await world();
-  await W.hub.init("QUICK", { mode: "paar", n: 4, quick: { expect: 3, m: 1 } });
-  const a = W.connect("Anna"); await W.say(a, { t: "hello", name: "Anna", chips: 500 });
+  await W.hub.init("QUICK", { mode: "paar", n: 4, quick: { tickets: TK, m: 1 } });
+  const a = W.connect("Anna"); await W.say(a, { t: "hello", name: "Anna", ticket: TK[2] });
   await W.run(9000); assert.equal(W.hub.phase, "lobby");
   await W.run(1500); assert.equal(W.hub.phase, "play", "nach 10 s gestartet");
   assert.deepEqual(last(a, "start").levels.map(Boolean), [false, true, true, true]);
   const W2 = await world();
-  await W2.hub.init("LEER1", { mode: "grund", n: 4, quick: { expect: 2, m: 1 } });
+  await W2.hub.init("LEER1", { mode: "grund", n: 4, quick: { tickets: TK.slice(0, 2), m: 1 } });
+  const idle = W2.connect("nie hello");
   await W2.run(11000); assert.equal(W2.hub.exists, false); assert.equal(W2.alarm, null);
+  assert.equal(idle.code, 4000, "auch Verbindungen ohne Platz werden geschlossen");
 });
+
+test("Alte App (Protokoll zu alt) bekommt „Update“; Verbindungen ohne hello werden aufgeräumt und sperren niemanden aus", async () => {
+  assert.ok(PROTOCOL >= MIN_PROTOCOL, "aktuelle App passt zum Server");
+  const W = await world();
+  const [a, b] = await lobby(W, ["Anna", "Ben"], { mode: "grund", n: 2 });
+  const old = W.connect("Alt"); await W.hub.message(old, { t: "hello", name: "Alt" });
+  assert.equal(old.code, 4006); assert.equal(last(old, "err").why, "Update");
+  await W.say(a, { t: "start" }); assert.equal(W.hub.phase, "play");
+  const tokB = last(b, "start") && last(b, "lobby").token;
+  await W.drop(b);
+  const junk = []; for (let i = 0; i < LIMITS.extraConns + 3; i++) { junk.push(W.connect("leer")); await W.hub.opened(); }
+  const nb = W.connect("Neu"); await W.say(nb, { t: "hello", name: "Neu" });
+  assert.equal(nb.code, 4002, "neue Plätze: Grenze greift");
+  const b2 = W.connect("Ben"); await W.say(b2, { t: "hello", name: "Ben", token: tokB });
+  assert.ok(!b2.closed, "mit Schlüssel trotzdem zurück"); assert.ok(last(b2, "start"));
+  await W.run(11000);
+  assert.ok(junk.every(c => c.code === 4009), "ohne hello nach 10 s zu");
+  assert.ok(!a.closed && !b2.closed);
+});
+
+test("Dauerfeuer: Nachrichten-Eimer schließt die Verbindung; derselbe Seed wird nicht neu gespeichert", async () => {
+  const W = await world();
+  const [a] = await lobby(W, ["Anna"], { mode: "grund", n: 4 });
+  const w0 = W.writes;
+  for (let i = 0; i < 20; i++) await W.say(a, { t: "seed", seed: "0123456789abcdef" });
+  assert.equal(W.writes, w0, "unveränderter Seed: kein Schreiben");
+  for (let i = 0; i < 60 && !a.closed; i++) await W.say(a, { t: "say", text: "Uff!" });
+  assert.equal(a.code, 4008);
+  // mit Pausen (normales Spiel) nie
+  const W2 = await world(); const [b] = await lobby(W2, ["Ben"], { mode: "grund", n: 4 });
+  for (let i = 0; i < 200; i++) { W2.t += 200; await W2.say(b, { t: "say", text: "Uff!" }); }
+  assert.ok(!b.closed);
+});
+
+test("Zug nach Ablauf der Zugzeit zählt nicht (auch wenn der Wecker nachhinkt)", async () => {
+  const W = await world();
+  const cs = await lobby(W, ["Anna"], { mode: "grund", n: 2, bot: "leicht" });
+  await W.say(cs[0], { t: "start" });
+  const p = player(W, cs[0]); p.c = cs[0];
+  let a = null; for (let i = 0; i < 200 && !(a = p.step()); i++) await W.run(300);
+  assert.ok(a, "Anna ist dran");
+  const n0 = (await W.store.get("room")).log.length;
+  const alarm = W.alarm; W.alarm = null;                  // Wecker hinkt nach
+  W.t += last(cs[0], "ev").view.turnLeft + 1500 + 100;     // Zugzeit samt Kulanz gerade vorbei (Bot denkt noch)
+  await W.say(cs[0], { t: "act", a });
+  assert.ok(last(cs[0], "reject"), "verspäteter Zug abgewiesen");
+  assert.ok(cs[0].inbox.some(m => m.t === "ev" && m.ev.some(e => e.e === "timeout")), "Zeitablauf gemeldet");
+  assert.ok((await W.store.get("room")).log.length > n0, "Auto-Zug statt des verspäteten");
+  void alarm;
+});
+
+

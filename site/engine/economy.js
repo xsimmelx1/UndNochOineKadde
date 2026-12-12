@@ -22,9 +22,13 @@ export const LADDERS = {
     { m: 600, entry: 90000, level: 7 },
   ],
 };
-// Online „Schnelles Spiel“: Einsatz-Stufen aus der Grundspiel-Leiter (×1, ×4, ×20, ×80) – der Server kennt nur die
-// Multiplikatoren (server/hub.js QUICK_STAKES), abgerechnet wird auf jedem Gerät mit denselben Regeln (settle)
+// Online „Schnelles Spiel“: Einsatz-Stufen aus der Grundspiel-Leiter (×1, ×4, ×20, ×80) und Spielarten – eine Quelle für
+// App und Server (hub.js/matcher.js importieren sie). Abgerechnet wird auf jedem Gerät mit denselben Regeln (settle):
+// für jeden Menschen gilt der Höchstverlust als Guthaben (so rechnen alle gleich, ohne dass jemand sein Guthaben meldet);
+// das eigene echte Guthaben fällt danach höchstens auf 0.
 export const QUICK_TABLES = [1, 2, 4, 6].map(i => LADDERS.grund[i]);
+export const QUICK_STAKES = QUICK_TABLES.map(t => t.m);
+export const QUICK_MODES = ["grund", "paar"];
 // Comeback-Tisch: nur unter 100 Chips. ×20 ohne Gebühr; du verlierst höchstens, was du hast,
 // die Bots zahlen bis zum Deckel (400 je Platz) – ein Sieg bringt dich zurück an die Tische mit Einsatz.
 export const COMEBACK = { below: 100, m: 20, entry: 400, level: 1, noFee: true, comeback: true };

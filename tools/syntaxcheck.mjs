@@ -14,4 +14,14 @@ for (const f of walk(root)) {
 // doppelte Funktionsnamen je Datei (fremde Bibliotheken wie three.js ausgenommen)
 for (const f of walk(root).filter(f => f.endsWith(".js") && !f.includes("vendor"))) { const names = [...readFileSync(f, "utf8").matchAll(/^(?:export )?(?:async )?function (\w+)/gm)].map(m => m[1]);
   const dup = names.filter((x, i) => names.indexOf(x) !== i); if (dup.length) { bad++; console.log("Doppelte Funktion in " + f + ": " + dup.join(", ")); } }
+// Offline-Liste im Service Worker: jede App-Datei drin (sonst fehlt sie offline), jeder Eintrag existiert
+{
+  const sw = readFileSync(join(root, "sw.js"), "utf8");
+  const listed = new Set([...sw.matchAll(/"((?:ui|engine|vendor|assets)\/[^"]+|index\.html|manifest\.webmanifest)"/g)].map(m => m[1]));
+  for (const m of sw.matchAll(/\[([^\]]*)\]\.map\(n => `assets\/sfx\/\$\{n\}\.mp3`\)/g)) for (const x of m[1].matchAll(/"(\w+)"/g)) listed.add(`assets/sfx/${x[1]}.mp3`);
+  const rel = f => f.slice(root.length).replace(/\\/g, "/").replace(/^\//, "");
+  const app = walk(root).map(rel).filter(f => /^(ui|engine)\/.*\.js$/.test(f) && f !== "engine/runner.js");   // runner.js: nur Tests
+  for (const f of app) if (!listed.has(f)) { bad++; console.log("sw.js: fehlt in der Offline-Liste: " + f); }
+  for (const f of listed) { try { statSync(join(root, f)); } catch { bad++; console.log("sw.js: Datei gibt es nicht: " + f); } }
+}
 console.log(n + " Dateien/Skripte geprüft, " + bad + " Fehler"); process.exit(bad ? 1 : 0);

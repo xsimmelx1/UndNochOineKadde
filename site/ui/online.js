@@ -6,7 +6,7 @@ import { MODES } from "../engine/modes.js";
 import { handPoints, team } from "../engine/game.js";
 import { randomHex } from "../engine/rng.js";
 import { faceSeed, lookOf } from "../engine/cosmetics.js";
-import { QUICK_TABLES, maxLoss } from "../engine/economy.js";
+import { QUICK_TABLES, QUICK_MODES as QUICK_KEYS, maxLoss } from "../engine/economy.js";
 import { createRoomOnServer, connectRoom, findMatch } from "../engine/remote.js";
 import { startTable, stopTable, rulesHtml, tableState } from "./table.js";
 import * as modal from "./modal.js";
@@ -17,7 +17,8 @@ const KEY = "fk:online", QKEY = "fk:quick", FRESH = 3 * 3600e3;
 export const serverUrl = () => localStorage.getItem("fk:server") || (location.port === "8766" ? location.origin : SERVER_DEFAULT);
 export const onlineReady = () => !!serverUrl();
 const ONLINE_MODES = ["grund", "doppel", "paar", "startwahl", "eskalation", "nachbar", "ueberleben", "labor"].filter(k => MODES[k]);
-const QUICK_MODES = [["grund", "Jeder gegen jeden", "4 Spieler"], ["paar", "2 gegen 2", "mit Partner gegenüber"]];
+const QUICK_LABEL = { grund: ["Jeder gegen jeden", "4 Spieler"], paar: ["2 gegen 2", "mit Partner gegenüber"] };
+const QUICK_MODES = QUICK_KEYS.map(k => [k, ...(QUICK_LABEL[k] || [MODES[k].name, MODES[k].short])]);   // Liste wie der Matchmaker
 
 let R = null, F = null, result = null, form = { mode: "grund", n: 4, matchTime: 0, bot: "mittel" }, tick = null;
 let quick = (() => { try { const q = JSON.parse(localStorage.getItem(QKEY)); return { mode: QUICK_MODES.some(x => x[0] === q?.mode) ? q.mode : "grund", m: QUICK_TABLES.some(t => t.m === q?.m) ? q.m : 1 }; } catch { return { mode: "grund", m: 1 }; } })();
@@ -36,45 +37,94 @@ export function onlineRejoin(ui) {
 export function onlineAway() { const sv = saved(); if (sv?.table) localStorage.setItem(KEY, JSON.stringify({ ...sv, table: false })); }
 const forget = () => localStorage.removeItem(KEY);
 const stopTick = () => { clearInterval(tick); tick = null; };
+// offener Einsatz aus einer Partie, deren Raum noch gemerkt ist (dann erst zu Ende spielen, keine neue Suche)
+const busyCode = ui => { const p = ui.P.onlinePending; return p && saved()?.code === p.code ? p.code : null; };
+// Router (app.js): wer die Online-Seiten und den Tisch verlässt, lässt Suche, Ergebnis und beendete Verbindung zurück
+export function onlineRoute(r) {
+  if (r === "tisch" || r === "online" || r.startsWith("online-")) return;
+  stopTick();
+  if (F) { F.cancel(); F = null; }
+  result = null;
+  if (!R || R.state !== "reconnecting") { const nb = document.getElementById("netbar"); if (nb) nb.hidden = true; }
+  if (R && (R.ended || R.left || R.state === "closed" || R.state === "error")) { R.close(); R = null; }
+}
 
 // Verbindung aufbauen (neu oder zurück mit Schlüssel); ui: Hilfen aus app.js (screen, topbar, go, esc, backLink, P, …)
-function join(ui, code, token = null, seed = randomHex(8)) {
+function join(ui, code, token = null, seed = randomHex(8), ticket = null) {
   R?.close();
-  R = connectRoom({ base: serverUrl(), code, name: ui.P.name, token, seed, chips: ui.P.wallet.chips });
+  const r = R = connectRoom({ base: serverUrl(), code, name: ui.P.name, token, seed, ticket });
   R.seed = seed;
   R.on(m => {
+    if (R !== r) return;                                  // alte Verbindung (schon ersetzt)
     if (m.t === "lobby") remember();
     // Schnelles Spiel mit Einsatz: ab dem Start zählt der Einsatz (Verlassen = Höchstverlust)
     if (m.t === "start" && R.start?.stake) ui.onlineBegin({ code: R.code, stake: R.start.stake, mode: R.start.cfg.mode });
-    netBar(R.state === "reconnecting");
-    if (m.t === "verified" && result) { result.verified = R.verified; if (location.hash.startsWith("#online")) page(ui); return; }
+    // mitten in der Partie aufgegeben (lange keine Verbindung): Leiste mit „Neu verbinden“ statt still einzufrieren
+    netBar(R.state === "reconnecting" ? "wait" : R.state === "closed" && R.start && !R.ended && !R.left && tableState() ? "lost" : null, ui);
+    // Ende: Endstand ist nachgerechnet – war der Tisch schon fertig, jetzt abschließen
+    if (m.t === "verified") { if (R.ended && !result) finish(ui, R); if (location.hash.startsWith("#online")) page(ui); return; }
     // Partie beginnt: einmal an den Tisch holen (wer danach zurückgeht, kommt über „Zurück an den Tisch“ wieder hin)
     if ((R.state === "play" || R.state === "done") && R.view && R.link && !R.tableShown && !tableState()) { R.tableShown = true; remember(); stopTick(); ui.go("tisch"); }
     else if ((m.t === "lobby" || m.t === "state" || m.t === "err") && location.hash.startsWith("#online")) page(ui);
   });
   return R;
 }
-function netBar(on) {
+function netBar(kind, ui) {
   let el = document.getElementById("netbar");
   if (!el) { el = document.createElement("div"); el.id = "netbar"; el.className = "netbar"; el.setAttribute("role", "status"); document.body.appendChild(el); }
-  el.textContent = "Verbindung weg – verbinde neu…"; el.hidden = !on;
+  el.hidden = !kind; if (!kind) return;
+  if (kind === "wait") { el.textContent = "Verbindung weg – verbinde neu…"; return; }
+  el.innerHTML = `Keine Verbindung zum Server. <button class="btn small" data-re>Neu verbinden</button>`;
+  el.querySelector("[data-re]").onclick = () => { const sv = saved(); el.hidden = true; if (!sv) return; stopTable(); R = null; join(ui, sv.code, sv.token, sv.seed); ui.replace("online-" + sv.code); };
+}
+// Partie vorbei und Endstand da: abrechnen (einmal) und das Ergebnis merken
+function finish(ui, r) {
+  if (!r.final || r.finished) return;
+  const st = r.start; r.finished = true;
+  const money = st.stake ? ui.onlineSettle({ code: r.code, s: r.final, me: r.you, levels: st.levels }) : null;
+  result = { s: r.final, names: st.names, you: r.you, verified: r.verified, code: r.code, stake: st.stake, mode: st.cfg.mode, money };
+  forget();
 }
 
 // Seite „#online“ bzw. „#online-CODE“ (Einladungslink)
 export function onlinePage(ui, arg = "") {
   const code = arg.replace(/^-/, "").toUpperCase();
-  if (/^[A-Z0-9]{5}$/.test(code) && R?.code !== code) { const sv = saved(); join(ui, code, sv?.code === code ? sv.token : null, sv?.code === code ? sv.seed : undefined); }
+  if (/^[A-Z0-9]{5}$/.test(code) && R?.code !== code) {
+    const sv = saved(), busy = busyCode(ui) || (R?.start && !R.ended && !R.left && R.state !== "closed" ? R.code : null);
+    // Einladung, während eine eigene Partie läuft: nicht still verlassen (mit Einsatz wäre das der Höchstverlust)
+    if (busy && busy !== code) return busyPage(ui, busy);
+    if (F) { F.cancel(); F = null; }
+    result = null; join(ui, code, sv?.code === code ? sv.token : null, sv?.code === code ? sv.seed : undefined);
+  }
   page(ui);
+}
+function busyPage(ui, code) {
+  const s = ui.screen(`${ui.backLink}<h2>Online</h2><p>Du spielst gerade noch eine Online-Partie. Erst die zu Ende spielen (oder dort verlassen), dann kannst du einem anderen Raum beitreten.</p>
+    <button class="btn gold wide" data-back>Zurück in die Partie</button>`);
+  s.querySelector("[data-back]").onclick = () => { const sv = saved(); if (R?.code === code && R.link) return ui.go("tisch"); if (sv) { join(ui, sv.code, sv.token, sv.seed); ui.replace("online-" + sv.code); } };
 }
 function page(ui) {
   const { esc } = ui; ui.topbar(); stopTick();
   if (result) return resultPage(ui);
   if (F) return searchPage(ui);
-  if (!R || R.state === "closed" && !R.lobby) return startPage(ui);
+  if (R?.ended) {                                         // Tisch fertig, Endstand noch unterwegs
+    ui.screen(`<h2>Partie vorbei</h2><p role="status">Ergebnis wird geladen …</p>`);
+    return;
+  }
+  if (!R || R.state === "closed" && !R.lobby && !R.start) return startPage(ui);
   if (R.state === "closed" || R.state === "error") {
-    const why = { "voll": "Der Raum ist voll.", "läuft schon": "Die Partie in diesem Raum läuft schon.", "nicht erreichbar": "Raum nicht gefunden oder Server nicht erreichbar.", "Raum unbekannt": "Raum nicht gefunden." }[R.error] || "Die Verbindung wurde beendet.";
-    const s = ui.screen(`${ui.backLink}<h2>Online</h2><p>${esc(why)}</p><button class="btn wide" data-again>Zurück</button>`);
-    s.querySelector("[data-again]").onclick = () => { R = null; forget(); page(ui); };
+    const why = { "voll": "Der Raum ist voll.", "läuft schon": "Die Partie in diesem Raum läuft schon.", "nicht erreichbar": "Raum nicht gefunden oder Server nicht erreichbar.",
+      "Raum unbekannt": "Raum nicht gefunden.", "Update": "Diese App-Version ist zu alt für Online-Partien – bitte die App neu laden.",
+      "kein Zutritt": "Dieser Raum ist für ein Schnelles Spiel reserviert." }[R.error] || "Die Verbindung wurde beendet.";
+    // offener Einsatz für genau diesen Raum: nicht vergessen (sonst zählte es beim nächsten Start als verlassen) – nochmal versuchen
+    const mine = ui.P.onlinePending?.code === R.code && saved()?.code === R.code;
+    const s = ui.screen(`${ui.backLink}<h2>Online</h2><p>${esc(why)}</p>
+      ${mine ? `<p class="hint-s">Deine Partie mit Einsatz läuft auf dem Server weiter (ein Bot spielt für dich), bis du zurück bist.</p>
+        <button class="btn gold wide" data-retry>Nochmal verbinden</button><button class="btn red ghost wide" data-giveup>Partie verlassen</button>`
+        : `<button class="btn wide" data-again>Zurück</button>`}`);
+    s.querySelector("[data-again]")?.addEventListener("click", () => { R = null; forget(); page(ui); });
+    s.querySelector("[data-retry]")?.addEventListener("click", () => { const sv = saved(); join(ui, sv.code, sv.token, sv.seed); page(ui); });
+    s.querySelector("[data-giveup]")?.addEventListener("click", () => { const r = R; ui.onlineSettle({ code: r.code, left: true }); r.leave(); R = null; forget(); ui.go("lobby"); });
     return;
   }
   if (R.state === "play" || R.state === "done") {
@@ -92,22 +142,23 @@ const stakeOk = (ui, t) => ui.level() >= t.level && ui.P.wallet.chips >= t.entry
 function startPage(ui) {
   const { esc, fmt } = ui, sv = saved(), m = MODES[form.mode];
   if (!stakeOk(ui, QUICK_TABLES.find(t => t.m === quick.m))) quick.m = [...QUICK_TABLES].reverse().find(t => stakeOk(ui, t))?.m ?? quick.m;
-  const qt = QUICK_TABLES.find(t => t.m === quick.m), can = stakeOk(ui, qt);
-  const seg = (k, opts) => `<div class="seg" data-seg="${k}">${opts.map(([v, l]) => `<button class="${form[k] === v ? "sel" : ""}" data-v="${v}">${l}</button>`).join("")}</div>`;
+  const qt = QUICK_TABLES.find(t => t.m === quick.m), busy = busyCode(ui), can = stakeOk(ui, qt) && !busy;
+  const pr = on => `aria-pressed="${on}"`;
+  const seg = (k, opts) => `<div class="seg" data-seg="${k}">${opts.map(([v, l]) => `<button class="${form[k] === v ? "sel" : ""}" ${pr(form[k] === v)} data-v="${v}">${l}</button>`).join("")}</div>`;
   const s = ui.screen(`${ui.backLink}<h2>Online spielen</h2>
     ${sv ? `<button class="btn gold wide" data-back>Zurück in Raum ${esc(sv.code)}</button>` : ""}
     <section class="quickbox"><h3>Schnelles Spiel</h3>
-    <div class="qmodes">${QUICK_MODES.map(([k, nm, sub]) => `<button class="omode ${quick.mode === k ? "sel" : ""}" data-qmode="${k}"><b>${esc(nm)}</b><small>${esc(sub)}</small></button>`).join("")}</div>
+    <div class="qmodes">${QUICK_MODES.map(([k, nm, sub]) => `<button class="omode ${quick.mode === k ? "sel" : ""}" ${pr(quick.mode === k)} data-qmode="${k}"><b>${esc(nm)}</b><small>${esc(sub)}</small></button>`).join("")}</div>
     <h4 class="opt">Einsatz</h4>
-    <div class="stakes">${QUICK_TABLES.map(t => { const ok = stakeOk(ui, t); return `<button class="stake ${t.m === quick.m ? "sel" : ""} ${ok ? "" : "locked"}" data-stake="${t.m}" ${ok ? "" : "aria-disabled=\"true\""}><b>×${t.m}</b><small>${ui.level() < t.level ? `ab Level ${t.level}` : `ab ${fmt(t.entry)} Chips`}</small></button>`; }).join("")}</div>
+    <div class="stakes">${QUICK_TABLES.map(t => { const ok = stakeOk(ui, t); return `<button class="stake ${t.m === quick.m ? "sel" : ""} ${ok ? "" : "locked"}" ${pr(t.m === quick.m)} data-stake="${t.m}" ${ok ? "" : "aria-disabled=\"true\""}><b>×${t.m}</b><small>${ui.level() < t.level ? `ab Level ${t.level}` : `ab ${fmt(t.entry)} Chips`}</small></button>`; }).join("")}</div>
     <button class="btn green wide big" data-find ${can ? "" : "disabled"}>Spielen</button>
-    ${can ? "" : `<p class="hint-s">Zu wenig Chips für diesen Einsatz – wähle einen kleineren oder hol dir Nachschub in der Lobby.</p>`}
+    ${busy ? `<p class="hint-s">Erst die laufende Partie in Raum ${esc(busy)} zu Ende spielen.</p>` : can ? "" : `<p class="hint-s">Zu wenig Chips für diesen Einsatz – wähle einen kleineren oder hol dir Nachschub in der Lobby.</p>`}
     <p class="hint-s">Du spielst gegen Leute, die gerade auch suchen. Sind nach 15 Sekunden nicht genug da, übernehmen Bots die freien Plätze – am Tisch als Bot markiert.
     Abrechnung wie an den Tischen: Handpunkte × ${qt.m}${MODES[quick.mode].teams ? ", das Siegerteam teilt" : ""} · Verlust höchstens ${fmt(Math.min(maxLoss(qt), ui.P.wallet.chips))} Chips · Wer die Partie verlässt, zahlt den Höchstverlust.</p>
     </section>
     <section class="friendsbox"><h3>Mit Freunden</h3>
     <p class="hint-s">Raum anlegen, Code oder Link weitergeben – ohne Einsatz. Freie Plätze übernehmen Bots.</p>
-    <h4 class="opt">Spielart</h4><div class="online-modes">${ONLINE_MODES.map(k => `<button class="omode ${form.mode === k ? "sel" : ""}" data-mode="${k}"><b>${esc(MODES[k].name)}</b><small>${esc(MODES[k].short)}</small></button>`).join("")}</div>
+    <h4 class="opt">Spielart</h4><div class="online-modes">${ONLINE_MODES.map(k => `<button class="omode ${form.mode === k ? "sel" : ""}" ${pr(form.mode === k)} data-mode="${k}"><b>${esc(MODES[k].name)}</b><small>${esc(MODES[k].short)}</small></button>`).join("")}</div>
     ${m.teams ? "<p class=\"hint-s\">2 gegen 2 – immer vier Plätze.</p>" : `<h4 class="opt">Plätze</h4>${seg("n", [[2, "2"], [3, "3"], [4, "4"]])}`}
     ${m.noClock ? "" : `<h4 class="opt">Partie-Uhr</h4>${seg("matchTime", [[0, "Aus"], [180, "3 Min"], [300, "5 Min"]])}`}
     <h4 class="opt">Bots auf freien Plätzen</h4>${seg("bot", [["leicht", "Leicht"], ["mittel", "Mittel"], ["stark", "Stark"]])}
@@ -126,7 +177,7 @@ function startPage(ui) {
   s.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => { form.mode = b.dataset.mode; startPage(ui); });
   s.querySelectorAll("[data-seg]").forEach(g => g.querySelectorAll("[data-v]").forEach(b => b.onclick = () => {
     const k = g.dataset.seg; form[k] = k === "bot" ? b.dataset.v : +b.dataset.v;
-    g.querySelectorAll("[data-v]").forEach(x => x.classList.toggle("sel", x === b));
+    g.querySelectorAll("[data-v]").forEach(x => { x.classList.toggle("sel", x === b); x.setAttribute("aria-pressed", String(x === b)); });
   }));
   s.querySelector("[data-back]")?.addEventListener("click", () => join(ui, sv.code, sv.token, sv.seed) && page(ui));
   s.querySelector("[data-create]").onclick = async e => {
@@ -143,14 +194,19 @@ function startPage(ui) {
 // ---------- Schnelles Spiel: suchen ----------
 function startSearch(ui) {
   const t = QUICK_TABLES.find(x => x.m === quick.m);
-  if (!stakeOk(ui, t)) return page(ui);
+  if (!stakeOk(ui, t) || busyCode(ui)) return page(ui);
+  // offener Einsatz ohne gemerkten Raum (kommt nicht mehr zurück): zählt wie verlassen, bevor eine neue Partie beginnt
+  const p = ui.P.onlinePending; if (p) ui.onlineSettle({ code: p.code, left: true });
   R?.close(); R = null;
   const f = F = findMatch({ base: serverUrl(), mode: quick.mode, m: quick.m });
   f.mode = quick.mode; f.m = quick.m; f.t0 = Date.now();
   f.on(x => {
     if (F !== f) return;
-    if (x.t === "match") { F = null; join(ui, x.code); if (location.hash === "#online") page(ui); return; }   // sonst holt der Start an den Tisch
-    if (x.t === "fail") { F = null; page(ui); fx.toast(x.why === "voll" ? "Gerade zu viele Suchende – gleich nochmal." : "Server nicht erreichbar – gleich nochmal."); return; }
+    if (x.t === "match") { F = null; join(ui, x.code, null, undefined, x.ticket); if (location.hash === "#online") page(ui); return; }   // sonst holt der Start an den Tisch
+    if (x.t === "fail") {
+      F = null; if (location.hash !== "#online") return;
+      page(ui); fx.toast(x.why === "Update" ? "Diese App-Version ist zu alt – bitte neu laden." : x.why === "voll" ? "Gerade zu viele Suchende – gleich nochmal." : "Server nicht erreichbar – gleich nochmal."); return;
+    }
     if (location.hash === "#online") searchPage(ui);
   });
   page(ui);
@@ -159,15 +215,20 @@ function searchPage(ui) {
   const { esc } = ui, f = F, w = f.wait, size = w?.size || 4, n = w?.n || 1;
   const left = () => Math.max(0, Math.ceil(((w?.startAt || f.t0 + 15000) - Date.now()) / 1000));
   const s = ui.screen(`<h2>Schnelles Spiel</h2>
-    <div class="searching" role="status"><div class="spinner" aria-hidden="true"></div>
-      <p><b>Suche Mitspieler …</b></p>
-      <div class="qseats">${Array.from({ length: size }, (_, i) => `<span class="qs ${i < n ? "on" : ""}"></span>`).join("")}</div>
-      <p class="hint-s">${n} von ${size} gefunden · ${esc(QUICK_MODES.find(x => x[0] === f.mode)?.[1] || "")} · Einsatz ×${f.m}</p>
+    <div class="searching"><div class="spinner" aria-hidden="true"></div>
+      <div role="status"><p><b>Suche Mitspieler …</b></p>
+      <div class="qseats" aria-hidden="true">${Array.from({ length: size }, (_, i) => `<span class="qs ${i < n ? "on" : ""}"></span>`).join("")}</div>
+      <p class="hint-s">${n} von ${size} gefunden · ${esc(QUICK_MODES.find(x => x[0] === f.mode)?.[1] || "")} · Einsatz ×${f.m}</p></div>
       <p class="hint-s" id="qleft">Spätestens in ${left()} s geht es los – freie Plätze spielen Bots.</p></div>
     <button class="btn red ghost wide" data-cancel>Abbrechen</button>`);
   s.querySelector("[data-cancel]").onclick = () => { f.cancel(); F = null; page(ui); };
   stopTick();
-  tick = setInterval(() => { const el = document.getElementById("qleft"); if (!el || F !== f) return stopTick(); el.textContent = `Spätestens in ${left()} s geht es los – freie Plätze spielen Bots.`; }, 500);
+  tick = setInterval(() => {
+    const el = document.getElementById("qleft"); if (!el || F !== f) return stopTick();
+    // hängt die Verbindung (z. B. WLAN mit Anmeldeseite): nach 20 s über der Zeit aufgeben
+    if (Date.now() > (w?.startAt || f.t0 + 15000) + 20000) { stopTick(); f.cancel(); F = null; page(ui); fx.toast("Keine Antwort vom Server – gleich nochmal."); return; }
+    el.textContent = `Spätestens in ${left()} s geht es los – freie Plätze spielen Bots.`;
+  }, 500);
 }
 
 function lobbyPage(ui) {
@@ -205,7 +266,7 @@ function lobbyPage(ui) {
 
 // Am Tisch: von app.js über die Seite „tisch“ geöffnet, sobald die Partie läuft
 export function onlineTable(ui) {
-  if (!R?.link || !R.view || R.left) return false;
+  if (!R?.link || !R.view || R.left || R.ended) return false;   // beendete Partie nie wieder öffnen
   const st = R.start, P = ui.P, look = lookOf(P), m = MODES[st.cfg.mode];
   ui.topbar("none");
   startTable({
@@ -214,10 +275,11 @@ export function onlineTable(ui) {
     title: `Online · ${m.name}`, sub: st.stake ? `Einsatz ×${st.stake}` : `Raum ${R.code}`, settings: { ...P.settings, turnTime: 15 },
     leaveNote: st.stake ? `Mit Einsatz zählt das wie Aufgeben: du zahlst ${ui.fmt(Math.min(maxLoss(QUICK_TABLES.find(t => t.m === st.stake)), P.wallet.chips))} Chips.` : "",
     onEnd: async () => {
-      const r = R; for (let i = 0; i < 50 && !r.final; i++) await new Promise(f => setTimeout(f, 100));   // Endstand kommt mit „end“
-      if (!r.final) return;
-      const money = st.stake ? ui.onlineSettle({ code: r.code, s: r.final, me: r.you, chips: st.chips }) : null;
-      result = { s: r.final, names: st.names, you: r.you, verified: r.verified, code: r.code, stake: st.stake, mode: st.cfg.mode, money }; forget(); stopTable(); ui.go("online");
+      const r = R; if (!r || r.ended) return;            // nur einmal
+      r.ended = true;
+      for (let i = 0; i < 20 && !r.final; i++) await new Promise(f => setTimeout(f, 100));   // Endstand kommt mit „end“
+      finish(ui, r);                                      // sonst: „Ergebnis wird geladen“, abgeschlossen bei „verified“
+      if (R === r) ui.replace("online");                  // Zurück führt nicht an den fertigen Tisch
     },
     onLeave: () => {
       const r = R, money = st.stake ? ui.onlineSettle({ code: r.code, left: true }) : null;
@@ -246,4 +308,3 @@ function resultPage(ui) {
     if (again) { quick.mode = r.mode; startSearch(ui); } else page(ui);
   };
 }
-export const onlineVerified = () => result?.verified;

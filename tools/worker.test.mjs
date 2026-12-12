@@ -1,4 +1,5 @@
 // Cloudflare-Hülle (server/worker.js) mit nachgebautem Durable-Object-Zustand: Wege, Herkunft, Anlegen, Anhänge an WebSockets
+import { PROTOCOL } from "../site/engine/remote.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import worker, { GameRoom } from "../server/worker.js";
@@ -48,7 +49,7 @@ test("GameRoom: Platz steht im WebSocket-Anhang und übersteht das Schlafen (neu
   const { env, objs, ctxs } = fakeEnv();
   const d = await (await worker.fetch(req("/api/rooms", { method: "POST", body: JSON.stringify({ mode: "grund", n: 2 }) }), env)).json();
   const ctx = ctxs.get(d.code), a = fakeWs(); ctx.acceptWebSocket(a); a.serializeAttachment({});
-  await objs.get(d.code).webSocketMessage(a, JSON.stringify({ t: "hello", name: "Anna" }));
+  await objs.get(d.code).webSocketMessage(a, JSON.stringify({ t: "hello", v: PROTOCOL, name: "Anna" }));
   assert.equal(a.out.at(-1).t, "lobby"); assert.equal(a.deserializeAttachment().seat, 0);
   // schlafen: neues Objekt auf demselben Zustand
   const woke = new GameRoom(ctx, env);
@@ -61,7 +62,7 @@ test("GameRoom: Platz steht im WebSocket-Anhang und übersteht das Schlafen (neu
 
 test("Worker: Schnelles Spiel lässt sich nicht von außen anlegen; Matcher-Weg nur per WebSocket und eigener Herkunft", async () => {
   const { env, ctxs } = fakeEnv();
-  const d = await (await worker.fetch(req("/api/rooms", { method: "POST", body: JSON.stringify({ mode: "grund", n: 4, quick: { expect: 1, m: 80 } }) }), env)).json();
+  const d = await (await worker.fetch(req("/api/rooms", { method: "POST", body: JSON.stringify({ mode: "grund", n: 4, quick: { tickets: ["a".repeat(32)], m: 80 } }) }), env)).json();
   assert.ok(d.ok);
   assert.equal(ctxs.get(d.code).store.get("hub").opts.quick, null, "quick wurde entfernt");
   assert.equal((await worker.fetch(req("/api/match/ws"), env)).status, 426);
