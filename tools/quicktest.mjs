@@ -1,0 +1,97 @@
+// Schnelles Spiel im Browser (lokaler Testserver devserver.mjs mit Matchmaker, Port 8766):
+// 1) Startseite → „Schnelles Spiel“ ×1 → Suche; ein Node-Spieler sucht mit → Raum startet von selbst, Browser spielt
+//    bis zum Ende; Chips/Trophäen stimmen mit der Abrechnung, die der Node-Spieler für den Browser-Platz nachrechnet.
+// 2) Allein suchen → nach 15 s mit drei Bots → Partie verlassen (Hinweis auf den Einsatz) → Höchstverlust abgezogen.
+// 3) Offener Einsatz ohne Raum (App lange zu) → beim Start als verlassen abgerechnet.
+// Aufruf: node tools/quicktest.mjs   [SHOT=Ordner]
+import { spawn } from "node:child_process";
+import { open, goto, sleep } from "./cdp.mjs";
+import { findMatch, connectRoom } from "../site/engine/remote.js";
+import { createClient } from "../site/engine/client.js";
+import { settle, QUICK_TABLES, maxLoss } from "../site/engine/economy.js";
+import { handPoints, team } from "../site/engine/game.js";
+
+const PORT = 8766, BASE = `http://127.0.0.1:${PORT}`, SHOT = process.env.SHOT;
+let bad = 0; const check = (ok, m) => { console.log((ok ? "  ✔ " : "  ✘ ") + m); if (!ok) bad++; };
+const until = async (f, ms = 20000) => { const t = Date.now(); while (!(await f())) { if (Date.now() - t > ms) return false; await sleep(200); } return true; };
+const srv = spawn(process.execPath, [new URL("./devserver.mjs", import.meta.url).pathname.replace(/^\/(\w:)/, "$1"), String(PORT)], { stdio: "pipe" });
+await new Promise((res, rej) => { srv.stdout.on("data", d => String(d).includes("http://") && res()); srv.on("exit", c => rej(new Error("Server weg " + c))); });
+const b = await open({ w: 844, h: 390 });
+const prof = () => b.q(`JSON.parse(localStorage.getItem("fk:profil"))`);
+const step = st => b.q(`(() => { if (document.querySelector("#modal:not([hidden]) .colors")) return document.querySelector("#modal [data-c]").click();
+  const ok = document.querySelector("#hand .c.ok"); if (ok) return ok.click(); if (document.querySelector("#drawpile.can")) document.querySelector("#drawpile").click(); })(); true`);
+let N = null;
+try {
+  await goto(b, BASE + "/index.html", 1000);
+  await b.q(`localStorage.clear(); localStorage.setItem("fk:test","1"); localStorage.setItem("fk:profil", JSON.stringify({ v: 3, name: "Bea", wallet: { chips: 3000, supplies: [], dailyLast: null, dailyCount: 0 }, exp: 2000, settings: { sound: false, speed: "schnell", turnTime: 0, matchTime: 0, botLevel: "passend", playerSeed: "o", theme: "stube" } })); true`);
+  await b.q(`history.replaceState(null, "", "#lobby"); true`); await b.cmd("Page.reload", { ignoreCache: true }); await sleep(1500);
+  check(await b.q(`!!document.querySelector(".onlinehero [data-quick='grund']") && !!document.querySelector(".onlinehero [data-quick='paar']")`), "Startseite: Online-Bereich oben (Schnelles Spiel, 2 gegen 2, Mit Freunden)");
+  check(await b.q(`(() => { const h = document.querySelector(".onlinehero"), m = document.querySelector(".modes"); return h && m && (h.compareDocumentPosition(m) & Node.DOCUMENT_POSITION_FOLLOWING); })()`), "Online steht vor den Bot-Spielarten");
+  if (SHOT) await b.shot(SHOT + "/quick-start.png");
+  const audit0 = await b.audit(); check(!audit0.length, "Startseite ohne Überlappungen " + JSON.stringify(audit0));
+
+  // 1) Suche mit Node-Mitspieler
+  await b.q(`document.querySelector(".onlinehero [data-quick='grund']").click(); true`); await sleep(600);
+  check(await b.q(`location.hash === "#online" && !!document.querySelector(".quickbox [data-find]")`), "Online-Seite mit Schnellem Spiel");
+  const stakes = await b.q(`[...document.querySelectorAll("[data-stake]")].map(x => x.dataset.stake + (x.classList.contains("locked") ? "L" : "") + (x.classList.contains("sel") ? "*" : ""))`);
+  console.log("   Einsätze", JSON.stringify(stakes));
+  check(stakes.join() === "1*,4,20,80L", "×1 gewählt, ×4/×20 frei (3000 Chips, Level), ×80 gesperrt");
+  if (SHOT) await b.shot(SHOT + "/quick-online.png");
+  await b.q(`document.querySelector("[data-find]").click(); true`);
+  check(await until(() => b.q(`!!document.querySelector(".searching")`), 3000), "Suchseite erscheint");
+  const NF = findMatch({ base: BASE, mode: "grund", m: 1 });
+  check(await until(() => b.q(`document.querySelectorAll(".qs.on").length === 2`), 5000), "Suche zeigt 2 von 4 gefunden");
+  if (SHOT) await b.shot(SHOT + "/quick-suche.png");
+  check(await until(() => NF.state === "matched", 20000), "nach der Wartezeit gefunden");
+  N = connectRoom({ base: BASE, code: NF.code, name: "Nils", chips: 777 });
+  check(await until(() => b.q(`location.hash === "#tisch" && document.querySelectorAll("#hand .c").length > 0`), 20000), "Raum startet von selbst, Browser am Tisch");
+  await until(() => N.link, 5000);
+  const cl = createClient({ cfg: N.start.cfg }); let wait = false;
+  N.link.on(m => { if (m.t !== "ev") return; cl.take(m); const v = cl.view;
+    if (wait || !v || v.finished || v.lastOpen || (v.pend ? v.pend.p : v.cur) !== v.me) return;
+    const L = cl.legal.filter(a => !["catch", "call", "jump"].includes(a.t)); if (!L.length) return;
+    const a = L.find(x => x.t === "play") || L.find(x => x.t === "draw") || L[0];
+    wait = true; setTimeout(() => { wait = false; N.link.send(a.t === "give" ? { t: "give", ids: null } : a.t === "play" && cl.cards[a.id].c < 0 ? { ...a, color: 2 } : a); }, 500); });
+  N.link.start();
+  const sub = await b.q(`document.querySelector("#meinfo")?.closest(".table") ? (document.body.innerText.match(/Einsatz ×\\d+/) || [""])[0] : ""`);
+  const pend = (await prof()).onlinePending;
+  check(pend && pend.stake === 1, "Einsatz läuft (offener Einsatz gespeichert) " + JSON.stringify(pend));
+  const done = await until(async () => { if (await b.q(`!!document.querySelector(".oresult")`)) return true; await step(); return false; }, 400000);
+  check(done, "Partie zu Ende, Ergebnisseite");
+  await until(() => N.final, 5000);
+  const s = N.final, me = 1 - N.you, chips = N.start.chips;     // Browser-Platz: der andere Mensch
+  const bSeat = N.start.levels.findIndex((x, q) => !x && q !== N.you);
+  const st = settle({ ranking: s.ranking, points: s.hands.map((_, q) => handPoints(s, q)), table: QUICK_TABLES[0], balances: s.hands.map((_, q) => (chips[q] == null ? Infinity : chips[q])), teams: s.cfg.teams, teamOf: q => team(s, q) });
+  const p1 = await prof();
+  const shown = await b.q(`document.querySelector(".gain span:last-child")?.textContent || ""`);
+  console.log("   Abrechnung Browser-Platz", bSeat, "delta", st.delta[bSeat], "· angezeigt", shown, "· Chips", p1.wallet.chips, "· Trophäen", p1.trophies.cur);
+  check(chips[bSeat] === 3000 && chips[N.you] === 777, "Server kennt beide Guthaben");
+  check(p1.wallet.chips >= 3000 + st.delta[bSeat] && p1.onlinePending === null, "Chips nach Abrechnung (plus evtl. Belohnungen), Einsatz erledigt");
+  check(shown.replace(/[^\d-]/g, "") === String(st.delta[bSeat]), "Ergebnisseite zeigt dieselbe Abrechnung");
+  if (SHOT) await b.shot(SHOT + "/quick-ergebnis.png");
+  N.close(); N = null;
+
+  // 2) allein suchen → Bots → verlassen
+  const c0 = (await prof()).wallet.chips;
+  await b.q(`[...document.querySelectorAll("button")].find(x => /Nochmal/.test(x.textContent)).click(); true`);
+  check(await until(() => b.q(`location.hash === "#tisch" && document.querySelectorAll("#hand .c").length > 0`), 35000), "„Nochmal“: allein gesucht, nach 15 s mit Bots am Tisch");
+  const lv = await b.q(`[...document.querySelectorAll(".seat .badge")].map(x => x.textContent)`);
+  check(lv.length === 3 && lv.every(x => /Bot/.test(x)), "drei Bots, als Bot markiert " + JSON.stringify(lv));
+  await sleep(1500);
+  await b.q(`document.querySelector("#tMenu").click(); true`); await sleep(500);
+  await b.q(`document.querySelector('#modal [data-m="resign"]').click(); true`); await sleep(500);
+  const note = await b.q(`document.querySelector("#modal")?.innerText || ""`);
+  check(/zahlst 105 Chips/.test(note), "Verlassen-Frage nennt den Einsatz: " + JSON.stringify(note.replace(/\s+/g, " ").slice(0, 160)));
+  await b.q(`document.querySelector('#modal [data-y]').click(); true`);
+  await until(() => b.q(`location.hash === "#lobby"`), 5000);
+  const c1 = (await prof()).wallet.chips;
+  check(c1 === c0 - maxLoss(QUICK_TABLES[0]), `Höchstverlust abgezogen (${c0} → ${c1}, maxLoss ${maxLoss(QUICK_TABLES[0])})`);
+
+  // 3) offener Einsatz, Raum vergessen → beim Start abgerechnet
+  await b.q(`(() => { const p = JSON.parse(localStorage.getItem("fk:profil")); p.onlinePending = { code: "ZZZZZ", stake: 4, mode: "grund", at: Date.now() - 5 * 3600e3 }; localStorage.setItem("fk:profil", JSON.stringify(p)); localStorage.removeItem("fk:online"); })(); true`);
+  await b.cmd("Page.reload", {}); await sleep(1500);
+  const p3 = await prof();
+  check(p3.onlinePending === null && p3.wallet.chips === c1 - maxLoss(QUICK_TABLES[1]), `liegengebliebener Einsatz beim Start abgerechnet (${c1} → ${p3.wallet.chips})`);
+  check(!b.realErrors().length, "keine Fehler " + JSON.stringify(b.realErrors()));
+} finally { N?.close(); await b.close?.(); srv.kill(); }
+console.log(bad ? `✘ ${bad} Probleme` : "✔ Schnelles-Spiel-Test bestanden"); process.exit(0);

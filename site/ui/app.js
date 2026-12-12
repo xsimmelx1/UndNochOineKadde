@@ -1,6 +1,6 @@
 // App-Hülle: Lobby, Tischwahl, Ergebnis, Profil, Regeln & Zahlen, Fairness, Einstellungen, Stufenturnier.
 import { MODES, WEEKLY, HOUSE_RULES, SPECIALS, buildConfig, weekIndex, DAY_RULES, DAY_NAMES, dayIndex, dayRulesText } from "../engine/modes.js";
-import { LADDERS, fee, maxLoss, settle, supplyState, claimSupply, dailyState, claimDaily, canEnter, START_CHIPS, FEE_FACTOR, MIN_LOSS, SUPPLY, DAILY, COMEBACK, comebackOpen, PRACTICE, practiceState, claimPractice } from "../engine/economy.js";
+import { LADDERS, QUICK_TABLES, fee, maxLoss, settle, supplyState, claimSupply, dailyState, claimDaily, canEnter, START_CHIPS, FEE_FACTOR, MIN_LOSS, SUPPLY, DAILY, COMEBACK, comebackOpen, PRACTICE, practiceState, claimPractice } from "../engine/economy.js";
 import { levelOf, expFor, expNeed, recordGame, checkAchievements, ACHIEVEMENTS, UNLOCKS, unlocked, EXP_FFA, EXP_TEAM, TOURNEY, newTourney, tourneyResult, tourneyPrize, applyTrophies, TROPHY, BONUS_MIN, ROAD, medalOf, trophyFloor } from "../engine/progress.js";
 import { newGame, apply, team, handPoints } from "../engine/game.js";
 import { STAGES, stageName } from "../engine/bots.js";
@@ -14,7 +14,7 @@ import { buildDeck, KIND_NAMES, KIND_HELP, cardPoints, COLOR_NAMES, isWild } fro
 import { cardSvg, LOGO_SVG, PAL, installDefs, shapeSvg, setBack, backSvg } from "./cardart.js";
 import { COSMETICS, MAT_COLORS, FACES, faceSeed, lookOf, unlockedSet, newlyUnlocked, isUnlocked, KIND_NAMES as COS_NAMES } from "../engine/cosmetics.js";
 import { startTable, stopTable, rulesHtml, tableState, tableClock, tableSave, warmCards } from "./table.js";
-import { onlinePage, onlineTable, onlineReady, onlineSaved, onlineRejoin, onlineAway } from "./online.js";
+import { onlinePage, onlineTable, onlineReady, onlineSaved, onlineRejoin, onlineAway, onlineQuick } from "./online.js";
 import * as store from "./store.js";
 import * as fx from "./fx.js";
 import * as modal from "./modal.js";
@@ -53,6 +53,7 @@ const ICON = {
   coins: `<svg viewBox="0 0 24 24" fill="none" stroke="#9ff5c8" stroke-width="2" stroke-linecap="round"><ellipse cx="9" cy="7" rx="6" ry="3"/><path d="M3 7v4c0 1.7 2.7 3 6 3s6-1.3 6-3V7"/><path d="M9 17c0 1.7 2.7 3 6 3s6-1.3 6-3v-4c0-1.7-2.7-3-6-3"/></svg>`,
   puzzle: `<svg viewBox="0 0 24 24" fill="none" stroke="#9ef0c4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h4a2 2 0 1 1 4 0h4v4a2 2 0 1 1 0 4v4H4v-4a2 2 0 1 0 0-4z"/></svg>`,
   flag: `<svg viewBox="0 0 24 24" fill="none" stroke="#ffd56a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></svg>`,
+  globe: `<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.8 3 2.8 15 0 18M12 3c-2.8 3-2.8 15 0 18"/></svg>`,
   shield: `<svg viewBox="0 0 24 24" fill="none" stroke="#f7a8ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg>`,
 };
 
@@ -95,7 +96,8 @@ function pageLayout(s) {
 }
 const backLink = `<button class="back" data-go="lobby">‹ Zurück</button>`;
 // Hilfen für ausgelagerte Seiten (online.js)
-const ui = { screen: (...a) => screen(...a), topbar: (...a) => topbar(...a), go: r => go(r), esc, backLink, get P() { return P; } };
+const ui = { screen: (...a) => screen(...a), topbar: (...a) => topbar(...a), go: r => go(r), esc, backLink, fmt, get P() { return P; },
+  level: () => lvl().level, onlineBegin: (...a) => onlineBegin(...a), onlineSettle: (...a) => onlineSettle(...a) };
 let saveWarned = false;
 function save() { if (store.save()) { saveWarned = false; return; } if (!saveWarned) { saveWarned = true; fx.toast("Speichern im Browser nicht möglich – Spielstand geht beim Schließen verloren.", 5000); } }
 // Zweiter Tab/zweites Fenster hat gespeichert: neu laden, damit kein alter Stand zurückgeschrieben wird
@@ -157,14 +159,14 @@ function lobby() {
         <div class="bar" style="margin:6px 0 3px"><i style="width:${(L.into / L.need * 100).toFixed(0)}%"></i></div>
         <small>${L.into}/${L.need} EXP · ${pl(P.stats.wins, "Sieg", "Siege")} aus ${pl(P.stats.games, "Partie", "Partien")}</small></div>
       <button class="trobox" data-go="trophaeen">${ICON.cup}<b>${fmt(P.trophies.cur)}</b><small>${medalOf(P.trophies.best) || "Trophäen"}</small></button></div>
+    ${onlineReady() ? onlineHero() : ""}
     <div class="gifts">
       <button class="gift ${day.can && unlocked(L.level, "daily") ? "on" : ""}" data-daily>${ICON.gift}<b>Tagesbonus</b><small>${!unlocked(L.level, "daily") ? "ab Level 3" : day.can ? `Tag ${day.day}: +${day.amount} Chips abholen` : "heute schon abgeholt"}</small></button>
       <button class="gift quest" data-quests>${ICON.flag}<b>Wochenaufgaben</b><small>${qNext ? `${QUEST_SLOTS_DONE()}/3 erledigt · ${qNext[1].short} ${qNext[0].p}/${qNext[1].goal}` : "alle 3 erledigt – neue ab Montag"}</small></button>
       <button class="gift ${sup.eligible ? "on" : ""}" data-supply>${ICON.coins}<b>Nachschub</b><small>${sup.eligible ? `+${SUPPLY.amount} Chips abholen` : P.wallet.chips < SUPPLY.below ? "wieder " + whenText(sup.nextAt) : `unter ${SUPPLY.below} Chips: +${SUPPLY.amount} (${sup.left}× frei)`}</small></button>
     </div>
-    <h2 class="lb-h">Spielen</h2><div class="modes">${modes}</div>
+    <h2 class="lb-h">${onlineReady() ? "Gegen Bots" : "Spielen"}</h2><div class="modes">${modes}</div>
     <nav class="tiles" aria-label="Bereiche">
-      ${onlineReady() ? (onlineSaved() ? `<button class="tile" data-go="online-${onlineSaved()}">${ICON.user}Zurück in Raum ${onlineSaved()}</button>` : `<button class="tile" data-go="online">${ICON.user}Mit Freunden</button>`) : ""}
       <button class="tile" data-go="turnier">${ICON.cup}Turnier</button>
       <button class="tile" data-go="trophaeen">${ICON.road}Trophäen</button>
       <button class="tile" data-go="profil">${ICON.user}Profil</button>
@@ -180,6 +182,7 @@ function lobby() {
     setupSheet(b.dataset.mode);
   });
   s.querySelector("[data-resume]")?.addEventListener("click", () => go("tisch"));
+  s.querySelectorAll("[data-quick]").forEach(b => b.onclick = () => { onlineQuick(b.dataset.quick); go("online"); });
   s.querySelector("[data-daily]").onclick = e => {
     if (!unlocked(L.level, "daily")) return;
     const got = claimDaily(P.wallet); if (!got) return;
@@ -506,6 +509,51 @@ function openTable() {
     onFair: () => modal.open(`<h2>Fairness</h2><p>Das Deck dieser Partie steht seit dem Start fest. Fingerabdruck (SHA-256 des geheimen Seeds):</p><div class="hash">${esc(run.commit)}</div>
       <p>Dein Seed: <b>${esc(run.playerSeed)}</b> · Partie Nr. ${run.gameNo}</p><p>Nach der Partie wird der geheime Seed gezeigt. Dann lässt sich die komplette Partie Zug für Zug nachrechnen.</p>`, { center: true }),
   });
+}
+
+// ---------- Online: Startseite und Abrechnung „Schnelles Spiel“ ----------
+function onlineHero() {
+  const sv = onlineSaved();
+  return `<section class="onlinehero" aria-label="Online spielen">
+    <div class="oh-head">${ICON.globe}<b>Online spielen</b><small>gegen echte Leute · freie Plätze füllen Bots auf</small></div>
+    ${sv ? `<button class="btn gold wide" data-go="online-${sv}">Zurück in Raum ${esc(sv)}</button>` : ""}
+    <div class="oh-btns">
+      <button class="ohb main" data-quick="grund"><b>Schnelles Spiel</b><small>4 Spieler · mit Einsatz</small></button>
+      <button class="ohb" data-quick="paar"><b>2 gegen 2</b><small>mit Partner</small></button>
+      <button class="ohb" data-go="online"><b>Mit Freunden</b><small>Raum &amp; Code</small></button>
+    </div></section>`;
+}
+// Einsatz gilt ab dem Start der Partie: wer verlässt oder nicht zurückkommt, zahlt den Höchstverlust (wie Aufgeben offline)
+function onlineBegin({ code, stake, mode }) {
+  if (!stake || P.onlinePending?.code === code) return;
+  P.onlinePending = { code, stake, mode, at: Date.now() }; save();
+}
+// Abrechnung nach denselben Regeln wie offline (settle, Trophäen, EXP). chips: gemeldete Guthaben aller Plätze
+// (Bots null) – so rechnen alle Geräte gleich. Liefert die Zusammenfassung oder null (schon abgerechnet).
+function onlineSettle({ code, s = null, me = 0, chips = null, left = false }) {
+  const p = P.onlinePending; if (!p || p.code !== code) return null;
+  P.onlinePending = null;
+  const t = QUICK_TABLES.find(x => x.m === p.stake); if (!t) { save(); return null; }
+  const before = P.wallet.chips, Lb = lvl().level, teams = !!MODES[p.mode]?.teams, n = s ? s.hands.length : 4;
+  let delta, fee0 = 0, place = n - 1, teamWon = teams ? false : null, gain = 0;
+  if (left || !s) delta = -Math.min(maxLoss(t), before);
+  else {
+    const points = s.hands.map((_, q) => handPoints(s, q));
+    const st = settle({ ranking: s.ranking, points, table: t, balances: s.hands.map((_, q) => (chips?.[q] == null ? Infinity : chips[q])), teams: s.cfg.teams, teamOf: q => team(s, q) });
+    delta = st.delta[me]; fee0 = st.fee[me]; place = s.ranking.indexOf(me); teamWon = teams ? s.winTeam === team(s, me) : null;
+    gain = expFor({ place, n, teams, teamWon });
+  }
+  P.wallet.chips = Math.max(0, before + delta);
+  P.exp += gain;
+  const won = !left && !!s && (teams ? teamWon : place === 0), ms = s?.stats?.[me] || {};
+  recordGame(P.stats, { mode: p.mode, m: t.m, place, n, teams, teamWon, played: ms.played, specials: ms.specials, drawn: ms.drawn, catches: ms.catches, caught: ms.caught,
+    challengesWon: ms.challengesWon, challengesLost: ms.challengesLost, calls: ms.calls, maxHand: ms.maxHand, maxDrawOnce: ms.maxDraw, stackMax: ms.stackMax,
+    delta, fee: fee0, out: !!s?.out?.[me], resigned: !!left, chips: P.wallet.chips });
+  const tro = applyTrophies(P.trophies, { m: t.m, won, place, n, teams });
+  for (const r of tro.road) P.wallet.chips += r.reward;
+  const achs = checkAchievements(P); for (const a of achs) P.wallet.chips += a.reward;
+  save();
+  return { delta, before, after: P.wallet.chips, gain, trophies: tro.delta, won, place, left: !!left, levelUp: lvl().level > Lb ? lvl().level : null, achs: achs.map(a => a.name) };
 }
 
 // ---------- Partie-Ende ----------
@@ -873,7 +921,7 @@ function settings() {
     <input type="file" id="file" accept="application/json,.json" hidden>
     <h3>Über UNOK</h3><p><b>Datenschutz:</b> UNOK sammelt keine Daten, hat keine Werbung und kein Tracking. Es gibt kein Konto. Der Spielstand bleibt im Speicher dieses Browsers bzw. dieser App.</p>
     <p><b>Lizenzen:</b> Eigener Code und eigene Grafik. Schrift „Fredoka“ unter SIL Open Font License 1.1. Klänge: Aufnahmen von Kenney (kenney.nl) unter CC0.</p><p><button class="btn ghost small" data-lic>Lizenztexte anzeigen</button></p>
-    <p class="note">UNOK – UndNochOineKadde · Version 0.28.4</p>`);
+    <p class="note">UNOK – UndNochOineKadde · Version 0.29.0</p>`);
   s.querySelector("[data-lic]").onclick = async () => {
     let txt = "";
     for (const f of ["assets/LIZENZEN.txt", "assets/fonts/OFL.txt"]) { try { txt += (await (await fetch(f)).text()) + "\n\n"; } catch { /* offline ohne Cache */ } }
@@ -961,4 +1009,9 @@ function turnier() {
 // ---------- Start ----------
 // Nur im Web (GitHub Pages); in der Android-App liegen die Dateien ohnehin im Paket
 if ("serviceWorker" in navigator && location.protocol === "https:" && !window.Capacitor) navigator.serviceWorker.register("sw.js").catch(() => {});
+// Online-Einsatz offen, aber der Raum ist nicht mehr gemerkt (App über 3 Stunden zu): zählt wie Verlassen
+if (P.onlinePending && onlineSaved() !== P.onlinePending.code) {
+  const r = onlineSettle({ code: P.onlinePending.code, left: true });
+  if (r) fx.toast(`Online-Partie nicht zu Ende gespielt: ${fmt(r.delta)} Chips`);
+}
 route();

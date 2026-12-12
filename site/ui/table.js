@@ -990,7 +990,7 @@ function menu() {
   sh.querySelector('[data-m="fair"]').onclick = sub(T.opts.onFair);
   sh.querySelector('[data-m="resign"]').onclick = () => {
     if (T.online) {                                               // online: ein Bot übernimmt den Platz, die anderen spielen weiter
-      const c = modal.open(`<h2>Partie verlassen?</h2><p>Ein Bot spielt deinen Platz zu Ende. Zurück kannst du danach nicht mehr.</p>
+      const c = modal.open(`<h2>Partie verlassen?</h2><p>Ein Bot spielt deinen Platz zu Ende. Zurück kannst du danach nicht mehr.</p>${T.opts.leaveNote ? `<p><b>${esc(T.opts.leaveNote)}</b></p>` : ""}
         <div class="row"><button class="btn ghost" style="flex:1" data-n>Bleiben</button><button class="btn red" style="flex:1" data-y>Verlassen</button></div>`, { center: true, onclose: () => hold("menu", false) });
       hold("menu", true);
       c.querySelector("[data-n]").onclick = () => modal.close();

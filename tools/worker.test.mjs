@@ -58,3 +58,13 @@ test("GameRoom: Platz steht im WebSocket-Anhang und übersteht das Schlafen (neu
   await woke.webSocketMessage(a, "x".repeat(5000));
   assert.equal(a.readyState, 3, "zu große Nachricht schließt");
 });
+
+test("Worker: Schnelles Spiel lässt sich nicht von außen anlegen; Matcher-Weg nur per WebSocket und eigener Herkunft", async () => {
+  const { env, ctxs } = fakeEnv();
+  const d = await (await worker.fetch(req("/api/rooms", { method: "POST", body: JSON.stringify({ mode: "grund", n: 4, quick: { expect: 1, m: 80 } }) }), env)).json();
+  assert.ok(d.ok);
+  assert.equal(ctxs.get(d.code).store.get("hub").opts.quick, null, "quick wurde entfernt");
+  assert.equal((await worker.fetch(req("/api/match/ws"), env)).status, 426);
+  const bad = await worker.fetch(new Request("https://unok.example/api/match/ws", { headers: { Origin: "https://evil.example", Upgrade: "websocket" } }), env);
+  assert.equal(bad.status, 403);
+});

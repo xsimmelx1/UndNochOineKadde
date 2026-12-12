@@ -1248,3 +1248,39 @@ h4.opt { margin: 12px 0 6px; font-size: 13.5px; font-weight: 600; color: var(--i
 p.ok { color: #3ad06a; } p.bad { color: #ff6b6b; }
 .netbar { position: fixed; left: 50%; top: calc(8px + var(--safe-t, 0px)); transform: translateX(-50%); z-index: 60; padding: 8px 16px; border-radius: 20px; background: #b3261e; color: #fff; font-weight: 700; font-size: 14px; box-shadow: 0 4px 14px rgba(0,0,0,.4); }
 .netbar[hidden] { display: none; }
+/* Online als Hauptsache: Bereich oben auf der Startseite */
+.onlinehero { margin-top: 10px; padding: 14px; border-radius: 22px; background: linear-gradient(135deg, #2c6bff 0%, #7a3cff 100%); box-shadow: 0 8px 22px rgba(0,0,0,.35); display: grid; gap: 10px; }
+.oh-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; } .oh-head svg { width: 22px; height: 22px; flex: none; }
+.oh-head b { font-size: 20px; } .oh-head small { color: rgba(255,255,255,.85); font-size: 13px; }
+.oh-btns { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 8px; }
+.ohb { text-align: left; padding: 12px; border-radius: 16px; background: rgba(0,0,0,.22); box-shadow: inset 0 0 0 1px rgba(255,255,255,.25); color: #fff; display: flex; flex-direction: column; gap: 2px; min-height: 64px; justify-content: center; }
+.ohb b { font-size: 16px; } .ohb small { font-size: 12px; color: rgba(255,255,255,.85); }
+.ohb.main { background: linear-gradient(#4be39a, #14a463); color: #03311b; box-shadow: 0 4px 0 #0b6b3f; } .ohb.main small { color: #0b4a2c; } .ohb.main b { font-size: 18px; }
+@media (max-width: 520px) { .oh-btns { grid-template-columns: 1fr 1fr; } .ohb.main { grid-column: 1 / -1; } }
+/* Online-Seite */
+.quickbox, .friendsbox { margin-top: 12px; padding: 14px; border-radius: 18px; background: var(--panel); border: 1px solid var(--line); }
+.quickbox { background: linear-gradient(135deg, rgba(44,107,255,.25), rgba(122,60,255,.2)); }
+.quickbox h3, .friendsbox h3 { margin-top: 0; }
+.qmodes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.stakes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.stake { padding: 8px 4px; border-radius: 12px; background: rgba(0,0,0,.25); box-shadow: inset 0 0 0 1px var(--line); text-align: center; color: #fff; }
+.stake b { display: block; font-size: 18px; } .stake small { font-size: 11px; color: var(--ink2); }
+.stake.sel { box-shadow: inset 0 0 0 2px #ffc23d; background: var(--panel2); } .stake.locked { opacity: .45; }
+.btn.big { font-size: 20px; padding: 14px; margin-top: 10px; }
+.searching { text-align: center; padding: 18px 0; }
+.spinner { width: 54px; height: 54px; margin: 0 auto 10px; border-radius: 50%; border: 5px solid rgba(255,255,255,.2); border-top-color: #ffc23d; animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }
+.qseats { display: flex; gap: 10px; justify-content: center; margin: 8px 0; }
+.qs { width: 18px; height: 18px; border-radius: 50%; background: rgba(255,255,255,.18); } .qs.on { background: #3ad06a; box-shadow: 0 0 10px #3ad06a; }
+/* quer: Online als eigene Spalte zwischen Geschenken und Bot-Spielarten (wie die große „Spielen“-Fläche der Original-Apps) */
+@media (orientation: landscape) {
+  .lobby:has(> .onlinehero) { grid-template-columns: clamp(150px, 20vw, 200px) clamp(210px, 28vw, 300px) 1fr; grid-template-areas: "resume resume resume" "gifts online modes" "nav nav nav"; }
+  .lobby > .onlinehero { grid-area: online; margin: 0; padding: 10px; gap: 8px; align-content: start; min-height: 0; overflow-y: auto; scrollbar-width: none; }
+  .lobby > .onlinehero .oh-head small { display: none; }
+  .lobby > .onlinehero .oh-head b { font-size: 18px; }
+  .lobby > .onlinehero .oh-btns { grid-template-columns: 1fr 1fr; }
+  .lobby > .onlinehero .ohb.main { grid-column: 1 / -1; min-height: 72px; }
+  .lobby > .onlinehero .ohb { min-height: 52px; padding: 8px 10px; }
+  .lobby > .onlinehero .btn { padding: 8px; font-size: 14px; }
+}

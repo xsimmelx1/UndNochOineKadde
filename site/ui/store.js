@@ -15,7 +15,7 @@ export const VERSION = 3;
 export function freshProfile() {
   return { v: VERSION, name: "Du", wallet: newWallet(), exp: 0, stats: newStats(), achievements: {}, trophies: newTrophies(),
     settings: { sound: true, speed: "normal", turnTime: 10, matchTime: 180, chat: true, botLevel: "passend", playerSeed: "", theme: "stube", fullscreen: true },
-    skill: newSkill(), daily: newDaily(), puzzles: { solved: {} }, quests: newQuests(), stars: {}, look: { ...LOOK_DEFAULT }, fair: [], tourney: null, running: null, gameNo: 0, last: { mode: "grund", table: {}, house: {}, specials: [] }, created: Date.now() };
+    skill: newSkill(), daily: newDaily(), puzzles: { solved: {} }, quests: newQuests(), stars: {}, look: { ...LOOK_DEFAULT }, fair: [], tourney: null, running: null, onlinePending: null, gameNo: 0, last: { mode: "grund", table: {}, house: {}, specials: [] }, created: Date.now() };
 }
 // Es gibt genau ein Profil-Objekt; Import/Zurücksetzen ersetzen seinen Inhalt, nicht das Objekt (die App hält eine Referenz darauf)
 const mem = {};
@@ -71,9 +71,15 @@ function migrate(p) {
   stats.stars = Object.values(stars).reduce((a, b) => a + b, 0); stats.star3 = Object.values(stars).filter(v => v >= 3).length;
   stats.puzzles = Object.keys(puz.solved).length; stats.puzzlesClean = Object.values(puz.solved).filter(x => !x.hint).length;
   return { ...f, v: VERSION, created: num(p.created, now), name: typeof p.name === "string" && p.name.trim() ? p.name.trim().slice(0, 16) : f.name, wallet, exp: int(p.exp), stats,
-    achievements, settings, fair, trophies: cleanTrophies(p.trophies), running: cleanRunning(p.running), tourney: cleanTourney(p.tourney), skill: cleanSkill(p.skill), daily: cleanDaily(p.daily), puzzles: puz, quests: cleanQuests(p.quests), stars, look: cleanLook(p.look), gameNo: int(p.gameNo), last: cleanLast(p.last, f.last) };
+    achievements, settings, fair, trophies: cleanTrophies(p.trophies), running: cleanRunning(p.running), onlinePending: cleanPending(p.onlinePending), tourney: cleanTourney(p.tourney), skill: cleanSkill(p.skill), daily: cleanDaily(p.daily), puzzles: puz, quests: cleanQuests(p.quests), stars, look: cleanLook(p.look), gameNo: int(p.gameNo), last: cleanLast(p.last, f.last) };
 }
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+// offener Online-Einsatz (Schnelles Spiel läuft): { code, stake, mode, at }
+function cleanPending(x) {
+  if (!x || typeof x !== "object" || typeof x.code !== "string" || !/^[A-Z0-9]{5}$/.test(x.code)) return null;
+  const stake = int(x.stake); if (![1, 4, 20, 80].includes(stake)) return null;
+  return { code: x.code, stake, mode: typeof x.mode === "string" ? x.mode.slice(0, 20) : "grund", at: num(x.at, Date.now()) };
+}
 function cleanDaily(d) {
   d = obj(d, {});
   const days = {};

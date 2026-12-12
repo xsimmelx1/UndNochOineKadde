@@ -267,7 +267,34 @@ test("Bots ziehen zügig, auch mit Cloudflares ganzen Millisekunden (Wecker nie 
   const cs = await lobby(W, ["Anna"], { mode: "grund", n: 4, bot: "leicht" });
   await W.say(cs[0], { t: "start" });
   const n0 = (await W.store.get("room")).log.length;
-  await W.run(30000);                    // Einleitung, evtl. Annas Zugzeit, dann je Bot ~1 s
+  await W.run(60000);                    // Einleitung, Annas Zugzeit (2×, dann Auto-Play), je Bot ~1 s: gemessen 24–28 Züge, mit dem Fehler 5–18
   const r = await W.store.get("room");
-  assert.ok(r.log.length >= n0 + 6, `Bots stehen: ${n0} → ${r.log.length}`);
+  assert.ok(r.log.length >= n0 + 21, `Bots stehen: ${n0} → ${r.log.length}`);
+});
+
+test("Schnelles Spiel: startet von selbst, sobald alle Erwarteten da sind – mit Einsatz und Guthaben; kein Gastgeber-Start", async () => {
+  assert.equal(checkOpts({ mode: "grund", quick: { expect: 2, m: 3 } }).ok, false, "Einsatz nur aus der Liste");
+  assert.equal(checkOpts({ mode: "grund", quick: { expect: 5, m: 4 } }).ok, false, "höchstens n Erwartete");
+  const W = await world();
+  const r = await W.hub.init("QUICK", { mode: "grund", n: 4, quick: { expect: 2, m: 4 } }); assert.ok(r.ok);
+  const a = W.connect("Anna"); await W.say(a, { t: "hello", name: "Anna", chips: 1234.7 });
+  assert.equal(W.hub.phase, "lobby"); assert.ok(last(a, "lobby").quick);
+  await W.say(a, { t: "start" }); assert.equal(W.hub.phase, "lobby"); assert.equal(last(a, "err").why, "startet von selbst");
+  const b = W.connect("Ben"); await W.say(b, { t: "hello", name: "Ben", chips: -50 });
+  assert.equal(W.hub.phase, "play");
+  const st = last(b, "start");
+  assert.equal(st.stake, 4); assert.deepEqual(st.chips, [1234, 0, null, null]); assert.deepEqual(st.levels.map(Boolean), [false, false, true, true]);
+  assert.ok(last(a, "ev") && last(b, "ev"));
+});
+
+test("Schnelles Spiel: Erwartete kommen nicht alle – nach der Wartezeit mit denen, die da sind; keiner da → Raum weg", async () => {
+  const W = await world();
+  await W.hub.init("QUICK", { mode: "paar", n: 4, quick: { expect: 3, m: 1 } });
+  const a = W.connect("Anna"); await W.say(a, { t: "hello", name: "Anna", chips: 500 });
+  await W.run(9000); assert.equal(W.hub.phase, "lobby");
+  await W.run(1500); assert.equal(W.hub.phase, "play", "nach 10 s gestartet");
+  assert.deepEqual(last(a, "start").levels.map(Boolean), [false, true, true, true]);
+  const W2 = await world();
+  await W2.hub.init("LEER1", { mode: "grund", n: 4, quick: { expect: 2, m: 1 } });
+  await W2.run(11000); assert.equal(W2.hub.exists, false); assert.equal(W2.alarm, null);
 });

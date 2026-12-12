@@ -2,7 +2,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { createRoomOnServer, connectRoom } from "../site/engine/remote.js";
+import { createRoomOnServer, connectRoom, findMatch } from "../site/engine/remote.js";
 import { createClient } from "../site/engine/client.js";
 
 const PORT = 8799, BASE = `http://127.0.0.1:${PORT}`;
@@ -75,4 +75,25 @@ test("Beitritt zu unbekanntem Raum und zu laufender Partie wird abgewiesen; Anle
   await until(() => C.state === "closed");
   assert.equal(C.error, "läuft schon");
   A.close();
+});
+
+test("Schnelles Spiel: zwei Suchende finden sich, Raum startet von selbst mit Einsatz und Guthaben, Partie bis zum Ende", { timeout: 240000 }, async () => {
+  const F1 = findMatch({ base: BASE, mode: "grund", m: 4 }); await sleep(300);
+  const F2 = findMatch({ base: BASE, mode: "grund", m: 4 });
+  const other = findMatch({ base: BASE, mode: "paar", m: 4 });       // andere Schlange
+  await until(() => F1.wait?.n === 2 && F2.wait?.n === 2, 5000);
+  assert.equal(other.wait?.n, 1);
+  await until(() => F1.state === "matched" && F2.state === "matched", 20000);
+  assert.equal(F1.code, F2.code);
+  other.cancel();
+  const A = connectRoom({ base: BASE, code: F1.code, name: "Anna", chips: 900 });
+  const B = connectRoom({ base: BASE, code: F2.code, name: "Ben", chips: 50 });
+  await until(() => A.link && B.link, 8000);                          // ohne Startknopf
+  assert.equal(A.start.stake, 4);
+  assert.deepEqual(A.start.chips.filter(x => x != null).sort((a, b) => a - b), [50, 900]);
+  assert.equal(A.start.levels.filter(Boolean).length, 2, "zwei Bots füllen auf");
+  seat(A); seat(B);
+  await until(() => A.state === "done" && B.state === "done" && A.verified !== null && B.verified !== null, 200000);
+  assert.equal(A.verified, true); assert.equal(B.verified, true);
+  A.close(); B.close();
 });

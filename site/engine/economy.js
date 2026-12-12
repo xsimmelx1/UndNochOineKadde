@@ -22,6 +22,9 @@ export const LADDERS = {
     { m: 600, entry: 90000, level: 7 },
   ],
 };
+// Online „Schnelles Spiel“: Einsatz-Stufen aus der Grundspiel-Leiter (×1, ×4, ×20, ×80) – der Server kennt nur die
+// Multiplikatoren (server/hub.js QUICK_STAKES), abgerechnet wird auf jedem Gerät mit denselben Regeln (settle)
+export const QUICK_TABLES = [1, 2, 4, 6].map(i => LADDERS.grund[i]);
 // Comeback-Tisch: nur unter 100 Chips. ×20 ohne Gebühr; du verlierst höchstens, was du hast,
 // die Bots zahlen bis zum Deckel (400 je Platz) – ein Sieg bringt dich zurück an die Tische mit Einsatz.
 export const COMEBACK = { below: 100, m: 20, entry: 400, level: 1, noFee: true, comeback: true };

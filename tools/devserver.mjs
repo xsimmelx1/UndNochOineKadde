@@ -1,11 +1,13 @@
 // Lokaler Online-Testserver (nur für Tests, keine Pakete nötig): liefert site/ aus und spielt den Cloudflare-Server nach –
-// gleiche Raumlogik (server/hub.js), gleiche Wege (POST /api/rooms, GET /api/rooms/CODE/ws), echte WebSockets.
+// gleiche Raumlogik (server/hub.js, server/matcher.js), gleiche Wege (POST /api/rooms, GET /api/rooms/CODE/ws,
+// GET /api/match/ws), echte WebSockets.
 // Aufruf: node tools/devserver.mjs [port=8766]
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { createHash, randomInt } from "node:crypto";
 import { extname, join, normalize } from "node:path";
 import { createHub } from "../server/hub.js";
+import { createMatcher } from "../server/matcher.js";
 
 const root = new URL("../site/", import.meta.url).pathname.replace(/^\/(\w:)/, "$1");
 const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json", ".txt": "text/plain; charset=utf-8" };
@@ -29,6 +31,22 @@ async function roomFor(code, create) {
   }
   return R;
 }
+
+async function newRoom(o) {
+  let code; do { code = Array.from({ length: 5 }, () => ALPHA[randomInt(ALPHA.length)]).join(""); } while (rooms.has(code));
+  const R = await roomFor(code, true), r = await R.hub.init(code, o);
+  if (!r.ok) rooms.delete(code);
+  return r;
+}
+// Matchmaker („Schnelles Spiel“) – ein einziger, wie das Durable Object „main“
+const M = { conns: [], timer: null, chain: Promise.resolve() };
+M.hub = createMatcher({
+  now: () => Date.now(),
+  setAlarm: async at => { clearTimeout(M.timer); M.timer = at == null ? null : setTimeout(() => { M.chain = M.chain.then(() => M.hub.alarm()).catch(e => console.error(e)); }, Math.max(0, at - Date.now())); },
+  conns: () => M.conns.filter(c => !c.closed),
+  makeRoom: async o => { const r = await newRoom(o); if (!r.ok) throw new Error(r.why); return r.code; },
+});
+M.hub.exists = true;
 
 // ---- WebSocket (RFC 6455, nur Text, kleine Nachrichten) ----
 function frame(text) {
@@ -73,9 +91,8 @@ const server = createServer(async (req, res) => {
   if (url.pathname === "/api/rooms" && req.method === "POST") {
     let body = ""; for await (const ch of req) { body += ch; if (body.length > 2000) return res.writeHead(413).end(); }
     let o = null; try { o = JSON.parse(body); } catch { }
-    let code; do { code = Array.from({ length: 5 }, () => ALPHA[randomInt(ALPHA.length)]).join(""); } while (rooms.has(code));
-    const R = await roomFor(code, true), r = await R.hub.init(code, o);
-    if (!r.ok) rooms.delete(code);
+    if (o && typeof o === "object") delete o.quick;              // Schnelles Spiel legt nur der Matchmaker an
+    const r = await newRoom(o);
     return res.writeHead(r.ok ? 200 : 400, { "content-type": "application/json" }).end(JSON.stringify(r));
   }
   let p = decodeURIComponent(url.pathname); if (p.endsWith("/")) p += "index.html";
@@ -84,8 +101,8 @@ const server = createServer(async (req, res) => {
   catch { res.writeHead(404).end("404"); }
 });
 server.on("upgrade", async (req, sock) => {
-  const m = new URL(req.url, "http://x").pathname.match(/^\/api\/rooms\/([A-Z0-9]{5})\/ws$/);
-  const R = m && await roomFor(m[1], false);
+  const path = new URL(req.url, "http://x").pathname, m = path.match(/^\/api\/rooms\/([A-Z0-9]{5})\/ws$/);
+  const R = path === "/api/match/ws" ? M : m && await roomFor(m[1], false);
   if (!R || !R.hub.exists) { sock.end("HTTP/1.1 404 Not Found\r\n\r\n"); return; }
   const acc = createHash("sha1").update(req.headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
   sock.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${acc}\r\n\r\n`);

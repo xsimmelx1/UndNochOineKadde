@@ -15,7 +15,30 @@ export async function createRoomOnServer(base, opts) {
   return d;                                                  // { ok, code, commit }
 }
 
-export function connectRoom({ base, code, name, token = null, seed = null, WS = globalThis.WebSocket }) {
+// „Schnelles Spiel“: beim Matchmaker suchen. Meldet { t: "wait", n, size, startAt } und am Ende { t: "match", code }
+// oder { t: "fail", why }. cancel() bricht ab.
+export function findMatch({ base, mode, m, WS = globalThis.WebSocket }) {
+  const url = base.replace(/^http/, "ws").replace(/\/$/, "") + "/api/match/ws";
+  const subs = new Set(); let done = false, ws;
+  const tell = x => { for (const f of [...subs]) try { f(x); } catch (e) { console.error(e); } };
+  const F = {
+    state: "searching", wait: null, code: null,
+    on(f) { subs.add(f); return () => subs.delete(f); },
+    cancel() { if (done) return; done = true; F.state = "cancelled"; try { ws.send(JSON.stringify({ t: "cancel" })); ws.close(1000); } catch { } },
+  };
+  try { ws = new WS(url); } catch { done = true; F.state = "failed"; setTimeout(() => tell({ t: "fail", why: "Server" })); return F; }
+  ws.onopen = () => ws.send(JSON.stringify({ t: "find", mode, m }));
+  ws.onmessage = ev => {
+    let x; try { x = JSON.parse(ev.data); } catch { return; }
+    if (x.t === "wait") { F.wait = x; tell(x); }
+    else if (x.t === "match" && !done) { done = true; F.state = "matched"; F.code = x.code; tell(x); }
+    else if (x.t === "err" && !done) { done = true; F.state = "failed"; tell({ t: "fail", why: x.why }); }
+  };
+  ws.onclose = () => { if (!done) { done = true; F.state = "failed"; tell({ t: "fail", why: "Verbindung" }); } };
+  return F;
+}
+
+export function connectRoom({ base, code, name, token = null, seed = null, chips = null, WS = globalThis.WebSocket }) {
   const url = base.replace(/^http/, "ws").replace(/\/$/, "") + `/api/rooms/${code}/ws`;
   const subs = new Set(), tableSubs = new Set();
   let ws = null, tries = 0, closedByUs = false, retry = null, everOpen = false, seedSent = false;
@@ -77,7 +100,7 @@ export function connectRoom({ base, code, name, token = null, seed = null, WS = 
   function connect() {
     R.state = R.start ? "play" : "connecting";
     try { ws = new WS(url); } catch (e) { R.error = "Verbindung"; R.state = "error"; tell({ t: "state" }); return; }
-    ws.onopen = () => { everOpen = true; ws.send(JSON.stringify({ t: "hello", name, token: R.token })); };
+    ws.onopen = () => { everOpen = true; ws.send(JSON.stringify({ t: "hello", name, token: R.token, ...(chips != null ? { chips } : {}) })); };
     ws.onmessage = ev => {
       let m; try { m = JSON.parse(ev.data); } catch { return; }
       tries = 0;                                             // erst eine Antwort zählt als gelungene Verbindung

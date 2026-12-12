@@ -9,7 +9,7 @@
 // Verbindung (conn): { meta: { seat, token } | {} (les- und schreibbar), send(nachricht), close(code, grund) }
 //
 // Nachrichten Client → Server:
-//   { t: "hello", name, token?, seed? }   beitreten oder zurückkommen
+//   { t: "hello", name, token?, seed?, chips? }   beitreten oder zurückkommen (chips: Guthaben für die Abrechnung)
 //   { t: "seed", seed }                   eigener Spieler-Seed (nur in der Lobby)
 //   { t: "start" }                        nur Gastgeber, nur in der Lobby
 //   { t: "act", a }                       Zug (der Raum prüft alles)
@@ -17,14 +17,17 @@
 //   { t: "leave" }                        Lobby: Platz freigeben · Partie: verlassen, ein Bot übernimmt (der Letzte gibt auf)
 // Server → Client:
 //   { t: "lobby", code, mode, n, matchTime, commit, seats: [{ name, online } | null], you, host, token }
-//   { t: "start", cfg, names, levels, you, commit }       danach { t: "ev", ev, view } wie bei localLink
+//   { t: "start", cfg, names, levels, you, commit, stake, chips }   danach { t: "ev", ev, view } wie bei localLink
+// Schnelles Spiel (opts.quick, nur vom Matchmaker): kein Gastgeber-Start – los geht's, sobald alle erwarteten Spieler
+// da sind oder nach LIMITS.quickJoin; stake = Multiplikator der Chips-Abrechnung (alle Geräte rechnen mit denselben Guthaben)
 //   { t: "ev", ev, view } · { t: "say", p, text } · { t: "end", serverSeed, playerSeeds, seed, commit, log } · { t: "err", why }
 import { createRoom } from "../site/engine/room.js";
 import { buildConfig, MODES, HOUSE_RULES } from "../site/engine/modes.js";
 import { KIND_NAMES } from "../site/engine/cards.js";
 import { sha256Hex, randomHex } from "../site/engine/rng.js";
 
-export const LIMITS = { name: 16, lobbyIdle: 30 * 60e3, playIdle: 2 * 3600e3, doneKeep: 30 * 60e3 };
+export const LIMITS = { name: 16, lobbyIdle: 30 * 60e3, playIdle: 2 * 3600e3, doneKeep: 3 * 3600e3, quickJoin: 10e3, chips: 1e9 };
+export const QUICK_STAKES = [1, 4, 20, 80];
 export const SAYINGS = ["Gut gespielt!", "Glück gehabt!", "Schnell!", "Danke!", "Uff!", "Haha!", "Oh nein!", "Gleich hab ich dich!", "😀", "😂", "😮", "😢", "😡", "👍", "🔥", "🙏"];
 const BOT_NAMES = ["Ada", "Bo", "Cem", "Dana"];
 const CLOCKS = [0, 120, 180, 300, 600];
@@ -45,7 +48,13 @@ export function checkOpts(o) {
   const house = {}; if (m.houseRules || m.custom) for (const h of HOUSE_RULES) if (o.house?.[h.key] === true) house[h.key] = true;
   const specials = m.custom && Array.isArray(o.specials) ? [...new Set(o.specials.filter(k => typeof k === "string" && KIND_NAMES[k] && k !== "n"))].slice(0, 12) : [];
   const bot = ["leicht", "mittel", "stark"].includes(o.bot) ? o.bot : "mittel";
-  return { ok: true, opts: { mode, n, matchTime, house, specials, bot } };
+  let quick = null;
+  if (o.quick) {
+    const expect = Math.floor(+o.quick.expect), st = +o.quick.m;
+    if (!(expect >= 1 && expect <= n) || !QUICK_STAKES.includes(st)) return { ok: false, why: "Schnelles Spiel" };
+    quick = { expect, m: st };
+  }
+  return { ok: true, opts: { mode, n, matchTime, house, specials, bot, quick } };
 }
 
 export async function createHub(env) {
@@ -69,6 +78,7 @@ export async function createHub(env) {
   // nächster Weckzeitpunkt: Spielauftrag oder Aufräumen
   async function arm() {
     let at = H ? (H.touched || env.now()) + (H.phase === "lobby" ? LIMITS.lobbyIdle : H.phase === "play" ? LIMITS.playIdle : LIMITS.doneKeep) : null;
+    if (H?.phase === "lobby" && H.opts.quick) at = Math.min(at, H.created + LIMITS.quickJoin);
     if (H?.phase === "play" && room && !room.state.finished) at = Math.min(at, room.nextAt());
     // aufrunden: Cloudflare kürzt auf ganze Millisekunden – ein Wecker kurz vor dem Auftrag fände nichts Fälliges,
     // und ein im Wecker sofort neu gestellter Wecker käme erst ~30 s später (Bots standen live still)
@@ -76,10 +86,14 @@ export async function createHub(env) {
   }
   function lobbyMsg(c) {
     return { t: "lobby", code: H.code, mode: H.opts.mode, n: H.opts.n, matchTime: H.opts.matchTime, house: H.opts.house, specials: H.opts.specials, commit: H.commit,
+      quick: H.opts.quick ? { expect: H.opts.quick.expect, m: H.opts.quick.m, startAt: H.created + LIMITS.quickJoin } : null,
       seats: H.seats.map((x, q) => (x ? { name: x.name, online: online(q) } : null)), you: c.meta.seat, host: H.host, token: c.meta.token };
   }
   const lobbyAll = () => { for (const c of live()) c.send(lobbyMsg(c)); };
-  function startMsg(c) { return { t: "start", cfg: H.cfg, names: H.cfg.players.map(p => p.name), levels: H.cfg.players.map(p => p.bot || null), you: c.meta.seat, commit: H.commit }; }
+  function startMsg(c) {
+    return { t: "start", cfg: H.cfg, names: H.cfg.players.map(p => p.name), levels: H.cfg.players.map(p => p.bot || null), you: c.meta.seat, commit: H.commit,
+      stake: H.opts.quick?.m || 0, chips: H.chips || null };
+  }
   // Ereignisse an jeden Sitz – jeder bekommt nur seine Sicht
   function broadcast(ev) {
     const now = env.now();
@@ -120,7 +134,7 @@ export async function createHub(env) {
         case "seed": if (H.phase === "lobby" && isHex(m.seed, 16)) { H.seeds[p] = m.seed; await saveHub(); } return;
         case "leave": if (H.phase === "play") return quit(c, p);
           if (H.phase === "lobby") { H.seats[p] = null; H.seeds[p] = null; if (H.host === p) H.host = H.seats.findIndex(Boolean); c.meta = {}; await saveHub(); lobbyAll(); c.close(1000, "verlassen"); } return;
-        case "start": return start(c);
+        case "start": return start(c);              // Schnelles Spiel: startet von selbst
         case "act": {
           if (H.phase !== "play") return c.send({ t: "err", why: "keine Partie" });
           // Aufgeben beendete die Partie für alle – online heißt das „verlassen“ (ein Bot übernimmt)
@@ -148,6 +162,11 @@ export async function createHub(env) {
         const r = await getRoom(), n0 = r.state.log.length, ev = r.tick(now);
         await afterGame(ev, n0);
       }
+      // Schnelles Spiel: Wartezeit um – mit allen, die da sind (keiner da: Raum zu)
+      if (H.phase === "lobby" && H.opts.quick && now >= H.created + LIMITS.quickJoin) {
+        if (H.seats.some((x, q) => x && online(q))) await startGame();
+        else { await env.storage.deleteAll(); await env.setAlarm(null); H = null; room = null; return; }
+      }
       const idle = now - (H.touched || H.created);
       if ((H.phase === "lobby" && idle >= LIMITS.lobbyIdle) || (H.phase === "play" && idle >= LIMITS.playIdle) || (H.phase === "done" && idle >= LIMITS.doneKeep)) {
         for (const c of live()) c.close(4000, "Raum geschlossen");
@@ -170,12 +189,18 @@ export async function createHub(env) {
       p = H.seats.findIndex(x => !x);
       if (p < 0) { c.send({ t: "err", why: "voll" }); return c.close(4002, "Raum voll"); }
       const token = randomHex(16);
-      H.seats[p] = { name, token }; if (isHex(m.seed, 16)) H.seeds[p] = m.seed;
+      const chips = Number.isFinite(+m.chips) ? Math.max(0, Math.min(LIMITS.chips, Math.floor(+m.chips))) : 0;
+      H.seats[p] = { name, token, chips }; if (isHex(m.seed, 16)) H.seeds[p] = m.seed;
       if (!H.seats[H.host]) H.host = p;
       c.meta = { seat: p, token };
       H.touched = env.now(); await saveHub();
     }
-    if (H.phase === "lobby") return lobbyAll();
+    if (H.phase === "lobby") {
+      lobbyAll();
+      // Schnelles Spiel: alle Erwarteten da → sofort los
+      if (H.opts.quick && H.seats.filter((x, q) => x && online(q)).length >= H.opts.quick.expect) await startGame();
+      return;
+    }
     const r = await getRoom(); if (!r) return;
     c.send(startMsg(c));
     c.send({ t: "ev", ev: [], view: r.viewFor(p, env.now()) });
@@ -196,13 +221,19 @@ export async function createHub(env) {
   }
   async function start(c) {
     if (H.phase !== "lobby") return c.send({ t: "err", why: "läuft schon" });
+    if (H.opts.quick) return c.send({ t: "err", why: "startet von selbst" });
     if (c.meta.seat !== H.host) return c.send({ t: "err", why: "nur Gastgeber" });
+    return startGame();
+  }
+  async function startGame() {
+    if (H.phase !== "lobby") return;
     const o = H.opts; let b = 0;
     // wer in der Lobby nicht mehr verbunden ist, wird durch einen Bot ersetzt (sonst spielte Auto-Play die ganze Partie)
     H.seats = H.seats.map((x, q) => (x && online(q) ? x : null));
     const players = H.seats.map(x => (x ? { name: x.name, bot: false } : { name: "Bot " + BOT_NAMES[b++], bot: o.bot }));
     H.cfg = { ...buildConfig(o.mode, { players, matchTime: o.matchTime, house: o.house, specials: o.specials }), snap: true };
     H.seeds = H.seeds.map((x, q) => (H.seats[q] ? x || randomHex(8) : null));
+    H.chips = o.quick ? H.seats.map(x => (x ? x.chips || 0 : null)) : null;     // Guthaben je Mensch (Bots: null = unbegrenzt)
     // Partie-Seed: geheimer Server-Seed (vorher als Fingerabdruck gezeigt) + Seeds aller Menschen
     H.seed = await sha256Hex(`${H.serverSeed}:${H.seeds.filter(Boolean).join(",")}:1`);
     H.turnTime = 15; H.phase = "play"; H.touched = env.now();

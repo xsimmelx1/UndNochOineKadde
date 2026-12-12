@@ -11,7 +11,15 @@ ORIGINS = "https://xsimmelx1.github.io,http://localhost:8765,http://127.0.0.1:87
 name = "ROOMS"
 class_name = "GameRoom"
 
+[[durable_objects.bindings]]
+name = "MATCH"
+class_name = "Matcher"
+
 # Gratis-Tarif: nur Durable Objects mit SQLite-Speicher
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["GameRoom"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Matcher"]
