@@ -346,11 +346,18 @@ test("Dauerfeuer: Nachrichten-Eimer schließt die Verbindung; derselbe Seed wird
 
 test("Zug nach Ablauf der Zugzeit zählt nicht (auch wenn der Wecker nachhinkt)", async () => {
   const W = await world();
-  const cs = await lobby(W, ["Anna"], { mode: "grund", n: 2, bot: "leicht" });
+  // drei Plätze: bei zwei käme Anna nach einem Aussetzen/Richtungswechsel des Auto-Zugs gleich wieder dran (dann zählt ihr Zug zu Recht)
+  const cs = await lobby(W, ["Anna"], { mode: "grund", n: 3, bot: "leicht" });
   await W.say(cs[0], { t: "start" });
   const p = player(W, cs[0]); p.c = cs[0];
-  let a = null; for (let i = 0; i < 200 && !(a = p.step()); i++) await W.run(300);
-  assert.ok(a, "Anna ist dran");
+  // bis Anna eine Karte legen kann (ohne passende Karte zöge der Raum vor der Zugzeit von selbst – anderer Fall)
+  let a = null;
+  for (let i = 0; i < 400; i++) {
+    a = p.step();
+    if (a?.t === "play" && last(cs[0], "ev").view.turnLeft > 5000) break;
+    if (a) await W.say(cs[0], { t: "act", a }); a = null; await W.run(300);
+  }
+  assert.ok(a, "Anna kann legen");
   const n0 = (await W.store.get("room")).log.length;
   const alarm = W.alarm; W.alarm = null;                  // Wecker hinkt nach
   W.t += last(cs[0], "ev").view.turnLeft + 1500 + 100;     // Zugzeit samt Kulanz gerade vorbei (Bot denkt noch)
