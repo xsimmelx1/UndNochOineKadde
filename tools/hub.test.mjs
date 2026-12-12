@@ -87,7 +87,7 @@ test("Lobby: Plätze, Gastgeber startet, nur er; voller Raum und Beitritt nach S
   const la = last(a, "lobby");
   assert.equal(la.you, 0); assert.equal(la.host, 0); assert.equal(la.seats.filter(Boolean).length, 2); assert.equal(la.commit.length, 64);
   assert.equal(last(b, "lobby").you, 1);
-  const c = W.connect("Cleo"); await W.say(c, { t: "hello", name: "Cleo<script>" });
+  const c = W.connect("Cleo"); await W.say(c, { t: "hello", name: "Cleo<script>", seed: "c".repeat(16) });
   assert.equal(last(c, "lobby").seats[2].name, "Cleoscript");
   const d = W.connect("Dora"); await W.say(d, { t: "hello", name: "Dora" });
   assert.equal(d.closed, true); assert.equal(last(d, "err").why, "voll");
@@ -281,7 +281,7 @@ test("Schnelles Spiel: startet von selbst, sobald alle Eintrittskarten eingelös
   assert.equal(checkOpts({ mode: "grund", quick: { tickets: ["xyz"], m: 4 } }).ok, false, "Karten-Format");
   const W = await world();
   const r = await W.hub.init("QUICK", { mode: "grund", n: 4, quick: { tickets: TK.slice(0, 2), m: 4 } }); assert.ok(r.ok);
-  const a = W.connect("Anna"); await W.say(a, { t: "hello", name: "Anna", ticket: TK[0] });
+  const a = W.connect("Anna"); await W.say(a, { t: "hello", name: "Anna", ticket: TK[0], seed: "1".repeat(16) });
   assert.equal(W.hub.phase, "lobby"); assert.equal(last(a, "lobby").quick.expect, 2);
   await W.say(a, { t: "start" }); assert.equal(W.hub.phase, "lobby"); assert.equal(last(a, "err").why, "startet von selbst");
   // ohne oder mit falscher/schon benutzter Karte kein Platz – auch nicht mit dem Code (zweite Verbindung desselben Spielers)
@@ -290,7 +290,7 @@ test("Schnelles Spiel: startet von selbst, sobald alle Eintrittskarten eingelös
     assert.equal(x.code, 4007, "kein Zutritt " + tk); assert.equal(last(x, "err").why, "kein Zutritt");
   }
   assert.equal(W.hub.phase, "lobby", "keine fremden Plätze");
-  const b = W.connect("Ben"); await W.say(b, { t: "hello", name: "Ben", ticket: TK[1] });
+  const b = W.connect("Ben"); await W.say(b, { t: "hello", name: "Ben", ticket: TK[1], seed: "2".repeat(16) });
   assert.equal(W.hub.phase, "play");
   const st = last(b, "start");
   assert.equal(st.stake, 4); assert.equal(st.chips, undefined, "kein Guthaben im Protokoll"); assert.deepEqual(st.levels.map(Boolean), [false, false, true, true]);
@@ -368,4 +368,37 @@ test("Zug nach Ablauf der Zugzeit zählt nicht (auch wenn der Wecker nachhinkt)"
   void alarm;
 });
 
-
+test("Jeder Mensch hat seinen Seed im Deck – auch wenn der Raum sofort startet (sonst „nicht nachgerechnet“)", async () => {
+  // Schnelles Spiel allein: Karte eingelöst, Seed kommt erst nach „lobby“ → Start wartet auf ihn
+  const W = await world();
+  await W.hub.init("SOLO1", { mode: "grund", n: 4, quick: { tickets: [TK[0]], m: 1 } });
+  const a = W.connect("Anna"); await W.say(a, { t: "hello", name: "Anna", ticket: TK[0] });
+  assert.equal(W.hub.phase, "lobby", "wartet auf den Seed");
+  await W.say(a, { t: "seed", seed: "abcdef0123456789" });
+  assert.equal(W.hub.phase, "play", "Seed da → los");
+  // Seed gleich mit hello (App kennt den Fingerabdruck vom Matchmaker): sofort los
+  const W2 = await world();
+  await W2.hub.init("SOLO2", { mode: "grund", n: 4, quick: { tickets: [TK[1]], m: 1 } });
+  const b = W2.connect("Ben"); await W2.say(b, { t: "hello", name: "Ben", ticket: TK[1], seed: "0123456789abcdef" });
+  assert.equal(W2.hub.phase, "play");
+  await W2.say(b, { t: "act", a: { t: "self" } });
+  // Partie zu Ende spielen lassen (Auto-Play) und offengelegte Seeds prüfen
+  for (let i = 0; i < 400 && W2.hub.phase === "play"; i++) await W2.run(5000);
+  const end = last(b, "end"); assert.ok(end, "Ende");
+  assert.equal(end.playerSeeds[0], "0123456789abcdef");
+  assert.equal(end.seed, await sha256Hex(`${(await W2.store.get("hub")).serverSeed}:0123456789abcdef:1`));
+  // Seed kommt nie: nach kurzer Wartezeit trotzdem los
+  const W3 = await world();
+  await W3.hub.init("SOLO3", { mode: "grund", n: 4, quick: { tickets: [TK[2]], m: 1 } });
+  const c = W3.connect("Cem"); await W3.say(c, { t: "hello", name: "Cem", ticket: TK[2] });
+  await W3.run(2900); assert.equal(W3.hub.phase, "lobby");
+  await W3.run(200); assert.equal(W3.hub.phase, "play", "nach 3 s ohne Seed gestartet");
+  // Mit Freunden: Gastgeber startet, der Neue hat noch keinen Seed → kurz warten, mit Seed sofort
+  const W4 = await world();
+  await W4.hub.init("FREUN", { mode: "grund", n: 4 });
+  const h = W4.connect("Host"); await W4.say(h, { t: "hello", name: "Host", seed: "1".repeat(16) });
+  const g = W4.connect("Gast"); await W4.say(g, { t: "hello", name: "Gast" });
+  await W4.say(h, { t: "start" }); assert.equal(W4.hub.phase, "lobby");
+  await W4.say(g, { t: "seed", seed: "2".repeat(16) }); assert.equal(W4.hub.phase, "play");
+  const st4 = await W4.store.get("hub"); assert.deepEqual(st4.seeds.slice(0, 2), ["1".repeat(16), "2".repeat(16)]);
+});

@@ -12,8 +12,16 @@ import { COSMETICS, LOOK_DEFAULT, FACES } from "../engine/cosmetics.js";
 const KEY = "fk:profil";
 export const STORE_KEY = KEY;
 export const VERSION = 3;
+// Zufallsname statt „Du“ (online sehen ihn die anderen): z. B. „FlinkerFuchs42“ – höchstens 16 Zeichen
+const ADJ = ["Flinker", "Wilder", "Kühner", "Schlauer", "Rasanter", "Lässiger", "Munterer", "Frecher", "Stiller", "Cooler", "Listiger", "Tapferer"];
+const ANI = ["Fuchs", "Dachs", "Luchs", "Otter", "Rabe", "Igel", "Wal", "Panda", "Falke", "Biber", "Uhu", "Elch", "Hai", "Tiger"];
+export function randomName(rnd = Math.random) {
+  const p = a => a[Math.floor(rnd() * a.length)];
+  return (p(ADJ) + p(ANI)).slice(0, 14) + (10 + Math.floor(rnd() * 90));
+}
+export const defaultName = n => !n || n === "Du";
 export function freshProfile() {
-  return { v: VERSION, name: "Du", wallet: newWallet(), exp: 0, stats: newStats(), achievements: {}, trophies: newTrophies(),
+  return { v: VERSION, name: randomName(), wallet: newWallet(), exp: 0, stats: newStats(), achievements: {}, trophies: newTrophies(),
     settings: { sound: true, speed: "normal", turnTime: 10, matchTime: 180, chat: true, botLevel: "passend", playerSeed: "", theme: "stube", fullscreen: true },
     skill: newSkill(), daily: newDaily(), puzzles: { solved: {} }, quests: newQuests(), stars: {}, look: { ...LOOK_DEFAULT }, fair: [], tourney: null, running: null, onlinePending: null, gameNo: 0, last: { mode: "grund", table: {}, house: {}, specials: [] }, created: Date.now() };
 }
@@ -32,7 +40,10 @@ export function load() {
     // Unlesbarer Spielstand: nicht stillschweigend überschreiben, sondern beiseitelegen
     if (!p) try { localStorage.setItem(KEY + ":defekt:" + Date.now(), raw); } catch { /* voll */ }
   }
-  return replaceWith(p || freshProfile());
+  replaceWith(p || freshProfile());
+  // neuer oder umbenannter Standardname: gleich merken (sonst würfelte jedes Neuladen einen anderen)
+  try { if (!raw || JSON.parse(raw)?.name !== mem.name) save(); } catch { save(); }
+  return mem;
 }
 
 const num = (x, d = 0) => (typeof x === "number" && Number.isFinite(x) ? x : d);
@@ -70,7 +81,7 @@ function migrate(p) {
   const stars = cleanStars(p.stars), puz = cleanPuzzles(p.puzzles);
   stats.stars = Object.values(stars).reduce((a, b) => a + b, 0); stats.star3 = Object.values(stars).filter(v => v >= 3).length;
   stats.puzzles = Object.keys(puz.solved).length; stats.puzzlesClean = Object.values(puz.solved).filter(x => !x.hint).length;
-  return { ...f, v: VERSION, created: num(p.created, now), name: typeof p.name === "string" && p.name.trim() ? p.name.trim().slice(0, 16) : f.name, wallet, exp: int(p.exp), stats,
+  return { ...f, v: VERSION, created: num(p.created, now), name: typeof p.name === "string" && !defaultName(p.name.trim()) ? p.name.trim().slice(0, 16) : f.name, wallet, exp: int(p.exp), stats,
     achievements, settings, fair, trophies: cleanTrophies(p.trophies), running: cleanRunning(p.running), onlinePending: cleanPending(p.onlinePending), tourney: cleanTourney(p.tourney), skill: cleanSkill(p.skill), daily: cleanDaily(p.daily), puzzles: puz, quests: cleanQuests(p.quests), stars, look: cleanLook(p.look), gameNo: int(p.gameNo), last: cleanLast(p.last, f.last) };
 }
 const DAY = /^\d{4}-\d{2}-\d{2}$/;

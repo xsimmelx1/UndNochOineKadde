@@ -2,7 +2,7 @@
 // Ablage und Ziehstapel liegen auf der Platte, die Mitspieler halten ihre Karten stehend vor sich.
 // Perspektive, Überdeckung und Schatten ergeben sich aus der Szene – nichts wird je Element nachgestellt.
 // Die eigene Hand, Avatare und Knöpfe bleiben flaches HTML darüber (wie im Vorbild).
-import * as THREE from "../vendor/three/three.module.js";
+import * as THREE from "../vendor/three/three.min.js";
 import { cardSvg, BACK_SVG, BACK_KEY, BACK_DEFS, PAL } from "./cardart.js";
 import { MAT_COLORS } from "../engine/cosmetics.js";
 
@@ -356,13 +356,16 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
   const L = LOOK[theme] || LOOK.wiese;
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
   renderer.debug.checkShaderErrors = false;           // Fehlerprüfung würde auf jedes Programm warten (Sekunden beim Start)
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  // Handy/Tablet: höchstens 1,5-fache Auflösung (2× hieße fast doppelt so viele Bildpunkte bei kaum sichtbarem Unterschied –
+  // das kostete auf Handy-Grafikchips Bilder pro Sekunde, Akku und Wärme)
+  const COARSE = !!window.matchMedia?.("(pointer: coarse)").matches;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, COARSE ? 1.5 : 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 1.05;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.VSMShadowMap;
   // Handy/Tablet (Finger statt Maus): Schattenbilder halb so groß (¼ der Arbeit je Neuberechnung nach jeder gelandeten Karte –
   // auf Handy-Grafikchips waren das spürbare Hänger), Weichzeichnung im gleichen Verhältnis kleiner: sieht fast gleich aus
-  const LOWSH = !!window.matchMedia?.("(pointer: coarse)").matches, SM = LOWSH ? 1024 : 2048, SR = LOWSH ? .5 : 1, SB = n => LOWSH ? Math.ceil(n / 2) : n;
+  const LOWSH = COARSE, SM = LOWSH ? 1024 : 2048, SR = LOWSH ? .5 : 1, SB = n => LOWSH ? Math.ceil(n / 2) : n;
   // Schatten kosten in jedem Bild zwei weitere Durchgänge über die ganze Szene: nur neu rechnen, wenn sich am Tisch etwas ändert
   renderer.shadowMap.autoUpdate = false;
   // Mehrere Änderungen kurz hintereinander (Austeilen: jeder Fächer wächst Karte für Karte) teilen sich eine Neuberechnung,
@@ -895,7 +898,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
     const old = hand?.children[0]?.isInstancedMesh ? hand.children[0] : null, y0 = hand ? hand.position.y : 0;
     const oldMats = old ? Array.from({ length: old.count }, (_, i) => { const m = new THREE.Matrix4(); old.getMatrixAt(i, m); return m; }) : [];
     if (!hand) { hand = new THREE.Group(); g.add(hand); }
-    hand.rotation.set(isSide ? -0.08 : -0.42, -s * 2.5 * Math.PI / 180, 0); hand.position.set(SEAT_SHIFT[id] ?? 0, 0, 0); hand.scale.setScalar(isSide ? 1.5 : 1.45);
+    hand.rotation.set(HAND_TILT(isSide), -s * 2.5 * Math.PI / 180, 0); hand.position.set(SEAT_SHIFT[id] ?? 0, 0, 0); hand.scale.setScalar(isSide ? 1.5 : 1.45);
     if (old) { hand.remove(old); old.dispose(); }                  // Puffer des alten Fächers freigeben
     const { mats } = fanLocal(id, angle, n), show = mats.length, prev = fans.get(id);
     fans.set(id, { n: show, angle, pend: prev?.pend || 0 });
@@ -928,6 +931,8 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
       }).then(() => { if (inst.parent === hand) { inst.frustumCulled = true; reshadow(); } });
     }
   }
+  // Neigung der gehaltenen Hand (nach hinten gekippt; seitlich fast aufrecht)
+  function HAND_TILT(isSide) { return isSide ? -0.08 : -0.42; }
   // Lage jeder Karte eines Fächers mit n Karten (höchstens 12), bezogen auf die Hand-Gruppe des Platzes
   function fanLocal(id, angle, n) {
     // Gehaltener Fächer: Karten auf einem leichten Bogen (Enden näher am Spieler), in der Kartenebene leicht aufgefächert.
@@ -935,15 +940,17 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
     const isSide = Math.abs(angle) > 40;
     const show = Math.min(n, 12);
     // Fächer wird nie länger als bei fünf bis sechs Karten: mehr Karten rücken nur enger zusammen (sonst reichte er quer über den Tisch)
-    const base = CW * (isSide ? 0.56 : 0.46), spread = (isSide ? 2 : 3) * Math.PI / 180, step = Math.min(base, base * 4.5 / Math.max(1, show - 1));
+    const base = CW * (isSide ? 0.56 : 0.46), spread = (isSide ? 2 : 4.5) * Math.PI / 180, step = Math.min(base, base * 4.5 / Math.max(1, show - 1));
     // Bogen: jede Karte steht tangential auf einem Kreis (Enden weiter hinten); die rechte Karte liegt immer
     // eine Kartendicke weiter außen = obenauf. So schneiden sich die Karten nirgends.
     const dPhi = (isSide ? Math.min(4.2, 25 / Math.max(1, show - 1)) : Math.min(4.5, 30 / Math.max(1, show - 1))) * Math.PI / 180;
-    const rho = step / dPhi, GAP = 0.028, mats = [];
+    const rho = step / dPhi, GAP = 0.028, mats = [], tanT = Math.tan(HAND_TILT(isSide));
     for (let i = 0; i < show; i++) {
       const k = i - (show - 1) / 2, phi = k * dPhi, r = rho + (i - (show - 1) / 2) * GAP;
-      const pivot = new THREE.Group();
-      pivot.position.set(Math.sin(phi) * r, 0.05, Math.cos(phi) * r - rho);
+      const pivot = new THREE.Group(), z = Math.cos(phi) * r - rho;
+      // Die Hand ist nach hinten gekippt: weiter hinten liegende Enden des Bogens sänken sonst nach unten weg, und die Mitte
+      // wirkte angehoben. Ausgleich: alle Kartenfüße auf gleicher Höhe über dem Tisch (y + z·tan(Neigung) = konstant).
+      pivot.position.set(Math.sin(phi) * r, 0.05 + z * tanT, z);
       pivot.rotation.z = -k * spread;
       pivot.rotation.y = phi;
       const m = new THREE.Object3D(); m.position.y = CH / 2; pivot.add(m); pivot.updateMatrixWorld(true);
@@ -1028,7 +1035,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
   let ro = new ResizeObserver(resize); ro.observe(host); resize();
 
   // Leistung beobachten: ruckelt es (langsames Gerät), erst die Auflösung senken, dann aufgeben (onSlow → flacher Tisch)
-  let last = performance.now(), frames = 0, acc = 0, stage = 0, skip = false;
+  let last = performance.now(), frames = 0, acc = 0, stage = 0, idleN = 0;
   function watch(ms) {
     if (!onSlow || stage > 1 || ++frames <= 30) return;
     acc += ms;
@@ -1075,8 +1082,9 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
         camera.position.copy(camBase).add(shakeOff.set(Math.sin(c * .071) * f, Math.sin(c * .089 + 1) * f * .6, Math.cos(c * .063) * f * .45)); } }
     const moving = tweens.size > 0 || renderer.shadowMap.needsUpdate || !!shake;
     for (const tw of tweens) { tw.t0 ??= clock; const k = Math.min(1, (clock - tw.t0) / tw.ms); tw.step(k); if (k >= 1) { tweens.delete(tw); tw.res(); } }
-    // Ruhe (nur Ring und Zeiger bewegen sich langsam): jedes zweite Bild reicht – halbiert die Last zwischen den Zügen
-    if (!moving && (skip = !skip)) return;
+    // Ruhe (nur Ring und Zeiger bewegen sich langsam): jedes zweite Bild reicht – halbiert die Last zwischen den Zügen;
+    // am Handy jedes dritte (der Ring dreht langsam, 20 Bilder/s sehen gleich aus und schonen den Akku)
+    if (!moving) { if (++idleN < (COARSE ? 3 : 2)) return; idleN = 0; }
     renderer.render(scene, camera);
   };
   renderer.setAnimationLoop(loop);
@@ -1117,7 +1125,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
     _destroy() { renderer.dispose(); },
     _revive(h, o = {}) {
       host = h; onSlow = o.onSlow ?? null; onResize = o.onResize ?? null;
-      halted = false; frames = 0; acc = 0; skip = false;
+      halted = false; frames = 0; acc = 0; idleN = 0;
       host.appendChild(renderer.domElement);
       ro = new ResizeObserver(resize); ro.observe(host); resize(); reshadow();
       last = performance.now(); clockAt = performance.now();

@@ -18,14 +18,14 @@ export async function createRoomOnServer(base, opts) {
   return d;                                                  // { ok, code, commit }
 }
 
-// „Schnelles Spiel“: beim Matchmaker suchen. Meldet { t: "wait", n, size, startAt } und am Ende { t: "match", code, ticket }
+// „Schnelles Spiel“: beim Matchmaker suchen. Meldet { t: "wait", n, size, startAt } und am Ende { t: "match", code, ticket, commit }
 // oder { t: "fail", why }. cancel() bricht ab.
 export function findMatch({ base, mode, m, WS = globalThis.WebSocket }) {
   const url = base.replace(/^http/, "ws").replace(/\/$/, "") + "/api/match/ws";
   const subs = new Set(); let done = false, ws;
   const tell = x => { for (const f of [...subs]) try { f(x); } catch (e) { console.error(e); } };
   const F = {
-    state: "searching", wait: null, code: null, ticket: null,
+    state: "searching", wait: null, code: null, ticket: null, commit: null,
     on(f) { subs.add(f); return () => subs.delete(f); },
     cancel() { if (done) return; done = true; F.state = "cancelled"; try { ws.send(JSON.stringify({ t: "cancel" })); ws.close(1000); } catch { } },
   };
@@ -34,20 +34,21 @@ export function findMatch({ base, mode, m, WS = globalThis.WebSocket }) {
   ws.onmessage = ev => {
     let x; try { x = JSON.parse(ev.data); } catch { return; }
     if (x.t === "wait") { F.wait = x; tell(x); }
-    else if (x.t === "match" && !done) { done = true; F.state = "matched"; F.code = x.code; F.ticket = x.ticket; tell(x); }
+    else if (x.t === "match" && !done) { done = true; F.state = "matched"; F.code = x.code; F.ticket = x.ticket; F.commit = typeof x.commit === "string" ? x.commit : null; tell(x); }
     else if (x.t === "err" && !done) { done = true; F.state = "failed"; tell({ t: "fail", why: x.why }); }
   };
   ws.onclose = () => { if (!done) { done = true; F.state = "failed"; tell({ t: "fail", why: "Verbindung" }); } };
   return F;
 }
 
-export function connectRoom({ base, code, name, token = null, seed = null, ticket = null, WS = globalThis.WebSocket }) {
+// commit: Fingerabdruck des Server-Seeds, falls schon bekannt (vom Matchmaker) – dann geht der eigene Seed gleich mit „hello“
+export function connectRoom({ base, code, name, token = null, seed = null, ticket = null, commit = null, WS = globalThis.WebSocket }) {
   const url = base.replace(/^http/, "ws").replace(/\/$/, "") + `/api/rooms/${code}/ws`;
   const subs = new Set(), tableSubs = new Set();
   let ws = null, tries = 0, closedByUs = false, retry = null, everOpen = false, seedSent = false;
   const R = {
     code, state: "connecting", lobby: null, token, you: null, start: null, view: null, end: null, final: null, verified: null, error: null,
-    commit0: null,                                           // erster gesehener Fingerabdruck – erst danach geht der eigene Seed raus
+    commit0: commit,                                         // erster gesehener Fingerabdruck – erst danach geht der eigene Seed raus
     on(f) { subs.add(f); return () => subs.delete(f); },
     send(m) { if (ws?.readyState === 1) { ws.send(JSON.stringify(m)); return true; } return false; },
     startGame: () => R.send({ t: "start" }),
@@ -107,7 +108,12 @@ export function connectRoom({ base, code, name, token = null, seed = null, ticke
   function connect() {
     R.state = R.start ? "play" : "connecting";
     try { ws = new WS(url); } catch (e) { R.error = "Verbindung"; R.state = "error"; tell({ t: "state" }); return; }
-    ws.onopen = () => { everOpen = true; ws.send(JSON.stringify({ t: "hello", v: PROTOCOL, name, token: R.token, ...(ticket && !R.token ? { ticket } : {}) })); };
+    ws.onopen = () => {
+      everOpen = true;
+      // Fingerabdruck schon bekannt: Seed gleich mitschicken (der Raum startet sonst womöglich, bevor er da ist)
+      const withSeed = !seedSent && !R.token && seed && R.commit0; if (withSeed) seedSent = true;
+      ws.send(JSON.stringify({ t: "hello", v: PROTOCOL, name, token: R.token, ...(ticket && !R.token ? { ticket } : {}), ...(withSeed ? { seed } : {}) }));
+    };
     ws.onmessage = ev => {
       let m; try { m = JSON.parse(ev.data); } catch { return; }
       tries = 0;                                             // erst eine Antwort zählt als gelungene Verbindung

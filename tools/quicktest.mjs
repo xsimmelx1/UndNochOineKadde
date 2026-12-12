@@ -30,20 +30,24 @@ try {
   if (SHOT) await b.shot(SHOT + "/quick-start.png");
   const audit0 = await b.audit(); check(!audit0.length, "Startseite ohne Überlappungen " + JSON.stringify(audit0));
 
-  // 1) Suche mit Node-Mitspieler
-  await b.q(`document.querySelector(".onlinehero [data-quick='grund']").click(); true`); await sleep(600);
-  check(await b.q(`location.hash === "#online" && !!document.querySelector(".quickbox [data-find]")`), "Online-Seite mit Schnellem Spiel");
+  // 0) Online-Seite: zwei Spielen-Knöpfe, Einsatz eingeklappt
+  await b.q(`location.hash = "#online"; true`); await sleep(600);
+  check(await b.q(`document.querySelectorAll(".quickbox [data-find]").length === 2 && !document.querySelector(".qstake").open`), "Online-Seite: zwei Spielen-Knöpfe, Einsatz eingeklappt");
   const stakes = await b.q(`[...document.querySelectorAll("[data-stake]")].map(x => x.dataset.stake + (x.classList.contains("locked") ? "L" : "") + (x.classList.contains("sel") ? "*" : ""))`);
   console.log("   Einsätze", JSON.stringify(stakes));
   check(stakes.join() === "1*,4,20,80L", "×1 gewählt, ×4/×20 frei (3000 Chips, Level), ×80 gesperrt");
   if (SHOT) await b.shot(SHOT + "/quick-online.png");
-  await b.q(`document.querySelector("[data-find]").click(); true`);
-  check(await until(() => b.q(`!!document.querySelector(".searching")`), 3000), "Suchseite erscheint");
+  await b.q(`document.querySelector("[data-find='paar']").click(); true`);
+  check(await until(() => b.q(`!!document.querySelector(".searching") && /2 gegen 2/.test(document.body.innerText)`), 3000), "Online-Seite: „2 gegen 2“ sucht sofort");
+  await b.q(`document.querySelector("[data-cancel]").click(); location.hash = "#lobby"; true`); await sleep(800);
+  // 1) Suche mit Node-Mitspieler: ein Tipp auf der Startseite genügt
+  await b.q(`document.querySelector(".onlinehero [data-quick='grund']").click(); true`);
+  check(await until(() => b.q(`location.hash === "#online" && !!document.querySelector(".searching")`), 3000), "Startseite: ein Tipp → Suche läuft (keine Einstellungen dazwischen)");
   const NF = findMatch({ base: BASE, mode: "grund", m: 1 });
   check(await until(() => b.q(`document.querySelectorAll(".qs.on").length === 2`), 5000), "Suche zeigt 2 von 4 gefunden");
   if (SHOT) await b.shot(SHOT + "/quick-suche.png");
   check(await until(() => NF.state === "matched", 20000), "nach der Wartezeit gefunden");
-  N = connectRoom({ base: BASE, code: NF.code, name: "Nils", ticket: NF.ticket });
+  N = connectRoom({ base: BASE, code: NF.code, name: "Nils", ticket: NF.ticket, commit: NF.commit, seed: "0f0f0f0f0f0f0f0f" });
   check(await until(() => b.q(`location.hash === "#tisch" && document.querySelectorAll("#hand .c").length > 0`), 20000), "Raum startet von selbst, Browser am Tisch");
   await until(() => N.link, 5000);
   const cl = createClient({ cfg: N.start.cfg }); let wait = false;
@@ -63,11 +67,19 @@ try {
   const bSeat = N.start.levels.findIndex((x, q) => !x && q !== N.you);
   const st = settle({ ranking: s.ranking, points: s.hands.map((_, q) => handPoints(s, q)), table: QUICK_TABLES[0], balances: s.hands.map((_, q) => (lv[q] ? Infinity : maxLoss(QUICK_TABLES[0]))), teams: s.cfg.teams, teamOf: q => team(s, q) });
   const p1 = await prof();
+  await sleep(1500);                                   // Zahl zählt hoch
   const shown = await b.q(`document.querySelector(".gain span:last-child")?.textContent || ""`);
   console.log("   Abrechnung Browser-Platz", bSeat, "delta", st.delta[bSeat], "· angezeigt", shown, "· Chips", p1.wallet.chips, "· Trophäen", p1.trophies.cur);
   check(N.start.chips === undefined && lv.filter(x => !x).length === 2, "zwei Menschen, kein Guthaben im Protokoll");
   check(p1.wallet.chips >= 3000 + st.delta[bSeat] && p1.onlinePending === null, "Chips nach Abrechnung (plus evtl. Belohnungen), Einsatz erledigt");
   check(shown.replace(/[^\d-]/g, "") === String(st.delta[bSeat]), "Ergebnisseite zeigt dieselbe Abrechnung");
+  check(await until(() => b.q(`/Nachgerechnet/.test(document.querySelector("p.ok")?.textContent || "")`), 5000), "Browser: Partie nachgerechnet ✔ (eigener Seed im Deck)");
+  const win = await b.q(`({ head: document.querySelector(".owin h2")?.textContent, crown: document.querySelectorAll(".ow-f").length, rows: document.querySelectorAll(".oresult li .avatar").length, dl: [...document.querySelectorAll(".oresult .dl")].map(x => +x.textContent.replace(/[^\\d-]/g, "")) })`);
+  console.log("   Sieger", JSON.stringify(win));
+  check(/gewinn/.test(win.head || "") && win.crown >= 1 && win.rows === 4 && win.dl.length === 4, "Siegerbereich: wer gewonnen hat, Krone, Rangliste mit Avataren und Chips");
+  check(win.dl.join() === s.ranking.map(q => st.delta[q]).join(), `Chips in der Rangliste = Abrechnung aller Plätze (${win.dl.join()} / ${s.ranking.map(q => st.delta[q]).join()})`);
+  if (SHOT) await b.shot(SHOT + "/quick-ergebnis.png");
+  check(N.verified === true, "Node-Spieler: nachgerechnet ✔");
   const gq = p1.quests.slots.find(x => x.k === "games");
   check(p1.stats.games === 1 && p1.exp > 2000 && (!gq || gq.p === 1) && p1.skill.n === 1, `alles zählt: Statistik, EXP, Aufgaben, Spielstärke (${JSON.stringify({ games: p1.stats.games, exp: p1.exp, quest: gq?.p, skill: p1.skill.n })})`);
   if (SHOT) await b.shot(SHOT + "/quick-ergebnis.png");
@@ -83,7 +95,6 @@ try {
   // 2) allein suchen → Bots → verlassen
   const c0 = (await prof()).wallet.chips;
   await b.q(`document.querySelector(".onlinehero [data-quick='grund']").click(); true`); await sleep(600);
-  await b.q(`document.querySelector("[data-find]").click(); true`);
   check(await until(() => b.q(`location.hash === "#tisch" && document.querySelectorAll("#hand .c").length > 0`), 35000), "allein gesucht, nach 15 s mit Bots am Tisch");
   const badges = await b.q(`[...document.querySelectorAll(".seat .badge")].map(x => x.textContent)`);
   check(badges.length === 3 && badges.every(x => /Bot/.test(x)), "drei Bots, als Bot markiert " + JSON.stringify(badges));

@@ -44,7 +44,7 @@ M.hub = createMatcher({
   now: () => Date.now(),
   setAlarm: async at => { clearTimeout(M.timer); M.timer = at == null ? null : setTimeout(() => { M.chain = M.chain.then(() => M.hub.alarm()).catch(e => console.error(e)); }, Math.max(0, at - Date.now())); },
   conns: () => M.conns.filter(c => !c.closed),
-  makeRoom: async o => { const r = await newRoom(o); if (!r.ok) throw new Error(r.why); return r.code; },
+  makeRoom: async o => { const r = await newRoom(o); if (!r.ok) throw new Error(r.why); return { code: r.code, commit: r.commit }; },
 });
 M.hub.exists = true;
 

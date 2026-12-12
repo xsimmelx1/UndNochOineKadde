@@ -49,7 +49,7 @@ test("GameRoom: Platz steht im WebSocket-Anhang und übersteht das Schlafen (neu
   const { env, objs, ctxs } = fakeEnv();
   const d = await (await worker.fetch(req("/api/rooms", { method: "POST", body: JSON.stringify({ mode: "grund", n: 2 }) }), env)).json();
   const ctx = ctxs.get(d.code), a = fakeWs(); ctx.acceptWebSocket(a); a.serializeAttachment({});
-  await objs.get(d.code).webSocketMessage(a, JSON.stringify({ t: "hello", v: PROTOCOL, name: "Anna" }));
+  await objs.get(d.code).webSocketMessage(a, JSON.stringify({ t: "hello", v: PROTOCOL, name: "Anna", seed: "0123456789abcdef" }));
   assert.equal(a.out.at(-1).t, "lobby"); assert.equal(a.deserializeAttachment().seat, 0);
   // schlafen: neues Objekt auf demselben Zustand
   const woke = new GameRoom(ctx, env);

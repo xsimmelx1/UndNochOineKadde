@@ -39,6 +39,7 @@ export const SAYINGS = ["Gut gespielt!", "Glück gehabt!", "Schnell!", "Danke!",
 const BOT_NAMES = ["Ada", "Bo", "Cem", "Dana"];
 const CLOCKS = [0, 120, 180, 300, 600];
 const SAY_CD = 3000;
+const SEED_WAIT = 3000;
 // online spielbar: alles außer Tagesdeck/Tagesregeln/Woche (hängen am Datum des Geräts) – Teams brauchen vier Plätze
 export const ONLINE_MODES = Object.keys(MODES).filter(k => !MODES[k].daily && !MODES[k].dailyDeck && !MODES[k].weekly);
 
@@ -87,6 +88,7 @@ export async function createHub(env) {
   async function arm() {
     let at = H ? (H.touched || env.now()) + (H.phase === "lobby" ? LIMITS.lobbyIdle : H.phase === "play" ? LIMITS.playIdle : LIMITS.doneKeep) : null;
     if (H?.phase === "lobby" && H.opts.quick) at = Math.min(at, H.created + LIMITS.quickJoin);
+    if (H?.phase === "lobby" && H.startAt) at = Math.min(at, H.startAt);
     if (H?.phase === "play" && room && !room.state.finished) at = Math.min(at, room.nextAt());
     // Verbindungen ohne „hello“ aufräumen (siehe alarm)
     if (H) for (const c of env.conns()) if (!c.closed && c.meta?.token == null && c.meta?.at != null) at = Math.min(at, c.meta.at + 10e3 + 1);
@@ -144,7 +146,12 @@ export async function createHub(env) {
       if (c.meta?.token == null || seatOf(c.meta.token) !== c.meta.seat) return c.send({ t: "err", why: "erst hello" });
       const p = c.meta.seat;
       switch (m.t) {
-        case "seed": if (H.phase === "lobby" && isHex(m.seed, 16) && H.seeds[p] !== m.seed) { H.seeds[p] = m.seed; H.touched = env.now(); await saveHub(); } return;
+        case "seed":
+          if (H.phase === "lobby" && !starting && isHex(m.seed, 16) && H.seeds[p] !== m.seed) {
+            H.seeds[p] = m.seed; H.touched = env.now(); await saveHub();
+            if (H.startAt && seedsReady()) await startGame();         // Start wartete nur noch auf diesen Seed
+          }
+          return;
         case "leave": if (H.phase === "play") return quit(c, p);
           if (H.phase === "lobby") { H.seats[p] = null; H.seeds[p] = null; if (H.host === p) H.host = H.seats.findIndex(Boolean); c.meta = {}; await saveHub(); lobbyAll(); c.close(1000, "verlassen"); } return;
         case "start": return start(c);              // Schnelles Spiel: startet von selbst
@@ -177,6 +184,8 @@ export async function createHub(env) {
         const r = await getRoom(), n0 = r.state.log.length, ev = r.tick(now);
         await afterGame(ev, n0);
       }
+      // Start wartete auf Seeds, die nicht kamen: jetzt trotzdem (fehlende würfelt der Server)
+      if (H.phase === "lobby" && H.startAt && now >= H.startAt) await startGame();
       // Schnelles Spiel: Wartezeit um – mit allen, die da sind (keiner da: Raum zu)
       if (H.phase === "lobby" && H.opts.quick && now >= H.created + LIMITS.quickJoin) {
         if (H.seats.some((x, q) => x && online(q))) await startGame();
@@ -229,8 +238,8 @@ export async function createHub(env) {
     }
     if (H.phase === "lobby") {
       lobbyAll();
-      // Schnelles Spiel: alle Eintrittskarten eingelöst und verbunden → sofort los
-      if (H.opts.quick && H.seats.filter((x, q) => x && online(q)).length >= H.opts.quick.tickets.length) await startGame();
+      // Schnelles Spiel: alle Eintrittskarten eingelöst und verbunden → los (sobald alle Seeds da sind)
+      if (H.opts.quick && H.seats.filter((x, q) => x && online(q)).length >= H.opts.quick.tickets.length) await requestStart();
       return;
     }
     const r = await getRoom(); if (!r) return;
@@ -255,7 +264,15 @@ export async function createHub(env) {
     if (H.phase !== "lobby") return c.send({ t: "err", why: "läuft schon" });
     if (H.opts.quick) return c.send({ t: "err", why: "startet von selbst" });
     if (c.meta.seat !== H.host) return c.send({ t: "err", why: "nur Gastgeber" });
-    return startGame();
+    return requestStart();
+  }
+  // Jeder Mensch, der da ist, soll seinen Seed im Deck haben (sonst kann seine App die Partie nicht als fair bestätigen):
+  // fehlt noch einer (kommt gleich nach „lobby“), kurz warten – höchstens SEED_WAIT, dann würfelt der Server.
+  const seedsReady = () => H.seats.every((x, q) => !x || !online(q) || H.seeds[q]);
+  async function requestStart() {
+    if (H.phase !== "lobby" || starting) return;
+    if (seedsReady()) return startGame();
+    if (!H.startAt) { H.startAt = env.now() + SEED_WAIT; await saveHub(); await arm(); }
   }
   async function startGame() {
     if (H.phase !== "lobby" || starting) return;
@@ -264,6 +281,7 @@ export async function createHub(env) {
   }
   async function startInner() {
     const o = H.opts; let b = 0;
+    delete H.startAt;
     // wer in der Lobby nicht mehr verbunden ist, wird durch einen Bot ersetzt (sonst spielte Auto-Play die ganze Partie)
     H.seats = H.seats.map((x, q) => (x && online(q) ? x : null));
     const players = H.seats.map(x => (x ? { name: x.name, bot: false } : { name: "Bot " + BOT_NAMES[b++], bot: o.bot }));

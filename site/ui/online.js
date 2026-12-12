@@ -6,7 +6,8 @@ import { MODES } from "../engine/modes.js";
 import { handPoints, team } from "../engine/game.js";
 import { randomHex } from "../engine/rng.js";
 import { faceSeed, lookOf } from "../engine/cosmetics.js";
-import { QUICK_TABLES, QUICK_MODES as QUICK_KEYS, maxLoss } from "../engine/economy.js";
+import { QUICK_TABLES, QUICK_MODES as QUICK_KEYS, maxLoss, settle } from "../engine/economy.js";
+import { faceSvg } from "./avatar.js";
 import { createRoomOnServer, connectRoom, findMatch } from "../engine/remote.js";
 import { startTable, stopTable, rulesHtml, tableState } from "./table.js";
 import * as modal from "./modal.js";
@@ -26,8 +27,11 @@ const saved = () => { try { const x = JSON.parse(localStorage.getItem(KEY)); ret
 const remember = () => { if (R?.token) localStorage.setItem(KEY, JSON.stringify({ code: R.code, token: R.token, seed: R.seed, at: Date.now(), table: !!R.tableShown })); };
 // laufende Online-Partie (für „Zurück in Raum“ in der App-Lobby)
 export const onlineSaved = () => saved()?.code || null;
-// Startseite: „Schnelles Spiel“/„2 gegen 2“ wählt die Spielart vor
-export function onlineQuick(mode) { if (QUICK_MODES.some(x => x[0] === mode)) { quick.mode = mode; localStorage.setItem(QKEY, JSON.stringify(quick)); } }
+// Startseite: „Schnelles Spiel“/„2 gegen 2“ – ein Tipp, und die Suche läuft (Einsatz: zuletzt gewählter, der passt)
+let autoGo = false;
+export function onlineQuick(mode) { if (QUICK_MODES.some(x => x[0] === mode)) { quick.mode = mode; localStorage.setItem(QKEY, JSON.stringify(quick)); autoGo = true; } }
+// gemerkter Einsatz passt nicht mehr (Guthaben/Level): der höchste, der passt
+function fitStake(ui) { if (!stakeOk(ui, QUICK_TABLES.find(t => t.m === quick.m))) quick.m = [...QUICK_TABLES].reverse().find(t => stakeOk(ui, t))?.m ?? quick.m; }
 // Neu geladen oder App neu geöffnet, während eine Online-Partie lief: mit dem Schlüssel zurück an den eigenen Platz
 export function onlineRejoin(ui) {
   const sv = saved(); if (!sv?.table || R) return false;
@@ -50,9 +54,9 @@ export function onlineRoute(r) {
 }
 
 // Verbindung aufbauen (neu oder zurück mit Schlüssel); ui: Hilfen aus app.js (screen, topbar, go, esc, backLink, P, …)
-function join(ui, code, token = null, seed = randomHex(8), ticket = null) {
+function join(ui, code, token = null, seed = randomHex(8), ticket = null, commit = null) {
   R?.close();
-  const r = R = connectRoom({ base: serverUrl(), code, name: ui.P.name, token, seed, ticket });
+  const r = R = connectRoom({ base: serverUrl(), code, name: ui.P.name, token, seed, ticket, commit });
   R.seed = seed;
   R.on(m => {
     if (R !== r) return;                                  // alte Verbindung (schon ersetzt)
@@ -83,7 +87,7 @@ function finish(ui, r) {
   const st = r.start; r.finished = true;
   // mit Einsatz: Chips/Trophäen + alles andere; mit Freunden: alles außer Chips/Trophäen (wie ein Übungstisch)
   const money = ui.onlineSettle({ code: r.code, s: r.final, me: r.you, levels: st.levels, friends: !st.stake });
-  result = { s: r.final, names: st.names, you: r.you, verified: r.verified, code: r.code, stake: st.stake, mode: st.cfg.mode, money };
+  result = { s: r.final, names: st.names, levels: st.levels || [], you: r.you, verified: r.verified, code: r.code, stake: st.stake, mode: st.cfg.mode, money, fresh: true };
   forget();
 }
 
@@ -97,6 +101,7 @@ export function onlinePage(ui, arg = "") {
     if (F) { F.cancel(); F = null; }
     result = null; join(ui, code, sv?.code === code ? sv.token : null, sv?.code === code ? sv.seed : undefined);
   }
+  if (autoGo) { autoGo = false; if (!code && !F && !result && !busyCode(ui) && !(R && !R.ended && R.state !== "closed" && R.state !== "error")) { fitStake(ui); return startSearch(ui); } }
   page(ui);
 }
 function busyPage(ui, code) {
@@ -142,20 +147,19 @@ const stakeOk = (ui, t) => ui.level() >= t.level && ui.P.wallet.chips >= t.entry
 
 function startPage(ui) {
   const { esc, fmt } = ui, sv = saved(), m = MODES[form.mode];
-  if (!stakeOk(ui, QUICK_TABLES.find(t => t.m === quick.m))) quick.m = [...QUICK_TABLES].reverse().find(t => stakeOk(ui, t))?.m ?? quick.m;
+  fitStake(ui);
   const qt = QUICK_TABLES.find(t => t.m === quick.m), busy = busyCode(ui), can = stakeOk(ui, qt) && !busy;
   const pr = on => `aria-pressed="${on}"`;
   const seg = (k, opts) => `<div class="seg" data-seg="${k}">${opts.map(([v, l]) => `<button class="${form[k] === v ? "sel" : ""}" ${pr(form[k] === v)} data-v="${v}">${l}</button>`).join("")}</div>`;
   const s = ui.screen(`${ui.backLink}<h2>Online spielen</h2>
     ${sv ? `<button class="btn gold wide" data-back>Zurück in Raum ${esc(sv.code)}</button>` : ""}
     <section class="quickbox"><h3>Schnelles Spiel</h3>
-    <div class="qmodes">${QUICK_MODES.map(([k, nm, sub]) => `<button class="omode ${quick.mode === k ? "sel" : ""}" ${pr(quick.mode === k)} data-qmode="${k}"><b>${esc(nm)}</b><small>${esc(sub)}</small></button>`).join("")}</div>
-    <h4 class="opt">Einsatz</h4>
+    <div class="qmodes">${QUICK_MODES.map(([k, nm, sub], i) => `<button class="btn ${i ? "" : "green"} big qplay" data-find="${k}" ${can ? "" : "disabled"}><b>${esc(nm)}</b><small>${esc(sub)}</small></button>`).join("")}</div>
+    <details class="qstake"><summary>Einsatz ×${qt.m} · ändern</summary>
     <div class="stakes">${QUICK_TABLES.map(t => { const ok = stakeOk(ui, t); return `<button class="stake ${t.m === quick.m ? "sel" : ""} ${ok ? "" : "locked"}" ${pr(t.m === quick.m)} data-stake="${t.m}" ${ok ? "" : "aria-disabled=\"true\""}><b>×${t.m}</b><small>${ui.level() < t.level ? `ab Level ${t.level}` : `ab ${fmt(t.entry)} Chips`}</small></button>`; }).join("")}</div>
-    <button class="btn green wide big" data-find ${can ? "" : "disabled"}>Spielen</button>
+    <p class="hint-s">Abrechnung wie an den Tischen: Handpunkte × ${qt.m} (2 gegen 2: das Siegerteam teilt) · Verlust höchstens ${fmt(Math.min(maxLoss(qt), ui.P.wallet.chips))} Chips · Wer die Partie verlässt, zahlt den Höchstverlust.</p></details>
     ${busy ? `<p class="hint-s">Erst die laufende Partie in Raum ${esc(busy)} zu Ende spielen.</p>` : can ? "" : `<p class="hint-s">Zu wenig Chips für diesen Einsatz – wähle einen kleineren oder hol dir Nachschub in der Lobby.</p>`}
-    <p class="hint-s">Du spielst gegen Leute, die gerade auch suchen. Sind nach 15 Sekunden nicht genug da, übernehmen Bots die freien Plätze – am Tisch als Bot markiert.
-    Abrechnung wie an den Tischen: Handpunkte × ${qt.m}${MODES[quick.mode].teams ? ", das Siegerteam teilt" : ""} · Verlust höchstens ${fmt(Math.min(maxLoss(qt), ui.P.wallet.chips))} Chips · Wer die Partie verlässt, zahlt den Höchstverlust.</p>
+    <p class="hint-s">Gegen Leute, die gerade auch suchen – nach spätestens 15 Sekunden geht es los, freie Plätze spielen Bots. Klassische Regeln mit Stapeln (+2 auf +2).</p>
     </section>
     <section class="friendsbox"><h3>Mit Freunden</h3>
     <p class="hint-s">Raum anlegen, Code oder Link weitergeben – ohne Einsatz (zählt für Erfahrung, Aufgaben und Erfolge). Freie Plätze übernehmen Bots.</p>
@@ -168,13 +172,13 @@ function startPage(ui) {
     <div class="row"><input id="ocode" class="codein" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="CODE" aria-label="Raum-Code"><button class="btn" data-join>Beitreten</button></div>
     <p class="hint-s" id="oerr" role="alert"></p></section>`);
   const err = t => { s.querySelector("#oerr").textContent = t; };
-  s.querySelectorAll("[data-qmode]").forEach(b => b.onclick = () => { onlineQuick(b.dataset.qmode); startPage(ui); });
   s.querySelectorAll("[data-stake]").forEach(b => b.onclick = () => {
     const t = QUICK_TABLES.find(x => x.m === +b.dataset.stake);
     if (!stakeOk(ui, t)) { fx.shake(b); return; }
     quick.m = t.m; localStorage.setItem(QKEY, JSON.stringify(quick)); startPage(ui);
+    document.querySelector(".qstake")?.setAttribute("open", "");
   });
-  s.querySelector("[data-find]").onclick = () => startSearch(ui);
+  s.querySelectorAll("[data-find]").forEach(b => b.onclick = () => { quick.mode = b.dataset.find; localStorage.setItem(QKEY, JSON.stringify(quick)); startSearch(ui); });
   s.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => { form.mode = b.dataset.mode; startPage(ui); });
   s.querySelectorAll("[data-seg]").forEach(g => g.querySelectorAll("[data-v]").forEach(b => b.onclick = () => {
     const k = g.dataset.seg; form[k] = k === "bot" ? b.dataset.v : +b.dataset.v;
@@ -203,7 +207,7 @@ function startSearch(ui) {
   f.mode = quick.mode; f.m = quick.m; f.t0 = Date.now();
   f.on(x => {
     if (F !== f) return;
-    if (x.t === "match") { F = null; join(ui, x.code, null, undefined, x.ticket); if (location.hash === "#online") page(ui); return; }   // sonst holt der Start an den Tisch
+    if (x.t === "match") { F = null; join(ui, x.code, null, undefined, x.ticket, x.commit); if (location.hash === "#online") page(ui); return; }   // sonst holt der Start an den Tisch
     if (x.t === "fail") {
       F = null; if (location.hash !== "#online") return;
       page(ui); fx.toast(x.why === "Update" ? "Diese App-Version ist zu alt – bitte neu laden." : x.why === "voll" ? "Gerade zu viele Suchende – gleich nochmal." : "Server nicht erreichbar – gleich nochmal."); return;
@@ -294,13 +298,26 @@ export function onlineTable(ui) {
 
 function resultPage(ui) {
   const { esc, fmt } = ui, r = result, s0 = r.s, me = r.you, mo = r.money;
-  const pts = s0.hands.map((_, q) => handPoints(s0, q));
-  const won = s0.cfg.teams ? s0.winTeam === team(s0, me) : s0.ranking?.[0] === me;
-  const s = ui.screen(`${ui.backLink}<h2>${won ? (s0.cfg.teams ? "Team-Sieg!" : "Gewonnen!") : "Partie vorbei"}</h2>
-    ${mo?.stake ? `<div class="gain"><span class="chip-ico"></span><span class="${mo.delta >= 0 ? "pos" : "neg"}">${mo.delta > 0 ? "+" : ""}${fmt(mo.delta)}</span></div>` : ""}
+  const pts = s0.hands.map((_, q) => handPoints(s0, q)), teams = !!s0.cfg.teams, rank = s0.ranking || [];
+  const won = teams ? s0.winTeam === team(s0, me) : rank[0] === me;
+  // alle Plätze nach denselben Regeln wie Server und eigene Abrechnung (Menschen: Höchstverlust, Bots: unbegrenzt)
+  const tb = r.stake ? QUICK_TABLES.find(t => t.m === r.stake) : null;
+  const dl = tb ? settle({ ranking: rank, points: pts, table: tb, balances: pts.map((_, q) => (r.levels[q] ? Infinity : maxLoss(tb))), teams: s0.cfg.teams, teamOf: q => team(s0, q) }).delta : null;
+  if (dl && mo?.stake) dl[me] = mo.delta;
+  const winners = teams ? rank.filter(q => team(s0, q) === s0.winTeam) : rank.slice(0, 1);
+  const face = q => faceSvg(q === me ? faceSeed(ui.P.name, lookOf(ui.P).face) : r.names[q]);
+  const nm = q => (q === me ? "Du" : esc(r.names[q]));
+  const head = won ? (teams ? "Dein Team gewinnt!" : "Du gewinnst!") : teams ? `${winners.map(nm).join(" & ")} gewinnen!` : `${nm(winners[0])} gewinnt!`;
+  const prize = dl ? winners.reduce((a, q) => a + Math.max(0, dl[q]), 0) : 0;
+  const s = ui.screen(`${ui.backLink}<div class="owin ${won ? "me" : ""}">
+      <div class="ow-faces">${winners.map((q, i) => `<div class="ow-f" style="--i:${i}"><span class="ow-crown" aria-hidden="true">♛</span><span class="avatar big">${face(q)}</span></div>`).join("")}</div>
+      <h2>${head}</h2>
+      <p class="ow-prize">${dl ? `${winners.length > 1 ? "zusammen " : ""}<b>+<span id="owp">${fmt(prize)}</span></b> Chips` : `alle Karten los`}${r.levels[winners[0]] ? " · Bot" : ""}</p>
+    </div>
+    ${mo?.stake ? `<div class="gain"><span class="chip-ico"></span><span id="owg" class="${mo.delta >= 0 ? "pos" : "neg"}">${mo.delta > 0 ? "+" : ""}${fmt(mo.delta)}</span></div>` : ""}
     ${mo ? `<p style="text-align:center"><small>${mo.stake ? `Guthaben: ${fmt(mo.after)} Chips` : ""}${mo.trophies ? ` · Trophäen ${mo.trophies > 0 ? "+" : ""}${mo.trophies}` : ""}${mo.gain ? `${mo.stake ? " · " : ""}+${mo.gain} EXP` : ""}${mo.levelUp ? ` · Level ${mo.levelUp}!` : ""}${mo.skill ? ` · Spielstärke ${fmt(Math.round(mo.skill.r))}` : ""}</small></p>
       <div class="unlocks">${mo.lines}</div>` : ""}
-    <ol class="oresult">${(s0.ranking || []).map(q => `<li class="${q === me ? "me" : ""}"><b>${esc(r.names[q])}</b>${q === me ? " (du)" : ""}<span>${pts[q]} Punkte</span></li>`).join("")}</ol>
+    <ol class="oresult">${rank.map((q, i) => `<li class="${q === me ? "me" : ""} ${winners.includes(q) ? "win" : ""}" style="--i:${i}"><span class="avatar sm">${face(q)}</span><span class="or-n"><b>${esc(r.names[q])}</b>${q === me ? " (du)" : ""}${r.levels[q] ? ` <span class="badge">Bot</span>` : ""}<small>${pts[q]} Punkte</small></span>${dl ? `<span class="dl ${dl[q] >= 0 ? "pos" : "neg"}">${dl[q] > 0 ? "+" : ""}${fmt(dl[q])}</span>` : ""}</li>`).join("")}</ol>
     <p class="${r.verified ? "ok" : "bad"}">${r.verified === null || r.verified === undefined ? "Nachrechnen läuft …" : r.verified ? "✔ Nachgerechnet: Deck und alle Züge stimmen mit dem offengelegten Seed überein." : "✘ Nachrechnen fehlgeschlagen – diese Partie ist nicht bestätigt."}</p>
     ${r.stake ? "" : `<p class="hint-s">Partien mit Freunden zählen für Statistik, Erfahrung, Aufgaben und Erfolge – nur nicht für Chips und Trophäen.</p>`}
     <div class="row"><button class="btn" style="flex:1" data-lobby>Zur Lobby</button><button class="btn green" style="flex:1" data-new>${r.stake ? "Nochmal" : "Neuer Raum"}</button></div>`);
@@ -309,4 +326,12 @@ function resultPage(ui) {
     const again = !!r.stake; result = null; R?.close(); R = null;
     if (again) { quick.mode = r.mode; startSearch(ui); } else page(ui);
   };
+  // Siegerjubel nur beim ersten Anzeigen (nicht bei jedem Neuzeichnen, z. B. wenn das Nachrechnen fertig wird)
+  if (r.fresh) {
+    r.fresh = false;
+    if (won) { ui.snd("win"); fx.confetti(); if (dl) setTimeout(() => fx.confetti({ n: 50, chips: true }), 400); }
+    else { ui.snd("lose"); const f = s.querySelector(".ow-f"); if (f) setTimeout(() => fx.burst(f.getBoundingClientRect(), "#ffc23d", 16, 1.4), 250); }
+    if (dl) fx.countUp(s.querySelector("#owp"), 0, prize, 1100);
+    if (mo?.stake) fx.countUp(s.querySelector("#owg"), 0, mo.delta, 900, v => (v > 0 ? "+" : "") + fmt(v));
+  }
 }

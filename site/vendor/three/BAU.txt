@@ -1,0 +1,8 @@
+three.min.js – three.js r187 (MIT, siehe LICENSE.txt), nur die Teile, die ui/scene3d.js und dev/3d.html nutzen, verkleinert.
+
+Neu bauen (z. B. wenn scene3d.js weitere THREE.xyz nutzt – sonst fehlt der Name und der 3D-Tisch fällt auf den flachen Tisch zurück):
+  1. three.module.js + three.core.js der gewünschten Version (npm-Paket three, build/) in einen Arbeitsordner legen
+  2. entry.js: export { <alle THREE.-Namen aus ui/scene3d.js und dev/3d.html, mit Komma> } from "./three.module.js";
+  3. npx esbuild@0.24.2 entry.js --bundle --minify --format=esm --legal-comments=inline --outfile=three.min.js
+  4. hierher kopieren; in sw.js THREE_C umbenennen (z. B. fk-three-r188-min)
+tools/syntaxcheck.mjs prüft, dass jeder genutzte THREE.-Name in three.min.js exportiert wird.

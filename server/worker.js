@@ -131,7 +131,7 @@ export class Matcher extends Sockets {
       now: () => Date.now(),
       setAlarm: at => (at == null ? st.deleteAlarm() : st.setAlarm(at)),
       conns: () => this.conns(),
-      makeRoom: async o => { const r = await makeRoom(env, o); if (!r.d?.ok) throw new Error(r.d?.why || "Raum"); return r.d.code; },
+      makeRoom: async o => { const r = await makeRoom(env, o); if (!r.d?.ok) throw new Error(r.d?.why || "Raum"); return { code: r.d.code, commit: r.d.commit }; },
     });
   }
   logic() { return this.m; }

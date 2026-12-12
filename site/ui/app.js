@@ -99,7 +99,7 @@ const backLink = `<button class="back" data-go="lobby">‹ Zurück</button>`;
 // Hilfen für ausgelagerte Seiten (online.js)
 const ui = { screen: (...a) => screen(...a), topbar: (...a) => topbar(...a), go: r => go(r), esc, backLink, fmt, get P() { return P; },
   replace: r => { history.replaceState(null, "", "#" + r); route(); },        // ohne neuen Verlaufseintrag (Zurück führt nicht an den alten Tisch)
-  level: () => lvl().level, onlineBegin: (...a) => onlineBegin(...a), onlineSettle: (...a) => onlineSettle(...a) };
+  level: () => lvl().level, onlineBegin: (...a) => onlineBegin(...a), onlineSettle: (...a) => onlineSettle(...a), snd: (...a) => snd(...a) };
 let saveWarned = false;
 function save() { if (store.save()) { saveWarned = false; return; } if (!saveWarned) { saveWarned = true; fx.toast("Speichern im Browser nicht möglich – Spielstand geht beim Schließen verloren.", 5000); } }
 // Zweiter Tab/zweites Fenster hat gespeichert: neu laden, damit kein alter Stand zurückgeschrieben wird
@@ -148,12 +148,18 @@ function lobby() {
   topbar(); warmCards({ theme: P.settings.theme, mat: lookOf(P).mat });
   if (refreshQuests(P.quests, questCtx())) save();
   const L = lvl(), sup = supplyState(P.wallet), day = dailyState(P.wallet), qOpen = P.quests.slots.filter(x => !x.done), qNext = qOpen.map(x => [x, questOf(x.k)]).sort((a, b) => b[0].p / b[1].goal - a[0].p / a[1].goal)[0];
+  // Spielauswahl als Kartenreihe (wischen); Rätsel stehen gleichwertig mit drin (nach dem Tagesdeck)
+  const pzSolved = PUZZLES.filter(p => P.puzzles.solved[p.id]).length;
+  const pzCard = `<button class="mode pzmode" data-go="raetsel" style="--m1:#2fd3c0;--m2:#1667a8">
+      ${pzSolved ? `<span class="mstars">${pzSolved}/${PUZZLES.length}</span>` : ""}
+      <div class="art">${[{ k: "n", c: 2, v: 4 }, { k: "skip", c: 2 }].map((c, i) => `<div class="mini" style="right:${8 + i * 26}px;top:${10 + i * 6}px;transform:rotate(${i ? -14 : 12}deg)">${cardSvg({ v: 0, ...c })}</div>`).join("")}<span class="pzq" aria-hidden="true">?</span></div>
+      <b>Rätsel</b><small>Alle Karten in einem Zug – ${pzSolved} von ${PUZZLES.length} gelöst</small></button>`;
   const modes = Object.entries(MODES).map(([k, m]) => {
     const [g, cards] = MODE_ART[k], lock = L.level < m.level;
     return `<button class="mode ${lock ? "locked" : ""}" data-mode="${k}" style="--m1:${g[0]};--m2:${g[1]}">
       ${lock ? `<span class="lock">ab Level ${m.level}</span>` : P.stars[k] ? `<span class="mstars" aria-label="${P.stars[k]} von 3 Sternen">${starStr(P.stars[k])}</span>` : ""}
       <div class="art">${cards.map((c, i) => `<div class="mini" style="right:${8 + i * 26}px;top:${10 + i * 6}px;transform:rotate(${i ? -14 : 12}deg)">${cardSvg({ v: 0, ...c })}</div>`).join("")}</div>
-      <b>${m.name}</b><small>${m.dailyDeck ? dailyLobbyText() : k === "woche" ? "Diese Woche: " + WEEKLY[weekIndex()].name : k === "tag" ? `${DAY_NAMES[dayIndex()]}: ${DAY_RULES[dayIndex()].name}` : m.short}</small></button>`;
+      <b>${m.name}</b><small>${m.dailyDeck ? dailyLobbyText() : k === "woche" ? "Diese Woche: " + WEEKLY[weekIndex()].name : k === "tag" ? `${DAY_NAMES[dayIndex()]}: ${DAY_RULES[dayIndex()].name}` : m.short}</small></button>${k === "tagesdeck" ? pzCard : ""}`;
   }).join("");
   const s = screen(`<div class="lobby">
     ${P.running ? `<button class="hero resume" data-resume style="width:100%;margin-bottom:10px;border-color:rgba(255,194,61,.6)"><div class="grow" style="text-align:left"><b>Partie läuft</b><br><small>${P.running.tourney ? "Turnier – " + tourneyLabel(P.tourney) : esc(MODES[P.running.mode]?.name)} – tippen zum Fortsetzen</small></div><span class="btn gold small">Weiter</span></button>` : ""}
@@ -173,7 +179,6 @@ function lobby() {
       <button class="tile" data-go="turnier">${ICON.cup}Turnier</button>
       <button class="tile" data-go="trophaeen">${ICON.road}Trophäen</button>
       <button class="tile" data-go="profil">${ICON.user}Profil</button>
-      <button class="tile" data-go="raetsel">${ICON.puzzle}Rätsel</button>
       <button class="tile" data-go="regeln">${ICON.book}Regeln</button>
       <button class="tile" data-go="fair">${ICON.shield}Fairness</button>
     </nav>
@@ -895,14 +900,14 @@ function settings() {
     <input type="file" id="file" accept="application/json,.json" hidden>
     <h3>Über UNOK</h3><p><b>Datenschutz:</b> UNOK sammelt keine Daten, hat keine Werbung und kein Tracking. Es gibt kein Konto. Der Spielstand bleibt im Speicher dieses Browsers bzw. dieser App.</p>
     <p><b>Lizenzen:</b> Eigener Code und eigene Grafik. Schrift „Fredoka“ unter SIL Open Font License 1.1. Klänge: Aufnahmen von Kenney (kenney.nl) unter CC0.</p><p><button class="btn ghost small" data-lic>Lizenztexte anzeigen</button></p>
-    <p class="note">UNOK – UndNochOineKadde · Version 0.29.2</p>`);
+    <p class="note">UNOK – UndNochOineKadde · Version 0.30.0</p>`);
   s.querySelector("[data-lic]").onclick = async () => {
     let txt = "";
     for (const f of ["assets/LIZENZEN.txt", "assets/fonts/OFL.txt"]) { try { txt += (await (await fetch(f)).text()) + "\n\n"; } catch { /* offline ohne Cache */ } }
     modal.open(`<h2>Lizenzen</h2><pre style="white-space:pre-wrap;font-size:12px;max-height:60vh;overflow:auto">${esc(txt.trim() || "Lizenztexte gerade nicht ladbar.")}</pre><button class="btn wide" data-ok>Schließen</button>`, { center: true })
       .querySelector("[data-ok]").onclick = () => modal.close();
   };
-  s.querySelector("#nm").oninput = e => { P.name = e.target.value.trim().slice(0, 16) || "Du"; save(); };
+  s.querySelector("#nm").oninput = e => { P.name = e.target.value.trim().slice(0, 16) || store.randomName(); save(); };
   s.querySelector("#ps").onchange = e => { st.playerSeed = e.target.value.trim(); save(); };
   s.querySelectorAll("[data-k]").forEach(b => b.onclick = () => { const k = b.dataset.k; st[k] = !st[k]; b.classList.toggle("on", st[k]); setSound(st.sound); save(); if (k === "fullscreen") st.fullscreen ? enterFs() : exitFs(); if (st.sound) snd("click"); });
   s.querySelectorAll("[data-seg]").forEach(seg => seg.querySelectorAll("[data-v]").forEach(b => b.onclick = () => {

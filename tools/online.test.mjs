@@ -90,8 +90,9 @@ test("Schnelles Spiel: zwei Suchende finden sich, Raum startet von selbst mit Ei
   // nur mit dem Code (ohne Karte) kommt niemand hinein
   const X = connectRoom({ base: BASE, code: F1.code, name: "Fremd" });
   await until(() => X.state === "closed", 5000); assert.equal(X.error, "kein Zutritt");
-  const A = connectRoom({ base: BASE, code: F1.code, name: "Anna", ticket: F1.ticket });
-  const B = connectRoom({ base: BASE, code: F2.code, name: "Ben", ticket: F2.ticket });
+  // wie die App: eigener Seed (geht mit hello, weil der Fingerabdruck vom Matchmaker kommt) – Nachrechnen prüft, dass er im Deck ist
+  const A = connectRoom({ base: BASE, code: F1.code, name: "Anna", ticket: F1.ticket, commit: F1.commit, seed: "a1a1a1a1a1a1a1a1" });
+  const B = connectRoom({ base: BASE, code: F2.code, name: "Ben", ticket: F2.ticket, commit: F2.commit, seed: "b2b2b2b2b2b2b2b2" });
   await until(() => A.link && B.link, 8000);                          // ohne Startknopf
   assert.equal(A.start.stake, 4); assert.equal(A.start.chips, undefined, "kein Guthaben im Protokoll");
   assert.equal(A.start.levels.filter(Boolean).length, 2, "zwei Bots füllen auf");

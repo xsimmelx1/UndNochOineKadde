@@ -4,10 +4,14 @@
 // und tritt dem Raum (hub.js) wie bei „Mit Freunden“ bei; der Raum startet von selbst.
 // Der Wartezustand steht nur an der Verbindung (meta) – übersteht das Schlafen des Servers ohne Speicher.
 //
-// Umgebung (env): now() · setAlarm(at | null) · conns(): Verbindungen · makeRoom(opts) → Raum-Code (async)
+// Umgebung (env): now() · setAlarm(at | null) · conns(): Verbindungen · makeRoom(opts) → { code, commit } (async)
 // Client → Server: { t: "find", v, mode, m } · { t: "cancel" }
-// Server → Client: { t: "wait", n, size, since, startAt } · { t: "match", code, ticket } · { t: "err", why }
+// Server → Client: { t: "wait", n, size, since, startAt } · { t: "match", code, ticket, commit } · { t: "err", why }
 // ticket: Eintrittskarte für genau diesen Raum – nur damit bekommt man dort einen Platz (Code allein reicht nicht).
+// commit: Fingerabdruck des Server-Seeds – so kann die App ihren eigenen Seed gleich mit „hello“ schicken (Fairness:
+// der Fingerabdruck steht vorher fest), und der Raum startet nicht ohne ihn.
+// Regeln: klassisch mit Stapeln (+2 auf +2 usw.) – so erwarten es die meisten.
+export const QUICK_HOUSE = { stack: true };
 import { QUICK_STAKES, QUICK_MODES } from "../site/engine/economy.js";
 import { randomHex } from "../site/engine/rng.js";
 import { MIN_PROTOCOL } from "./hub.js";
@@ -37,10 +41,10 @@ export function createMatcher(env) {
     const { mode, m, key } = list[0].meta;
     for (const c of list) c.meta = { forming: key };          // sofort raus aus der Schlange (kein Doppel-Raum)
     const tickets = list.map(() => randomHex(16));
-    let code;
-    try { code = await env.makeRoom({ mode, n: 4, bot: "mittel", quick: { tickets, m } }); }
+    let room;
+    try { room = await env.makeRoom({ mode, n: 4, bot: "mittel", house: QUICK_HOUSE, quick: { tickets, m } }); }
     catch { for (const c of list) { c.send({ t: "err", why: "Server" }); c.close(1011, "kein Raum"); } return; }
-    list.forEach((c, i) => { c.meta = { matched: code }; c.send({ t: "match", code, ticket: tickets[i] }); c.close(1000, "gefunden"); });
+    list.forEach((c, i) => { c.meta = { matched: room.code }; c.send({ t: "match", code: room.code, commit: room.commit, ticket: tickets[i] }); c.close(1000, "gefunden"); });
   }
 
   return {

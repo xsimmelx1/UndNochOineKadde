@@ -9,7 +9,7 @@ function world({ fail = false } = {}) {
   const W = { t: 5_000_000, alarm: null, conns, rooms };
   W.m = createMatcher({
     now: () => W.t, setAlarm: async at => { W.alarm = at; }, conns: () => conns,
-    makeRoom: async o => { if (fail) throw new Error("x"); rooms.push(o); return "R" + rooms.length + "XYZ".slice(0, 4 - String(rooms.length).length); },
+    makeRoom: async o => { if (fail) throw new Error("x"); rooms.push(o); return { code: "R" + rooms.length + "XYZ".slice(0, 4 - String(rooms.length).length), commit: "c".repeat(64) }; },
   });
   W.connect = () => { const c = { meta: { at: W.t }, inbox: [], closed: false, send(m) { c.inbox.push(JSON.parse(JSON.stringify(m))); }, close(code) { c.closed = true; c.code = code; } }; conns.push(c); return c; };
   W.find = async (mode = "grund", m = 1) => { const c = W.connect(); await W.m.message(c, { t: "find", v: PROTOCOL, mode, m }); return c; };
@@ -24,7 +24,8 @@ test("Allein: Wartemeldung, nach der Wartezeit ein Raum mit einem Menschen (Rest
   await W.run(QUICK.wait - 1); assert.equal(W.rooms.length, 0);
   await W.run(2); assert.equal(W.rooms.length, 1);
   const q = W.rooms[0].quick;
-  assert.deepEqual({ ...W.rooms[0], quick: { m: q.m, n: q.tickets.length } }, { mode: "grund", n: 4, bot: "mittel", quick: { m: 1, n: 1 } });
+  assert.deepEqual({ ...W.rooms[0], quick: { m: q.m, n: q.tickets.length } }, { mode: "grund", n: 4, bot: "mittel", house: { stack: true }, quick: { m: 1, n: 1 } }, "klassisch mit Stapeln");
+  assert.equal(last(a, "match").commit, "c".repeat(64), "Fingerabdruck kommt mit");
   assert.match(q.tickets[0], /^[0-9a-f]{32}$/);
   assert.ok(last(a, "match").code && a.closed); assert.equal(last(a, "match").ticket, q.tickets[0], "jeder bekommt seine Karte");
   assert.equal(W.alarm, null);

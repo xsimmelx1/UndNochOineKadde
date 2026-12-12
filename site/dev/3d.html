@@ -21,7 +21,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:Fredo
 import { createScene, SEAT_ANGLE } from "../ui/scene3d.js";
 import { cardSvg, installDefs } from "../ui/cardart.js";
 import { faceSvg } from "../ui/avatar.js";
-import * as THREE from "../vendor/three/three.module.js";
+import * as THREE from "../vendor/three/three.min.js";
 installDefs();
 const q = new URLSearchParams(location.search), num = k => q.has(k) ? +q.get(k) : undefined;
 const theme = q.get("th") || "stube";

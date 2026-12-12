@@ -21,7 +21,7 @@ const F2 = findMatch({ base: BASE, mode, m: 1, WS });
 await until(() => F1.wait?.n === 2 && F2.wait?.n === 2, 8000); console.log("beide in der Schlange, 2 von", F1.wait.size);
 await until(() => F1.state === "matched" && F2.state === "matched", 25000);
 console.log("gefunden nach", Math.round((Date.now() - t0) / 1000), "s · Raum", F1.code, "gleich:", F1.code === F2.code);
-const A = connectRoom({ base: BASE, code: F1.code, name: "Test A", ticket: F1.ticket, WS }), B = connectRoom({ base: BASE, code: F2.code, name: "Test B", ticket: F2.ticket, WS });
+const A = connectRoom({ base: BASE, code: F1.code, name: "Test A", ticket: F1.ticket, commit: F1.commit, seed: "a1a1a1a1a1a1a1a1", WS }), B = connectRoom({ base: BASE, code: F2.code, name: "Test B", ticket: F2.ticket, commit: F2.commit, seed: "b2b2b2b2b2b2b2b2", WS });
 await until(() => A.link && B.link, 15000);
 console.log("Start von selbst · Einsatz", A.start.stake, "· Bots", A.start.levels.filter(Boolean).length);
 seat(A); seat(B);
