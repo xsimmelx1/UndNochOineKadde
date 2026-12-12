@@ -15,7 +15,7 @@ test("Datum → Seed: für alle gleich, je Tag verschieden, nachrechenbar wie je
   assert.equal(await commitment(a.serverSeed), await commitment("UNOK-Tagesdeck:2026-12-11"));
   const players = [{ name: "Du", bot: false }, ...DAILY_DECK.stages.map((l, i) => ({ name: "B" + i, bot: l }))];
   const cfg = buildConfig(DAILY_DECK.mode, { players, matchTime: DAILY_DECK.matchTime });
-  assert.equal(cfg.deck, "basis"); assert.deepEqual(cfg.extras, []); assert.deepEqual(cfg.rules, {}); assert.equal(cfg.matchTime, 180);
+  assert.equal(cfg.deck, "basis"); assert.deepEqual(cfg.extras, []); assert.deepEqual(cfg.rules, { stack2: true }); assert.equal(cfg.matchTime, 180);
   assert.deepEqual(newGame(cfg, sa).s.initial.hands, newGame(cfg, sa2).s.initial.hands, "gleiches Deck für alle");
   assert.ok(MODES.tagesdeck.dailyDeck && !MODES.tagesdeck.ladder, "ohne Einsatz");
 });

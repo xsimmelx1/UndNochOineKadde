@@ -1,7 +1,7 @@
 // Spielmodi als Daten. Jeder Modus = Deck + Zusatzkarten + Regeln + Sitzordnung.
 // Wutmodus (Gag, nur in Eskalation, nirgends angekündigt): Karte mit voller Wucht weit am Stapel vorbei einem Mitspieler ins Gesicht werfen
 export const HOUSE_RULES = [
-  { key: "stack", name: "Stapeln", help: "Auf eine Zieh-Karte darfst du jede andere Zieh-Karte legen – egal ob höher oder niedriger (+2, +4, Wende +4, +6, Wende +6). Ein farbiges +2 passt aber nur auf ein +2 oder in der gewünschten Farbe (grünes +2 nicht auf ein +4 mit Wunsch Blau). Die Zahlen werden zusammengezählt. Wer nicht stapelt, zieht alles und setzt aus." },
+  { key: "stack", name: "Stapeln", help: "+2 auf +2 geht immer. Mit dieser Regel zusätzlich: Auf eine Zieh-Karte darfst du jede andere Zieh-Karte legen – egal ob höher oder niedriger (+2, +4, Wende +4, +6, Wende +6). Ein farbiges +2 passt aber nur auf ein +2 oder in der gewünschten Farbe (grünes +2 nicht auf ein +4 mit Wunsch Blau). Die Zahlen werden zusammengezählt. Wer nicht stapelt, zieht alles und setzt aus." },
   { key: "sevenZero", name: "0-7-Tausch", help: "Bei einer 0 geben alle ihre Hand an den Nächsten weiter. Bei einer 7 tauschst du die Hand mit einem Spieler deiner Wahl." },
   { key: "force", name: "Zwangsspiel", help: "Ziehst du eine passende Karte, wird sie sofort gelegt." },
   { key: "clear", name: "Farbräumer", help: "16 Farbräumer im Deck: Damit legst du alle Karten dieser Farbe auf einmal ab.", extra: "clear" },
@@ -79,6 +79,7 @@ export function buildConfig(modeKey, opts = {}) {
   }
   if (m.custom && opts.specials) for (const k of opts.specials) if (!extras.includes(k)) extras.push(k);
   const players = opts.players || [{ name: "Du", bot: false }, { name: "Bot Ada", bot: "mittel" }, { name: "Bot Bo", bot: "mittel" }, { name: "Bot Cem", bot: "mittel" }];
+  rules.stack2 = true;                    // +2 auf +2 geht immer, in jedem Modus (Stapeln-Regel erlaubt darüber hinaus alle Zieh-Karten)
   const cfg = { mode: modeKey, deck: m.deck, extras, rules, teams: m.teams || null, players, rage: !!m.rage };
   // Partie-Uhr in Sekunden (Original: 180 s); Überleben hat seinen eigenen Countdown
   if (opts.matchTime && !m.noClock) cfg.matchTime = opts.matchTime;

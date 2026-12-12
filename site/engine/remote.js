@@ -7,7 +7,7 @@ import { sha256Hex } from "./rng.js";
 import { sanitize } from "./room.js";
 
 // Protokoll-Version dieser App (der Server nimmt ab server/hub.js MIN_PROTOCOL) – erhöhen, wenn sich Regeln/Nachrichten ändern
-export const PROTOCOL = 2;
+export const PROTOCOL = 3;
 // Raum zu, anderswo verbunden, voll, läuft schon, unbekannt, App zu alt, kein Zutritt, zu viele Nachrichten
 const FINAL = new Set([4000, 4001, 4002, 4003, 4004, 4006, 4007, 4008]);
 

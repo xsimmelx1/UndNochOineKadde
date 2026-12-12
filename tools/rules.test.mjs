@@ -114,6 +114,30 @@ test("+4 ohne Prüfung: Opfer zieht 4 und setzt aus", () => {
   assert.equal(s.hands[1].length, 5); assert.equal(s.cur, 2);
 });
 
+test("+2 auf +2 immer (stack2): ohne Stapeln-Regel nur +2 auf reinen +2-Stapel; alte Partien ohne stack2 unverändert", () => {
+  const s = setup({ rules: { stack2: true }, hands: [[K("d2", 0), N(0, 1)], [K("d2", 1), K("w4"), N(3, 3)], [K("d2", 2), N(2, 2)], [N(3, 4)]], top: N(0, 5) });
+  apply(s, { t: "play", p: 0, id: s.hands[0][0] });
+  assert.equal(s.cur, 1, "nach +2 ist der Nächste dran (darf weitergeben)"); assert.equal(s.stack.amount, 2);
+  const [d2b, w4b] = s.hands[1];
+  assert.ok(canPlay(s, 1, s.cards[d2b]), "+2 auf +2");
+  assert.ok(!canPlay(s, 1, s.cards[w4b]), "+4 auf +2 nur mit Stapeln-Regel");
+  apply(s, { t: "play", p: 1, id: d2b });
+  assert.equal(s.stack.amount, 4);
+  apply(s, { t: "play", p: 2, id: s.hands[2][0] });
+  assert.equal(s.stack.amount, 6);
+  apply(s, { t: "draw", p: 3 });
+  assert.equal(s.hands[3].length, 7); assert.equal(s.stack, null);
+  // +2 auf ein +4 (ohne Stapeln-Regel) bleibt verboten
+  const t = setup({ rules: { stack2: true }, hands: [[K("w4"), N(0, 1)], [K("d2", 1), N(3, 3)], [N(2, 2)], [N(3, 4)]], top: N(0, 5) });
+  apply(t, { t: "play", p: 0, id: t.hands[0][0], color: 1 });
+  assert.equal(t.stack?.amount, 4, "+4 liegt als Stapel (prüfbar)"); assert.equal(t.color, 1);
+  assert.ok(!canPlay(t, 1, t.cards[t.hands[1][0]]), "+2 auf +4 nur mit Stapeln-Regel");
+  // alte Konfiguration ohne stack2: +2 trifft sofort (kein Weitergeben)
+  const o = setup({ hands: [[K("d2", 0), N(0, 1)], [K("d2", 1), N(3, 3)], [N(2, 2)], [N(3, 4)]], top: N(0, 5) });
+  apply(o, { t: "play", p: 0, id: o.hands[0][0] });
+  assert.equal(o.hands[1].length, 4); assert.equal(o.cur, 2); assert.equal(o.stack, null);
+});
+
 test("Stapeln: +2 auf +2, +4 auf +2 auch mit eigenem +2, +2 auf +4 nur in der Wunschfarbe", () => {
   const s = setup({ rules: { stack: true }, hands: [[K("d2", 0), N(0, 1)], [K("d2", 1), K("w4"), N(3, 3)], [K("d2", 2), N(2, 2)], [N(3, 4)]], top: N(0, 5) });
   apply(s, { t: "play", p: 0, id: s.hands[0][0] });
@@ -128,6 +152,7 @@ test("Stapeln: +2 auf +2, +4 auf +2 auch mit eigenem +2, +2 auf +4 nur in der Wu
 
   const t = setup({ rules: { stack: true }, hands: [[K("w4"), N(0, 1)], [K("d2", 1), K("d2", 2), N(3, 3)], [N(2, 2)], [N(3, 4)]], top: N(0, 5) });
   apply(t, { t: "play", p: 0, id: t.hands[0][0], color: 1 });
+  assert.equal(t.stack?.amount, 4, "+4 liegt als Stapel (prüfbar)"); assert.equal(t.color, 1);
   assert.ok(canPlay(t, 1, t.cards[t.hands[1][0]]), "+2 in der Wunschfarbe auf +4 erlaubt");
   assert.ok(!canPlay(t, 1, t.cards[t.hands[1][1]]), "+2 in anderer Farbe auf +4 verboten");
 });
@@ -520,7 +545,7 @@ test("Wutmodus nur in Eskalation: buildConfig setzt cfg.rage, ohne Wut keine Wut
   assert.ok(esk > 0, "in Eskalation werfen wütende Bots weiter");
 });
 
-test("Wutmodus: wer 4+ Karten kassiert, ist sauer auf den Leger – Bot wirft dann manchmal, Wut verraucht nach dem Zug", async () => {
+test("Wutmodus: wer 4+ Karten kassiert, ist sauer auf den Leger – Bot wirft erst bei vielen Karten manchmal, Wut verraucht nach dem Zug", async () => {
   const { wantsRage } = await import("../site/engine/bots.js");
   const { view } = await import("../site/engine/game.js");
   const s = setup({ hands: [[K("w4"), N(0, 1)], [N(3, 3), N(3, 6)], [N(2, 2)], [N(3, 4)]], top: N(0, 5) });
@@ -530,6 +555,8 @@ test("Wutmodus: wer 4+ Karten kassiert, ist sauer auf den Leger – Bot wirft da
   assert.deepEqual(s.anger[1], { n: 4, from: 0 });
   s.cur = 1; s.pend = null;                                                // Spieler 1 ist wieder dran
   const always = { float: () => 0 };
+  assert.equal(wantsRage(view(s, 1), always, "mittel"), null, "4 Karten: Bot bleibt ruhig (Wurf erst ab 8)");
+  s.anger[1] = { n: 8, from: 0 };                                          // so, als wären es 8 gewesen
   assert.deepEqual(wantsRage(view(s, 1), always, "mittel").q, 0);
   assert.equal(wantsRage(view(s, 1), { float: () => .99 }, "mittel"), null);
   apply(s, { t: "draw", p: 1 });
@@ -571,4 +598,16 @@ test("Bot-Stufen: alte Namen bleiben gültig, Stufe 1 = alt „leicht“, 4 = �
   assert.deepEqual(ks, [1, 2, 3, 4, 5, 6, 7]);
   for (let k = 2; k <= 7; k++) for (const f of ["call", "catch", "jump", "challenge"]) assert.ok(STAGES[k][f] >= STAGES[k - 1][f], `${f} steigt mit der Stufe`);
   for (let k = 2; k <= 7; k++) assert.ok(STAGES[k].rand <= STAGES[k - 1].rand && STAGES[k].rage <= STAGES[k - 1].rage);
+});
+
+test("Wutwurf der Bots: erst ab 8 Strafkarten auf einmal, 8–11 halb so oft, ab 12 wie früher (+10 %)", async () => {
+  const { wantsRage, RAGE_MIN } = await import("../site/engine/bots.js");
+  assert.equal(RAGE_MIN, 8);
+  const v = n => ({ anger: { n, from: 2 }, pend: null, cur: 0, me: 0, hand: [{ id: 5 }, { id: 9 }], counts: [2, 7, 7, 7], out: [false, false, false, false] });
+  const rng = x => ({ float: () => x });
+  for (const n of [4, 5, 7]) assert.equal(wantsRage(v(n), rng(0), "mittel"), null, `${n} Karten: nie`);
+  assert.equal(wantsRage(v(8), rng(.08), "mittel")?.q, 2, "8 Karten, Mittel (0,18 → 0,09): Wurf auf den Verursacher");
+  assert.equal(wantsRage(v(8), rng(.1), "mittel"), null, "8 Karten: nur halbe Neigung");
+  assert.equal(wantsRage(v(12), rng(.27), "mittel")?.t, "rage", "12 Karten: volle Neigung + 10 %");
+  assert.equal(wantsRage(v(12), rng(.29), "mittel"), null);
 });

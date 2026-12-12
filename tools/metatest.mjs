@@ -28,7 +28,7 @@ try {
   await b.tap("[data-start]", { wait: 3500 });
   const run = (await prof()).running;
   const want = await b.q(`import("./engine/modes.js").then(m => m.DAY_RULES[m.dayIndex()])`);
-  check(run?.mode === "tag" && JSON.stringify(run.cfg.rules) === JSON.stringify(want.rules) && JSON.stringify(run.cfg.extras) === JSON.stringify(want.extras), "Partie nutzt die heutigen Regeln: " + want.name);
+  check(run?.mode === "tag" && JSON.stringify(run.cfg.rules) === JSON.stringify({ ...want.rules, stack2: true }) && JSON.stringify(run.cfg.extras) === JSON.stringify(want.extras), "Partie nutzt die heutigen Regeln: " + want.name);
   check(await b.q(`!!document.querySelector(".table.th-stube") && document.querySelectorAll(".seat .avatar svg.face").length >= 1 && !!document.querySelector("#meinfo .avatar svg.face")`), "Tisch in der Kulisse „Wohnzimmer“ (altes Profil mit „Wiese“ umgestellt) mit gezeichneten Avataren");
   // Sprüche
   await b.tap("#tSay", { wait: 300 });
@@ -36,7 +36,8 @@ try {
   await b.shot(out + "/meta-emotes.png");
   await b.tap(`#emotes [data-say="Gut gespielt!"]`, { wait: 150 });
   const sayNow = await b.q(`({ bubble: [...document.querySelectorAll(".bubble.say")].map(x => x.textContent), hidden: document.querySelector("#emotes").hidden, cd: document.querySelector("#tSay").disabled })`);
-  check(sayNow.bubble.includes("Gut gespielt!") && sayNow.hidden && sayNow.cd, "Spruch erscheint als Sprechblase, Auswahl zu, 10 s Abklingzeit");
+  if (!sayNow) console.log("  Zustand:", JSON.stringify(await b.q(`({ h: location.hash, em: !!document.querySelector("#emotes"), modal: document.querySelector("#modal")?.innerText.slice(0, 200) })`)), JSON.stringify(b.realErrors()));
+  check(sayNow?.bubble.includes("Gut gespielt!") && sayNow?.hidden && sayNow?.cd, "Spruch erscheint als Sprechblase, Auswahl zu, 10 s Abklingzeit");
   await sleep(200); await b.shot(out + "/meta-say.png");
   await sleep(10500);
   check(await b.q(`!document.querySelector("#tSay").disabled`), "nach 10 s wieder frei");

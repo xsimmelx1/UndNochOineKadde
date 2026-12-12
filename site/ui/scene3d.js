@@ -373,10 +373,10 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
   const L = LOOK[theme] || LOOK.wiese;
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
   renderer.debug.checkShaderErrors = false;           // Fehlerprüfung würde auf jedes Programm warten (Sekunden beim Start)
-  // Handy/Tablet: höchstens 1,5-fache Auflösung (2× hieße fast doppelt so viele Bildpunkte bei kaum sichtbarem Unterschied –
-  // das kostete auf Handy-Grafikchips Bilder pro Sekunde, Akku und Wärme)
+  // Höchstens 2-fache Auflösung (Handys haben oft 3×: kaum sichtbar schärfer, aber über doppelt so viele Bildpunkte).
+  // Fest 1,5 am Handy machte die Karten in der Tischmitte sichtbar unscharf; zu langsame Geräte senken selbst ab (watch).
   const COARSE = !!window.matchMedia?.("(pointer: coarse)").matches;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, COARSE ? 1.5 : 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 1.05;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.VSMShadowMap;
@@ -666,9 +666,12 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
   // Lagen, zwischen denen Karten fliegen: Ziehstapel (Rückseite oben), Fächer eines Mitspielers (Rückseite zu uns),
   // Platz auf der Ablage (Bild oben) und ein Bildschirm-Rechteck der eigenen Hand (Karte steht zur Kamera, gleich groß wie dort)
   const FLIP = Q().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI), LAY = Q().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
-  // Höhe der i-ten Karte im Haufen: verstreut liegende Karten stapeln sich kaum – flach ansteigend (obere liegt immer
-  // sichtbar über der unteren; wo sie sich überdecken, steckt nur die Kante der oberen ein Stück in der unteren)
-  const discY = i => CT / 2 + .001 + i * CT * .32;
+  // Höhe einer Karte im Haufen: eine Stufe über der höchsten Karte, die sie wirklich überdeckt – sonst flach auf dem Tisch.
+  // (Früher stieg die Höhe mit jeder Karte: weit gerutschte Karten schwebten dann über dem Tisch.) Überdeckung grob als
+  // Rechteck ohne Drehung; eine Stufe = gut halbe Kartendicke (obere liegt sichtbar über der unteren, die Kante steckt ein Stück darin).
+  const heapY = (x, z, placed) => { let y = CT / 2 + .001;
+    for (const q of placed) if (Math.abs(q.x - x) < CW * .9 && Math.abs(q.z - z) < CH * .9 && (Math.abs(q.x - x) > 1e-6 || Math.abs(q.z - z) > 1e-6)) y = Math.max(y, q.y + CT * .55);
+    return y; };
   // Lage der Zeichenfläche im Fenster: einmal je Größenänderung messen statt bei jedem Umrechnen (Messen nach DOM-Änderungen
   // erzwingt sonst eine komplette Layout-Berechnung – mehrmals je Zug)
   let canvasRect = null; const cRect = () => canvasRect ??= renderer.domElement.getBoundingClientRect();
@@ -678,7 +681,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
     const hand = o.seat && groups.seats.get(o.seat)?.children[0];
     if (hand) { hand.updateMatrixWorld(true); return { p: hand.localToWorld(V().set(0, CH / 2, 0)), q: hand.getWorldQuaternion(Q()).multiply(FLIP), s: hand.getWorldScale(V()).x }; }
     if (o.disc) { const d = groups.discard, { ox, oy, rot, i } = o.disc; d.updateMatrixWorld();
-      return { p: d.localToWorld(V().set(ox * CW, discY(i), oy * CH)), q: d.getWorldQuaternion(Q()).multiply(Q().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -rot * Math.PI / 180)).multiply(LAY), s: d.scale.x }; }
+      return { p: d.localToWorld(V().set(ox * CW, heapY(ox * CW, oy * CH, d.children.map(w => w.position)), oy * CH)), q: d.getWorldQuaternion(Q()).multiply(Q().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -rot * Math.PI / 180)).multiply(LAY), s: d.scale.x }; }
     // Punkt auf dem Sehstrahl knapp eine Handbreit über der Tischplatte, Größe so, dass die Karte dort so groß wie das Rechteck erscheint.
     // Nicht höher: näher an der Lampe würde sie überstrahlt (blass, wie durchsichtig) und müsste im Flug stark schrumpfen.
     const r = o.rect, el = cRect();
@@ -800,7 +803,9 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
       const g = new THREE.Group();
       const inst = new THREE.InstancedMesh(cardGeo, [cardMat(backTex), edgeMat], DRAW_MAX); inst.castShadow = inst.receiveShadow = true; inst.count = 0; g.add(inst);
       const t = cardMesh(backTex); t.children[0].material = [drawTopMat, edgeMat]; t.rotation.x = -Math.PI / 2; g.add(t);
-      groups.draw.add(g); pb = { g, inst, t, n: -1 };
+      // weicher Kontaktschatten auf der Platte: ohne ihn wirkte der Stapel, als schwebe er
+      const sh = new THREE.Mesh(cardShadowGeo, cardShadowMat); sh.rotation.x = -Math.PI / 2; sh.position.set(-.015, .0006, -.02); sh.scale.setScalar(1.06); sh.renderOrder = -1; g.add(sh);
+      groups.draw.add(g); pb = { g, inst, t, sh, n: -1 };
     }
     const on = n > 0, k = Math.min(n, DRAW_MAX);
     if (on !== pb.g.visible || k !== pb.n) reshadow();
@@ -810,7 +815,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
     for (let i = 0; i < k; i++) {
       // feste Unordnung je Lage (nicht zufällig neu bei jedem Ziehen): ein paar Karten stehen deutlich vor
       const h1 = Math.sin(i * 12.9898) * 43758.5453, h2 = Math.sin(i * 78.233) * 12543.123, r1 = h1 - Math.floor(h1) - .5, r2 = h2 - Math.floor(h2) - .5;
-      const out = i % 9 === 4 ? 2.6 : 1;
+      const out = i % 9 === 4 ? 1.7 : 1;
       pos.set(r1 * .022 * out, per * (i + .5), r2 * .02 * out);
       q.setFromEuler(e.set(-Math.PI / 2, 0, r1 * .05 * out)); m.compose(pos, q, sc); pb.inst.setMatrixAt(i, m);
     }
@@ -855,7 +860,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
     // Haufen bis zu 40 Karten: liegende Karten wiederverwenden (gleiche Karte, gleiche Lage), nur Neues bauen –
     // sonst entstünden bei jedem Zug 40 Karten neu
     const old = new Map(); for (const w of groups.discard.children) if (w.userData.key) old.set(w.userData.key, w);
-    const keep = new Set();
+    const keep = new Set(), placed = [];
     items.forEach((it, i) => {
       const key = `${it.card.k}:${it.card.c}:${it.card.v}:${it.card.c2 ?? ""}|${it.ox.toFixed(4)}|${it.oy.toFixed(4)}|${it.rot.toFixed(2)}`;
       let w = old.get(key);
@@ -866,8 +871,8 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
         // jede Karte bleibt so liegen, wie sie gelandet ist (Lage kommt fest je Karte aus dem Spiel)
         w.rotation.y = -it.rot * Math.PI / 180;
       }
-      w.position.set(it.ox * CW, discY(i), it.oy * CH);
-      keep.add(w);
+      w.position.set(it.ox * CW, heapY(it.ox * CW, it.oy * CH, placed), it.oy * CH);
+      placed.push(w.position); keep.add(w);
     });
     for (const w of [...groups.discard.children]) if (!keep.has(w)) groups.discard.remove(w);
     for (const w of keep) if (w.parent !== groups.discard) groups.discard.add(w);
@@ -984,29 +989,18 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
   function HAND_TILT(isSide) { return isSide ? -0.08 : -0.42; }
   // Lage jeder Karte eines Fächers mit n Karten (höchstens 12), bezogen auf die Hand-Gruppe des Platzes
   function fanLocal(id, angle, n) {
-    // Gehaltener Fächer: Karten auf einem leichten Bogen (Enden näher am Spieler), in der Kartenebene leicht aufgefächert.
+    // Gehaltener Fächer: Karten auf einem räumlichen Halbkreis (Enden näher am Spieler), in der Kartenebene leicht aufgefächert.
+    // Gleiche Form für alle drei Gegner (auch gegenüber – ein flacher Fächer wirkte dort fremd neben den Nachbarhänden).
     // Seitlich dreht sich jede Karte nach vorn hin mehr zur Kamera: hinten fast hochkant und schmal, vorn fast frontal.
     const isSide = Math.abs(angle) > 40;
     const show = Math.min(n, 12);
-    if (!isSide) {
-      // Gegenüber: echter Handfächer – alle Karten drehen sich um einen gemeinsamen Punkt knapp unter den Kartenfüßen
-      // (wie zwischen Daumen und Fingern gehalten). Füße liegen eng beieinander, die Oberkanten bilden einen runden Bogen;
-      // jede Karte liegt eine Spur vor der linken (rechte obenauf), alle in einer Ebene – nichts wirkt angehoben.
-      const PIV = CH * .42, span = Math.min(62, 10.5 * Math.max(0, show - 1)) * Math.PI / 180, dT = show > 1 ? span / (show - 1) : 0, mats = [];
-      for (let i = 0; i < show; i++) {
-        const k = i - (show - 1) / 2, pivot = new THREE.Group();
-        pivot.position.set(0, 0.05 - PIV, i * 0.014); pivot.rotation.z = -k * dT;
-        const m = new THREE.Object3D(); m.position.y = PIV + CH / 2; pivot.add(m); pivot.updateMatrixWorld(true);
-        mats.push(m.matrixWorld.clone());
-      }
-      return { mats };
-    }
     // Fächer wird nie länger als bei fünf bis sechs Karten: mehr Karten rücken nur enger zusammen (sonst reichte er quer über den Tisch)
-    const base = CW * (isSide ? 0.56 : 0.46), spread = (isSide ? 2 : 3) * Math.PI / 180, step = Math.min(base, base * 4.5 / Math.max(1, show - 1));
+    const base = CW * (isSide ? 0.56 : 0.5), spread = (isSide ? 2 : 4) * Math.PI / 180, step = Math.min(base, base * 4.5 / Math.max(1, show - 1));
     // Bogen: jede Karte steht tangential auf einem Kreis (Enden weiter hinten); die rechte Karte liegt immer
     // eine Kartendicke weiter außen = obenauf. So schneiden sich die Karten nirgends.
-    const dPhi = (isSide ? Math.min(4.2, 25 / Math.max(1, show - 1)) : Math.min(4.5, 30 / Math.max(1, show - 1))) * Math.PI / 180;
-    const rho = step / dPhi, GAP = 0.028, mats = [], tanT = Math.tan(HAND_TILT(isSide));
+    const dPhi = (isSide ? Math.min(4.2, 25 / Math.max(1, show - 1)) : Math.min(8, 52 / Math.max(1, show - 1))) * Math.PI / 180;
+    const rho = step / dPhi, GAP = Math.max(0.028, CW * .5 * Math.sin(dPhi) + .012),   // stärker gedreht → weiter auseinander (sonst schneiden sich Nachbarn)
+      mats = [], tanT = Math.tan(HAND_TILT(isSide));
     for (let i = 0; i < show; i++) {
       const k = i - (show - 1) / 2, phi = k * dPhi, r = rho + (i - (show - 1) / 2) * GAP;
       const pivot = new THREE.Group(), z = Math.cos(phi) * r - rho;

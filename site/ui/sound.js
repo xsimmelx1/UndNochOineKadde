@@ -1,8 +1,11 @@
 // Klänge: echte Aufnahmen (Karten, Chips) und kurze Signale aus freien CC0-Sammlungen von Kenney (assets/sfx, siehe LIZENZEN.txt),
 // zugeschnitten, so dass der Anschlag am Dateianfang liegt (Ton kommt genau beim Aufsetzen). Bis die Dateien geladen sind
 // (oder falls sie fehlen), springen die zur Laufzeit erzeugten Klänge von früher ein.
-let ctx = null, on = true, master = null;
+import { packHandlers, PACK_KEYS } from "./soundpacks.js";
+let ctx = null, on = true, master = null, pack = "stube";
 export const setSound = v => { on = !!v; };
+// Soundpaket (soundpacks.js): ersetzt die Standard-Klänge; eigene Dateien je Geräusch (Klänge anpassen) gehen weiter vor
+export const setPack = k => { pack = PACK_KEYS.includes(k) ? k : "stube"; };
 function ac(force = false) {
   if (!on && !force) return null;
   try {
@@ -256,7 +259,12 @@ const ALIAS = {
 // eingebauter Klang (bzw. der des Bezugs-Geräuschs)
 function builtin(c, name, o) {
   // künstliche Ersatztöne nur, wenn es für das Ereignis gar keine Aufnahme gibt – nie als Piepen, solange eine Aufnahme noch lädt
-  try { if (ALIAS[name]) ALIAS[name](c, o); else if (REC[name]) REC[name](c, o); else SYN[name]?.(c); } catch { /* Ton ist Zierde */ }
+  try {
+    if (ALIAS[name]) return ALIAS[name](c, o);
+    const ph = pack !== "stube" && packHandlers(pack, c, master);
+    if (ph && ph[name]) return ph[name](o);
+    if (REC[name]) REC[name](c, o); else SYN[name]?.(c);
+  } catch { /* Ton ist Zierde */ }
 }
 function resolve(c, name, o) {
   // genauester Unterklang zuerst; „Standard“ reicht an den nächst-allgemeineren weiter

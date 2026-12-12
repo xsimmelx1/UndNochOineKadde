@@ -125,7 +125,9 @@ export const STACK_RANK = { d2: 1, w4: 2, wr4: 3, w6: 4, wr6: 5 };
 function stackAllowed(s, p, c) {
   const st = s.stack; if (!st) return false;
   if (c.k === "punch") return true;
-  if (st.rebound || !R(s).stack) return false;                 // zurückgeprallter Stapel: nur Konter oder ziehen
+  if (st.rebound) return false;                                // zurückgeprallter Stapel: nur Konter oder ziehen
+  // ohne Stapelregel (stack2, seit 0.32 in jeder Partie): nur ein +2 auf einen reinen +2-Stapel
+  if (!R(s).stack) return !!R(s).stack2 && c.k === "d2" && st.rank === 1 && topCard(s).k === "d2";
   if (!STACK_RANK[c.k]) return false;                         // jede Zieh-Karte auf jede, in beliebiger Höhe (auch +4 auf +6) …
   if (isWild(c)) return true;
   const t = topCard(s);                                        // … aber ein farbiges +2 nur auf ein +2 oder in der geltenden Farbe
@@ -526,7 +528,7 @@ function colored(s, ev, p, c) {
       return endTurn(s, ev, 1);
     }
     case "d2":
-      if (r.stack) { addStack(s, ev, p, c, true); return endTurn(s, ev, 1); }
+      if (r.stack || r.stack2) { addStack(s, ev, p, c, true); return endTurn(s, ev, 1); }
       return hitAndSkip(s, ev, p, 2, "d2");
     case "skip": ev.push({ e: "skip", p: nextSeat(s, p) }); return endTurn(s, ev, 2);
     case "dskip": ev.push({ e: "skip", p: nextSeat(s, p), n: 2 }); return endTurn(s, ev, Math.min(3, active(s).length)); // zu zweit: wieder selbst dran

@@ -1,0 +1,147 @@
+// Spieltisch: Anbindung an den 3D-Tisch (scene3d.js) und Kartenmaße.
+import { team } from "../engine/game.js";
+import { isWild, buildDeck } from "../engine/cards.js";
+import { cardSvg, PAL } from "./cardart.js";
+import * as fx from "./fx.js";
+import { play as snd } from "./sound.js";
+import { ME, THEMES, LAND, discPose, absOf, T } from "./table.js";
+import { $, seatPos, themeOf, renderSnap, uiState } from "./tableview.js";
+// ---------- 3D-Tisch (three.js) ----------
+// Tisch, Ablage, Ziehstapel, Mitspieler-Karten, Richtungsring und Zeiger zeichnet die Szene. Die HTML-Elemente bleiben
+// als unsichtbare Anker (Klickfläche, Ziel der Flüge, Sprechblasen) und werden auf die projizierten Punkte gelegt.
+// Ohne WebGL (oder mit localStorage „fk:gl“ = "0") bleibt der flache CSS-Tisch.
+// In der Lobby (nichts animiert) die Kartenbilder für den 3D-Tisch vorbereiten – sonst rastert der Tisch sie
+// mitten im Spiel und hält dabei kurz an. Bricht ab, sobald ein Tisch aufgeht, und macht beim nächsten Mal weiter.
+// Danach den Tisch selbst vorbauen (Kulisse und Matte wie in der nächsten Partie) – er wird geparkt und dort übernommen.
+export let warming = false, warmed = false;
+export function warmCards(look = {}) {
+  if (warming || T || !glWanted()) return; warming = true;
+  setTimeout(() => import("./scene3d.js").then(async m => {
+    if (!warmed) warmed = !!await m.warmFaces(buildDeck("doppel", ["clear"]), () => !!T);
+    if (warmed && !T) await m.prebuildScene({ theme: THEMES.includes(look.theme) ? look.theme : THEMES[0], mat: look.mat || "none" });
+  }).catch(() => { }).finally(() => { warming = false; }), 1200);
+}
+export function glWanted() {
+  try {
+    const want = localStorage.getItem("fk:gl");
+    if (want === "0") return false;
+    const c = document.createElement("canvas"), gl = c.getContext("webgl2") || c.getContext("webgl");
+    if (!gl) return false;
+    // reine Software-Grafik (kein Grafikchip) wäre zu langsam für die Szene
+    const ext = gl.getExtension("WEBGL_debug_renderer_info"), name = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : "";
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    return want === "1" || !/swiftshader|llvmpipe|software|basic render/i.test(name);
+  } catch { return false; }
+}
+export async function initGl() {
+  const t = T, tbl = $(".table");
+  if (!tbl?.classList.contains("gl")) return;
+  try {
+    const m = await import("./scene3d.js");
+    if (T !== t) return;
+    const S = await m.createScene($(".stage3d"), { theme: themeOf(), mat: T.opts.look?.mat || "none", onSlow: localStorage.getItem("fk:gl") === "1" ? null : () => dropGl(t), onResize: () => requestAnimationFrame(placeGl) });   // erzwungen (Test): nie zurückfallen
+    if (T !== t) { S.dispose(); return; }
+    t.gl = S; t.glAngle = m.SEAT_ANGLE; t.glSeat = {}; t.glTop = null; t.glDraw = null;
+    if (localStorage.getItem("fk:gl") === "1") window.__glS = S;   // nur im erzwungenen 3D-Testbetrieb: Szene für Messungen erreichbar
+    if (t.lastSnap) syncGl(t.lastSnap);
+    tbl.classList.add("glready");
+    const mine = new Set(t.s.hands[ME]);                             // Kartenbilder vorladen, eigene Hand zuerst
+    S.preload([...t.s.hands[ME].map(id => t.s.cards[id]), ...t.s.cards.filter((c, id) => !mine.has(id))],
+      () => T !== t || t.gl !== S ? null : !t.busy && !t.paused && t.ready && uiState().myTurn);
+    // erst fertig melden, wenn die ersten Bilder gezeichnet sind (das erste lädt noch Texturen auf die Grafikkarte)
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))));
+  } catch (err) {
+    console.error(err);
+    if (T === t) { tbl.classList.remove("gl"); renderSnap(t.lastSnap || t.cl.snap()); }
+  }
+}
+// Zurück zum flachen Tisch (Gerät zu langsam): Szene weg, Anker wieder dem CSS überlassen
+export function dropGl(t) {
+  if (T !== t || !t.gl) return;
+  t.gl.dispose(true); t.gl = null;                  // zu langsam: ganz freigeben, nicht parken
+  const tbl = $(".table"); tbl?.classList.remove("gl", "glready");
+  document.querySelectorAll(".seat").forEach(el => Object.assign(el.style, { left: "", top: "", right: "", transform: "" }));
+  const mid = $(".mid"); if (mid) Object.assign(mid.style, { left: "", top: "" });
+  const dp = $("#drawpile"); if (dp) Object.assign(dp.style, { left: "", top: "", width: "", height: "" });
+  renderSnap(t.lastSnap || t.cl.snap());
+}
+export function syncGl(sn) {
+  const S = T?.gl; if (!S) return;
+  const { s } = T;
+  for (let p = 0; p < T.n; p++) { if (p === ME) continue;
+    const pos = seatPos(p), el = $(`.seat[data-seat="${p}"]`);
+    const show = isPartner(p) || sn.out[p] || el?.classList.contains("revealed") ? 0 : Math.min(sn.hands[p].length, 12);
+    if (T.glSeat[p] !== show) { T.glSeat[p] = show; S.setSeat(pos, T.glAngle[pos] ?? 0, show); }
+  }
+  const key = sn.top.join(",");
+  if (key !== T.glTop) {
+    T.glTop = key;
+    S.setDiscard(sn.top.map(id => ({ card: s.cards[id], ...discPose(id, absOf(sn, id)) })));
+  }
+  if (T.glDraw !== sn.drawN) { T.glDraw = sn.drawN; S.setDraw(sn.drawN); }
+  S.setRing(sn.top.length > 0);
+  S.setDir(sn.dir, sn.top.length ? (PAL[sn.color] || PAL[0]).b : "#ffffff");
+  S.setTurn(sn.top.length && !s.finished && !sn.out[sn.cur] ? (sn.cur === ME ? "me" : seatPos(sn.cur)) : null);
+  placeGl();
+}
+// HTML-Anker auf die Szene legen: Avatare an die Plätze, Ablage und Ziehstapel auf die Tischplatte
+export function placeGl() {
+  const S = T?.gl, ar = fx.rectOf($(".arena")); if (!S || !ar) return;
+  // erst alles messen, dann alles schreiben (abwechselnd erzwang jedes Messen eine neue Layout-Berechnung)
+  const seats = [];
+  for (let p = 0; p < T.n; p++) { if (p === ME) continue;
+    const el = $(`.seat[data-seat="${p}"]`), av = el?.querySelector(".avatar"); if (!av) continue;
+    if (el.style.right !== "auto") Object.assign(el.style, { right: "auto", transform: "none" });
+    seats.push({ el, av, pt: S.project(S.seatPoint(seatPos(p))) });
+  }
+  for (const o of seats) { o.r0 = o.el.getBoundingClientRect(); o.ra = o.av.getBoundingClientRect(); }
+  const d = S.discardRect(), q = S.drawRect();
+  for (const { el, pt, r0, ra } of seats) {
+    const l = (pt.x - ar.left - (ra.left + ra.width / 2 - r0.left)).toFixed(1) + "px", t = (pt.y - ar.top - (ra.top + ra.height / 2 - r0.top)).toFixed(1) + "px";
+    if (el.style.left !== l) el.style.left = l; if (el.style.top !== t) el.style.top = t;
+  }
+  const mid = $(".mid");
+  if (mid) { mid.style.left = (d.left + d.width / 2 - ar.left).toFixed(1) + "px"; mid.style.top = (d.top + d.height / 2 - ar.top).toFixed(1) + "px"; }
+  const dp = $("#drawpile");
+  if (dp) Object.assign(dp.style, { left: (q.left - ar.left).toFixed(1) + "px", top: (q.top - ar.top).toFixed(1) + "px", width: q.width.toFixed(1) + "px", height: q.height.toFixed(1) + "px" });
+}
+// Ziel eines Flugs auf die Ablage: die oberste Karte in der Szene (sonst die CSS-Ablage)
+// Flacher Tisch: genau auf den späteren Platz der Karte (Versatz wie in renderSnap, Höhe in der gekippten Mitte gestaucht)
+export const discTarget = id => { const r = T?.gl?.discardRect(); if (r) return fx.centerRect(r, r.w, r.w * 1.5);
+  const c = cardRectAt(fx.rectOf($("#discard")), DK()); if (!c || id == null) return c;
+  const { ox, oy } = discPose(id); return new DOMRect(c.left + ox * c.width, c.top + oy * c.height * (LAND?.matches ? .7 : 1), c.width, c.height); };
+// Tastatur: Enter/Leertaste lösen „Klick“ aus (für role=button)
+export function keyActivate(el) { el.tabIndex = 0; el.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); el.click(); } }; }
+export const esc = t => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+export const isPartner = p => !!T.s.cfg.teams && p !== ME && team(T.s, p) === team(T.s, ME);
+export const seatEl = p => p === ME ? $("#meinfo .avatar") : $(`.seat[data-seat="${p}"] .avatar`);
+export const seatRect = p => fx.rectOf(seatEl(p));
+// Letzte Karte schlägt ein: Beben, Blitz, mehrere Druckwellen, Funkenregen und Konfetti von der Ablage
+// Unterklänge fürs Legen: Kartenart, dann „eigene Karte“; Strafkarten nach Stufe (+2 … +12 und mehr)
+export const cardSub = (id, p) => ({ p, sub: [T?.s.cards[id]?.k, p === ME ? "me" : null] });
+export const hitStep = n => String(n <= 2 ? 2 : n <= 4 ? 4 : n <= 6 ? 6 : n <= 8 ? 8 : n <= 10 ? 10 : 12);
+export function slam(id, i, p, k = 0) {
+  const c = T.s.cards[id], col = isWild(c) ? "#ffc23d" : (PAL[c.c] || PAL[0]).b, r = fx.rectOf($("#discard"));
+  T.slammed = true; snd("boom", { p, sub: "last" }); snd("card", cardSub(id, p));
+  if (T.gl) T.gl.quake(.16, 850); else fx.quake($(".table"), 9, 650);   // allerletzte Karte: der Tisch bebt
+  fx.pulse(seatEl(p), 1.2);
+  fx.burst(r, col, 28, 2.6); fx.burst(r, "#ffc23d", 20, 1.8); fx.ring(col, r, { size: 4, ms: 800, flat: true }); fx.wave(col, r); fx.edgeFlash("#ffd34d", 900, .7);
+  if (r) fx.confetti({ n: 90, x: r.left + r.width / 2, y: r.top + r.height / 2 });
+  if (T.gl) { T.gl.ripple(col, { ...discPose(id, k), i }); T.gl.flash(900, .7); T.gl.shock(col, { size: 14, ms: 900 }); T.gl.shock("#ffc23d", { size: 10, ms: 800, delay: 120 }); T.gl.shock("#ffffff", { size: 6, ms: 650, delay: 240 }); }
+}
+// „Letzte!“ wie im Original groß: Ruf springt in der Tischmitte auf und fliegt zum Rufer, dort Funken und Ring
+export function callFx(p) {
+  const r = seatRect(p), mid = fx.rectOf($("#discard"));
+  snd(p === ME ? "callme" : "last", { p }); fx.pulse(seatEl(p), 1.25);   // dein Ruf: Tippen auf „Letzte!“ (einmal; Standard wie „Letzte!“)
+  fx.stamp(`<b>Letzte!</b>`, mid || r, { cls: "call", size: p === ME ? 190 : 150, spin: 20, to: r, ms: 1150 });
+  setTimeout(() => { if (!T) return; fx.burst(r, "#ffc23d", 18, 1.6); fx.burst(r, "#ff4d5e", 10, 1.2); fx.ring("#ffd34d", r, { size: 2.4, ms: 600 }); }, fx.dur(700));
+}
+// Platz kurz grau und durchgestrichen (wurde übersprungen)
+export function block(p, ms = 1200) { const el = seatEl(p); if (!el) return; el.classList.add("blocked"); setTimeout(() => el.classList.remove("blocked"), fx.dur(ms)); }
+// Kartenbreite hängt nur an der Fenstergröße (CSS --cw): einmal je Größe messen – nach DOM-Änderungen erzwänge jedes Messen ein Layout
+export let cardWC = 0;                                                     // Rücksetzen im resize-Handler (läuft vor dem Neuzeichnen der Hand)
+export function resetCardW() { cardWC = 0; }
+export const cardW = () => cardWC || (cardWC = ($("#discard")?.offsetWidth || 0) / 1.15) || 62;
+export const DK = () => (LAND?.matches ? 1.3 : 1) * 1.15;                 // Ablage-Größe: quer liegt die Mitte vergrößert auf dem Tisch (.mid scale)
+export const cardRectAt = (r, k = 1) => r && fx.centerRect(r, cardW() * k, cardW() * 1.5 * k);
+export const faceHtml = id => cardSvg(T.s.cards[id]);

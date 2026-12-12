@@ -124,11 +124,13 @@ export function wantsJump(v, rng, level) {
   const j = v.legal.find(a => a.t === "jump");
   return j && rng.float() < prof(level).jump ? { t: "jump", id: j.id } : null;
 }
-// Wutmodus: wer gerade 4+ Strafkarten kassiert hat, wirft an seinem nächsten Zug manchmal eine Karte nach dem Verursacher
-// (kostet ihn selbst 2 Karten – aus Wut, nicht aus Taktik; schwächere Bots sind hitzköpfiger)
+// Wutmodus: wer gerade RICHTIG viele Strafkarten auf einmal kassiert hat (ab 8), wirft an seinem nächsten Zug manchmal
+// eine Karte nach dem Verursacher (kostet ihn selbst 2 Karten – aus Wut, nicht aus Taktik; schwächere Bots sind hitzköpfiger).
+// Selten: 8–11 Karten halbe Neigung, ab 12 volle (+10 %). Kleinere Strafen (die Engine merkt sich ab 4) lassen Bots kalt.
+export const RAGE_MIN = 8;
 export function wantsRage(v, rng, level) {
-  if (!v.anger || v.pend || v.cur !== v.me || !v.hand.length) return null;
-  const p = prof(level).rage + (v.anger.n >= 8 ? .1 : 0);
+  if (!v.anger || v.anger.n < RAGE_MIN || v.pend || v.cur !== v.me || !v.hand.length) return null;
+  const p = v.anger.n >= 12 ? prof(level).rage + .1 : prof(level).rage * .5;
   if (rng.float() >= p) return null;
   const others = v.counts.map((_, q) => q).filter(q => q !== v.me && !v.out[q]);
   if (!others.length) return null;

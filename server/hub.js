@@ -33,7 +33,7 @@ export const LIMITS = { name: 16, lobbyIdle: 30 * 60e3, playIdle: 2 * 3600e3, do
   extraConns: 4, msgBurst: 40, msgPerSec: 8 };          // Verbindungen ohne Platz · Nachrichten je Verbindung (Eimer)
 // Älteste App-Version (PROTOCOL in site/engine/remote.js), die noch mitspielen darf – ältere bekommen „Update nötig“
 // statt falsch zu rechnen (Regeln und Abrechnung laufen auf jedem Gerät). Erhöhen, wenn sich Regeln/Protokoll ändern.
-export const MIN_PROTOCOL = 2;
+export const MIN_PROTOCOL = 3;      // 3: +2 auf +2 immer (rules.stack2) – ältere Apps rechnen solche Partien anders nach
 export { QUICK_STAKES };
 export const SAYINGS = ["Gut gespielt!", "Glück gehabt!", "Schnell!", "Danke!", "Uff!", "Haha!", "Oh nein!", "Gleich hab ich dich!", "😀", "😂", "😮", "😢", "😡", "👍", "🔥", "🙏"];
 const BOT_NAMES = ["Ada", "Bo", "Cem", "Dana"];
