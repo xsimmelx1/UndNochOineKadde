@@ -18,7 +18,16 @@ const ONLINE_MODES = ["grund", "doppel", "paar", "startwahl", "eskalation", "nac
 
 let R = null, result = null, form = { mode: "grund", n: 4, matchTime: 0, bot: "mittel" }, offState = null;
 const saved = () => { try { const x = JSON.parse(localStorage.getItem(KEY)); return x && Date.now() - x.at < FRESH ? x : null; } catch { return null; } };
-const remember = () => { if (R?.token) localStorage.setItem(KEY, JSON.stringify({ code: R.code, token: R.token, seed: R.seed, at: Date.now() })); };
+const remember = () => { if (R?.token) localStorage.setItem(KEY, JSON.stringify({ code: R.code, token: R.token, seed: R.seed, at: Date.now(), table: !!R.tableShown })); };
+// laufende Online-Partie (für „Zurück in Raum“ in der App-Lobby)
+export const onlineSaved = () => saved()?.code || null;
+// Neu geladen oder App neu geöffnet, während eine Online-Partie lief: mit dem Schlüssel zurück an den eigenen Platz
+export function onlineRejoin(ui) {
+  const sv = saved(); if (!sv?.table || R) return false;
+  join(ui, sv.code, sv.token, sv.seed); ui.go("online-" + sv.code); return true;
+}
+// eine Partie gegen Bots beginnt: eine liegengebliebene Online-Partie nicht mehr automatisch öffnen
+export function onlineAway() { const sv = saved(); if (sv?.table) localStorage.setItem(KEY, JSON.stringify({ ...sv, table: false })); }
 const forget = () => localStorage.removeItem(KEY);
 
 // Verbindung aufbauen (neu oder zurück mit Schlüssel); ui: Hilfen aus app.js (screen, topbar, go, esc, backLink, P)
@@ -31,7 +40,7 @@ function join(ui, code, token = null, seed = randomHex(8)) {
     netBar(R.state === "reconnecting");
     if (m.t === "verified" && result) { result.verified = R.verified; if (location.hash.startsWith("#online")) page(ui); return; }
     // Partie beginnt: einmal an den Tisch holen (wer danach zurückgeht, kommt über „Zurück an den Tisch“ wieder hin)
-    if (R.state === "play" && R.view && R.link && !R.tableShown && !tableState()) { R.tableShown = true; ui.go("tisch"); }
+    if ((R.state === "play" || R.state === "done") && R.view && R.link && !R.tableShown && !tableState()) { R.tableShown = true; remember(); ui.go("tisch"); }
     else if ((m.t === "lobby" || m.t === "state" || m.t === "err") && location.hash.startsWith("#online")) page(ui);
   });
   return R;
