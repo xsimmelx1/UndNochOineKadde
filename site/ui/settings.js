@@ -7,6 +7,7 @@ import { PACKS } from "./soundpacks.js";
 import { play as snd, setSound, setPack, SOUNDS, OWN_MAX_MB, OWN_MAX_S, sfxState, setOwnFile, setSfx, clearOwnSounds, preview, SOUND_KEYS, setVolLive } from "./sound.js";
 import { MIC, P, $, esc, topbar, screen, backLink, save, fsReq, fsApp, enterFs, exitFs } from "./shell.js";
 import { go } from "./app.js";
+import { locale, t, LANGS, setLang } from "./i18n.js";
 // ---------- Klänge anpassen ----------
 export const SFX_HIDDEN = new Set(["rage", "boom.rage"]);                 // Wutwurf: Überraschung in Eskalation, hier nicht aufgeführt
 export const sfxOpen = new Set();
@@ -114,7 +115,7 @@ export function recordFor(k, label, after) {
   sh.querySelector("[data-hear]").onclick = hear;
   sh.querySelector("[data-take]").onclick = async () => {
     if (!res) return;
-    const d = new Date(), name = `Aufnahme ${d.toLocaleDateString("de-DE")} ${d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}.wav`;
+    const d = new Date(), name = `Aufnahme ${d.toLocaleDateString(locale())} ${d.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" })}.wav`;
     try { await setOwnFile(k, new File([res.wav], name, { type: "audio/wav" })); modal.close(); after(); } catch (e) { msg.textContent = e.message || "Speichern ging nicht."; }
   };
   start();
@@ -126,6 +127,7 @@ export function settings() {
   const st = P.settings;
   const s = screen(`${backLink}<h2>Einstellungen</h2>
     <h3>Du</h3><button class="btn ghost" data-go="sammlung" style="width:100%;margin-bottom:10px">Gesicht, Rahmen, Kartenrücken, Spielmatte …</button><label class="field">Dein Name<input id="nm" maxlength="16" value="${esc(P.name)}"></label>
+    <h4 class="opt">Sprache</h4><div class="seg" data-seg="lang">${LANGS.map(([v, l]) => `<button class="${st.lang === v ? "sel" : ""}" data-v="${v}" ${v === "auto" ? "" : 'translate="no"'}>${l}</button>`).join("")}</div>
     <h3>Ton & Anzeige</h3><div class="toggles">
       <button class="tg ${st.sound ? "on" : ""}" data-k="sound"><div><b>Ton</b><small>Klänge beim Legen, Ziehen, Gewinnen</small></div><span class="sw"></span></button>
     </div>
@@ -151,11 +153,11 @@ export function settings() {
     <input type="file" id="file" accept="application/json,.json" hidden>
     <h3>Über UNOK</h3><p><b>Datenschutz:</b> UNOK sammelt keine Daten, hat keine Werbung und kein Tracking. Es gibt kein Konto. Der Spielstand bleibt im Speicher dieses Browsers bzw. dieser App.</p>
     <p><b>Lizenzen:</b> Eigener Code und eigene Grafik. Schrift „Fredoka“ unter SIL Open Font License 1.1. Klänge: Aufnahmen von Kenney (kenney.nl) unter CC0; die übrigen Soundpakete erzeugt UNOK selbst.</p><p><button class="btn ghost small" data-lic>Lizenztexte anzeigen</button></p>
-    <p class="note">UNOK – UndNochOineKadde · Version 0.33.0</p>`);
+    <p class="note">UNOK – UndNochOineKadde · Version 0.34.0</p>`);
   s.querySelector("[data-lic]").onclick = async () => {
     let txt = "";
     for (const f of ["assets/LIZENZEN.txt", "assets/fonts/OFL.txt"]) { try { txt += (await (await fetch(f)).text()) + "\n\n"; } catch { /* offline ohne Cache */ } }
-    modal.open(`<h2>Lizenzen</h2><pre style="white-space:pre-wrap;font-size:12px;max-height:60vh;overflow:auto">${esc(txt.trim() || "Lizenztexte gerade nicht ladbar.")}</pre><button class="btn wide" data-ok>Schließen</button>`, { center: true })
+    modal.open(`<h2>Lizenzen</h2><pre translate="no" style="white-space:pre-wrap;font-size:12px;max-height:60vh;overflow:auto">${esc(txt.trim() || "Lizenztexte gerade nicht ladbar.")}</pre><button class="btn wide" data-ok>Schließen</button>`, { center: true })
       .querySelector("[data-ok]").onclick = () => modal.close();
   };
   s.querySelector("#nm").oninput = e => { P.name = e.target.value.trim().slice(0, 16) || store.randomName(); save(); };
@@ -168,7 +170,8 @@ export function settings() {
       if (v && !st.turnTime) st.turnTime = 10;
       s.querySelectorAll('[data-seg="turnTime"] [data-v]').forEach(x => { x.classList.toggle("sel", +x.dataset.v === st.turnTime); x.disabled = !+x.dataset.v && !!v; });
     } fx.setSpeed(st.speed); document.body.dataset.theme = st.theme; save();
-    if (k === "soundPack") { setPack(v); preview("card"); setTimeout(() => preview("last"), 350); } }));
+    if (k === "soundPack") { setPack(v); preview("card"); setTimeout(() => preview("last"), 350); }
+    if (k === "lang") setLang(v); }));
   // Export: Datei-Download, dazu der Text zum Kopieren (in der Android-App gibt es keinen Browser-Download)
   s.querySelector('[data-x="export"]').onclick = () => {
     const json = store.exportJson();

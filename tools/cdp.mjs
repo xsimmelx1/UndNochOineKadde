@@ -1,9 +1,11 @@
+import { appendFileSync } from "node:fs";
 // Mini-Testgerüst: Headless-Chrome per DevTools-Protokoll, Handy-Größe, echte Daten aus cache.json (nur lokal)
 import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync, rmSync, readdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
+const I18NLOG = process.env.FK_I18NLOG;
 export async function open({w = 844, h = 390, port = 9333, gpu = false, dpr = 1, args = []} = {}){   // args: zusätzliche Chrome-Schalter (z. B. falsches Mikrofon)
   const chrome = "C:/Program Files/Google/Chrome/Application/chrome.exe";
   // alte Testprofile wegräumen: ein Lauf lässt sonst ~100 MB in %TEMP% liegen (hatte C: mit ~90 GB gefüllt)
@@ -13,7 +15,7 @@ export async function open({w = 844, h = 390, port = 9333, gpu = false, dpr = 1,
   // Frisches Profil prüft sonst per Fehl-Anmeldung, ob das Windows-Passwort leer ist -> 10 Starts in 10 Min sperren das Konto
   try { const ls = JSON.parse(readFileSync(join(process.env.LOCALAPPDATA, "Google/Chrome/User Data/Local State"), "utf8"));
     writeFileSync(join(prof, "Local State"), JSON.stringify({password_manager: ls.password_manager})); } catch {}
-  const proc = spawn(chrome, ["--headless=new", "--mute-audio", `--remote-debugging-port=${port}`, `--user-data-dir=${prof}`, "--no-first-run", ...(gpu ? ["--use-angle=d3d11", "--ignore-gpu-blocklist", "--enable-gpu"] : ["--disable-gpu"]), "--autoplay-policy=no-user-gesture-required", ...args, "about:blank"], {stdio: "ignore"});   // gpu: echte Grafikkarte (3D-Tisch messen)
+  const proc = spawn(chrome, ["--headless=new", "--mute-audio", `--lang=${process.env.FK_LANG || "de-DE"}`, `--accept-lang=${process.env.FK_LANG || "de-DE"}`, `--remote-debugging-port=${port}`, `--user-data-dir=${prof}`, "--no-first-run", ...(gpu ? ["--use-angle=d3d11", "--ignore-gpu-blocklist", "--enable-gpu"] : ["--disable-gpu"]), "--autoplay-policy=no-user-gesture-required", ...args, "about:blank"], {stdio: "ignore"});   // gpu: echte Grafikkarte (3D-Tisch messen)
   let ok; for (let i = 0; i < 40 && !ok; i++) { await sleep(250); try { ok = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json(); } catch {} }
   const t = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(x => x.type === "page");
   const ws = new WebSocket(t.webSocketDebuggerUrl); await new Promise(r => ws.onopen = r);
@@ -22,10 +24,13 @@ export async function open({w = 844, h = 390, port = 9333, gpu = false, dpr = 1,
   ws.onmessage = ev => { const m = JSON.parse(ev.data); if (m.id && pend.has(m.id)) { pend.get(m.id)(m); pend.delete(m.id); }
     if (m.method === "Runtime.exceptionThrown") errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
     if (m.method === "Runtime.consoleAPICalled" && m.params.type === "error") errors.push(m.params.args.map(a => a.value || a.description).join(" "));
+    // Sprach-Lücken sammeln (FK_I18NLOG=Datei): die App meldet unübersetzte Texte per console.debug("i18n-miss", text)
+    if (I18NLOG && m.method === "Runtime.consoleAPICalled" && m.params.type === "debug" && m.params.args[0]?.value === "i18n-miss") appendFileSync(I18NLOG, JSON.stringify(m.params.args[1]?.value) + "\n");
     if (m.method) for (const f of hooks) f(m); };
   const cmd = (method, params = {}) => new Promise(r => { const i = ++id; pend.set(i, r); ws.send(JSON.stringify({id: i, method, params})); });
   const q = async e => (await cmd("Runtime.evaluate", {expression: e, awaitPromise: true, returnByValue: true})).result?.result?.value;
   await cmd("Runtime.enable"); await cmd("Page.enable");
+  if (I18NLOG) await cmd("Page.addScriptToEvaluateOnNewDocument", { source: `try { localStorage.setItem("fk:i18nlog", "1"); } catch {}` });
   // Web-Fonts sperren: hängt Google Fonts, blockiert das CSS sonst das erste Zeichnen (Tests liefen in leere Ansichten)
   await cmd("Network.enable"); await cmd("Network.setBlockedURLs", {urls: ["*fonts.googleapis.com*", "*fonts.gstatic.com*"]});
   // stumm testen: Chrome-Ton ist per --mute-audio aus; die Sprachausgabe läuft unter Windows über die System-Stimme, deshalb abklemmen

@@ -210,8 +210,10 @@ export function renderHand(ids) {
   const W = T.handW ??= box.clientWidth, cw = cardW() * HAND_K, n = sorted.length, pad = 8 + cw * 0.28;   // äußere Karten sind gedreht und ragen über
   // Karten rücken enger zusammen, statt aus dem Bild zu laufen; erst unter 0,2 Kartenbreite (Ecke mit dem Wert gerade noch frei) scrollt die Hand
   const fit = n > 1 ? (W - 2 * pad - cw) / (n - 1) : 0, minGap = Math.max(12, cw * 0.2);
-  const scroll = n > 1 && fit < minGap;
-  const gap = n > 1 ? (scroll ? minGap : Math.min(cw * 0.5, fit)) : 0;
+  // gescrollt wird erst, wenn die Karten selbst mit kleinstem Abstand und 12px Rand nicht mehr passen – sonst rücken sie
+  // mittig auf diesen Abstand (vorher: „scroll“ ohne etwas zu scrollen, Karten links angeklebt)
+  const scroll = n > 1 && 24 + cw + minGap * (n - 1) > W;
+  const gap = n > 1 ? (fit < minGap ? minGap : Math.min(cw * 0.5, fit)) : 0;
   T.crowded = n > 1 && gap < cw * 0.3;                             // so schmal, dass man sich leicht vertippt: dann erst anheben
   const x0 = scroll ? 12 : (W - (cw + gap * (n - 1))) / 2;
   box.classList.toggle("scroll", scroll);

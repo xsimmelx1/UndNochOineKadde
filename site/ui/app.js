@@ -25,6 +25,7 @@ import { puzzleList, puzzleView } from "./puzzles.js";
 import { cosLines, collection, starStr, feedbackHtml, questCtx, QUEST_SLOTS_DONE, questSheet, dailyLobbyText, dailyShareText, shareText, dailySheet } from "./meta.js";
 import { verify, verifyText, fairness, profil, regeln, trophaeen, tourneyLabel, turnier } from "./pages.js";
 import { sounds, settings } from "./settings.js";
+import { locale, t } from "./i18n.js";
 // tischPushed: der Tisch wurde von einer App-Seite aus als neuer Verlaufseintrag geöffnet → nach der Partie per „Zurück“ dorthin
 export let tischPushed = false, pendingResult = null;
 export function go(r) { if (location.hash !== "#" + r) { if (r === "tisch") tischPushed = true; location.hash = r; } else route(); }
@@ -53,16 +54,16 @@ export function route() {
 
 // ---------- Lobby ----------
 export function whenText(t) {
-  const d = new Date(t), now = new Date(), tm = d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+  const d = new Date(t), now = new Date(), tm = d.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
   if (d.toDateString() === now.toDateString()) return "um " + tm;
   const tomorrow = new Date(now); tomorrow.setDate(now.getDate() + 1);
-  return (d.toDateString() === tomorrow.toDateString() ? "morgen " : d.toLocaleDateString("de-DE", { day: "numeric", month: "numeric" }) + " ") + tm;
+  return (d.toDateString() === tomorrow.toDateString() ? "morgen " : d.toLocaleDateString(locale(), { day: "numeric", month: "numeric" }) + " ") + tm;
 }
 // Hauptmenü wie im Original: Spielarten als große Karten zum Wischen, darunter EIN großer „Spielen“-Knopf mit Einsatz.
 // „Spielen“ sucht online (freie Plätze füllen Bots nach höchstens 15 s); ohne Netz oder für reine Einzel-Spielarten geht es
 // lokal gegen Bots. „Üben“ öffnet die Tischwahl gegen Bots (Hausregeln, Bot-Stärke, Übungstisch).
 const PICK_KEY = "fk:pick";
-const TAG = { grund: "Klassisch", doppel: "160 Karten", paar: "2 gegen 2", startwahl: "Karten wählen", eskalation: "+6 · Wende +4", nachbar: "2 gegen 2 nebeneinander",
+const TAG = { grund: "108 Karten", doppel: "160 Karten", paar: "2 gegen 2", startwahl: "Karten wählen", eskalation: "+6 · Wende +4", nachbar: "2 gegen 2 nebeneinander",
   ueberleben: "Ab 16 Karten raus", labor: "Eigene Regeln" };
 const tagOf = k => k === "raetsel" ? `${PUZZLES.filter(p => P.puzzles.solved[p.id]).length} von ${PUZZLES.length} gelöst` : MODES[k].dailyDeck ? dailyLobbyText()
   : k === "woche" ? WEEKLY[weekIndex()].name : k === "tag" ? `${DAY_NAMES[dayIndex()]}: ${DAY_RULES[dayIndex()].name}` : TAG[k] || "";

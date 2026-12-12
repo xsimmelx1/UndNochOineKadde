@@ -12,6 +12,7 @@ import { cardSvg } from "./cardart.js";
 import { COSMETICS, unlockedSet } from "../engine/cosmetics.js";
 import { P, $, esc, fmt, lvl, ICON, topbar, screen, backLink, save, myFace, frameCls } from "./shell.js";
 import { go, freshFair, begin } from "./app.js";
+import { locale, t } from "./i18n.js";
 // ---------- Fairness ----------
 export async function verify(rec) {
   try { return await verifyInner(rec); } catch { return { commitOk: false, seedOk: false, runOk: false, hand0: [] }; }
@@ -39,7 +40,7 @@ export function fairness() {
       <p><b>Passende Gegner</b> (wenn du sie wählst): Vor der Partie werden die Bot-Stufen nach deiner offenen Spielstärke gewählt. Deck, Mischen und Ablauf bleiben davon unberührt, und während der Partie wird nichts nachgesteuert.</p>
     </div>
     <h3>Letzte Partien</h3>
-    ${P.fair.length ? P.fair.map((r, i) => `<div class="rank"><div class="nm">${esc(MODES[r.mode]?.name)} · ${r.mode === "tagesdeck" ? esc(String(r.serverSeed).split(":")[1] || "") : "Nr. " + esc(r.gameNo)}<small>${new Date(r.t).toLocaleString("de-DE")} · Platz ${r.ranking.indexOf(0) + 1}</small><div class="hash" style="margin-top:4px">${esc(r.commit)}</div><p data-res="${i}" style="font-size:13px"></p></div><button class="btn ghost small" data-v="${i}">Prüfen</button></div>`).join("") : `<p class="muted">Noch keine Partie gespielt.</p>`}`);
+    ${P.fair.length ? P.fair.map((r, i) => `<div class="rank"><div class="nm">${esc(MODES[r.mode]?.name)} · ${r.mode === "tagesdeck" ? esc(String(r.serverSeed).split(":")[1] || "") : "Nr. " + esc(r.gameNo)}<small>${new Date(r.t).toLocaleString(locale())} · Platz ${r.ranking.indexOf(0) + 1}</small><div class="hash" style="margin-top:4px">${esc(r.commit)}</div><p data-res="${i}" style="font-size:13px"></p></div><button class="btn ghost small" data-v="${i}">Prüfen</button></div>`).join("") : `<p class="muted">Noch keine Partie gespielt.</p>`}`);
   s.querySelectorAll("[data-v]").forEach(b => b.onclick = async () => { const i = +b.dataset.v; s.querySelector(`[data-res="${i}"]`).innerHTML = verifyText(await verify(P.fair[i])); });
 }
 

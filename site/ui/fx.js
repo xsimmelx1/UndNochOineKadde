@@ -1,4 +1,5 @@
 // Animationen: Kartenflug, Sprechblasen, Farbwelle, Konfetti, Hochzählen. Nur transform/opacity, 60 fps-tauglich.
+import { locale, t } from "./i18n.js";
 export const reduced = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 let speed = 1;
 export const setSpeed = s => { speed = s === "schnell" ? 0.55 : 1; };
@@ -187,7 +188,7 @@ export function popIn(el) {
   el.animate([{ transform: "translateY(-14px) scale(.3)", opacity: 0 }, { transform: "translateY(0) scale(1)", opacity: 1 }], { duration: dur(280), easing: "cubic-bezier(.3,1.4,.5,1)", composite: "add" });
 }
 
-export function countUp(el, from, to, ms = 900, fmt = n => n.toLocaleString("de-DE")) {
+export function countUp(el, from, to, ms = 900, fmt = n => n.toLocaleString(locale())) {
   if (!el) return Promise.resolve();
   if (reduced() || from === to) { el.textContent = fmt(to); return Promise.resolve(); }
   return new Promise(res => {

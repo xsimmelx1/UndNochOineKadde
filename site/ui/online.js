@@ -12,6 +12,7 @@ import { createRoomOnServer, connectRoom, findMatch } from "../engine/remote.js"
 import { startTable, stopTable, rulesHtml, tableState } from "./table.js";
 import * as modal from "./modal.js";
 import * as fx from "./fx.js";
+import { t } from "./i18n.js";
 
 const SERVER_DEFAULT = "https://api.unokspiel.workers.dev";   // Cloudflare-Server (server/, Gratis-Tarif)
 const KEY = "fk:online", QKEY = "fk:quick", FRESH = 3 * 3600e3;
@@ -247,7 +248,7 @@ function lobbyPage(ui) {
     <p class="hint-s">Fingerabdruck des Server-Seeds: <code>${esc(L.commit.slice(0, 16))}…</code> – nach der Partie wird der Seed offengelegt und alles nachgerechnet.</p>
     <button class="btn red ghost wide" data-leave>Raum verlassen</button>`);
   s.querySelector("[data-share]").onclick = async () => {
-    const text = `UNOK: Spiel mit mir! Raum ${L.code}`;
+    const text = t(`UNOK: Spiel mit mir! Raum ${L.code}`);   // geht nach außen: hier übersetzen
     try { if (navigator.share) { await navigator.share({ title: "UNOK", text, url: link }); return; } } catch { return; }
     try { await navigator.clipboard.writeText(link); fx.bubble("Link kopiert", fx.rectOf(s.querySelector("[data-share]")), "green", 1400); }
     catch { modal.open(`<h2>Einladen</h2><p>Code: <b>${esc(L.code)}</b></p><p class="hint-s">${esc(link)}</p>`, { center: true }); }

@@ -6,14 +6,16 @@ import * as store from "./store.js";
 import * as fx from "./fx.js";
 import { faceSvg } from "./avatar.js";
 import { setSound, setPack } from "./sound.js";
+import { setLang, locale } from "./i18n.js";
 import { go } from "./app.js";
 export const MIC = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>`;
 
 installDefs();
 export const P = store.load();
+setLang(P.settings.lang);                        // vor dem ersten Bild: Sprache (Standard: Systemsprache)
 export const $ = s => document.querySelector(s);
 export const esc = t => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-export const fmt = n => Math.round(n).toLocaleString("de-DE");
+export const fmt = n => Math.round(n).toLocaleString(locale());
 export const lvl = () => levelOf(P.exp);
 export const BOTS = ["Ada", "Bo", "Cem", "Dana", "Emil", "Fia", "Gus", "Hanna", "Ivo", "Juna", "Kai", "Lio"];
 export const MODE_ART = {

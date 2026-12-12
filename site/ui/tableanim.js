@@ -9,6 +9,7 @@ import { ME, ICON, SEAT_DEG, above, dropIn, DROP, fadeOut, liftOut, discPose, ab
 import { $, seatPos, renderSnap, sortHand } from "./tableview.js";
 import { syncGl, discTarget, esc, isPartner, seatEl, seatRect, cardSub, hitStep, slam, callFx, block, cardRectAt, faceHtml } from "./tablegl.js";
 import { toggleEmotes, rageFx, react, botSay } from "./tablechat.js";
+import { locale, t } from "./i18n.js";
 // ---------- Animation je Ereignis ----------
 // Vor dem Austeilen: alle Mitspieler kurz vorstellen (Bots offen markiert); Tippen überspringt
 export async function intro() {
@@ -339,7 +340,7 @@ export async function chipRain(e) {
 export function chipDelta(p, v) {
   const seat = p === ME ? $("#meinfo") : $(`.seat[data-seat="${p}"]`); if (!seat) return;
   const d = document.createElement("div"); d.className = "chipdelta " + (v >= 0 ? "pos" : "neg");
-  d.innerHTML = `<i></i>${v >= 0 ? "+" : "−"}${Math.abs(v).toLocaleString("de-DE")}`;
+  d.innerHTML = `<i></i>${v >= 0 ? "+" : "−"}${Math.abs(v).toLocaleString(locale())}`;
   seat.appendChild(d); fx.popIn(d);
 }
 

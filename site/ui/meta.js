@@ -13,6 +13,7 @@ import { faceSvg } from "./avatar.js";
 import { play as snd } from "./sound.js";
 import { P, $, esc, lvl, BOTS, topbar, screen, backLink, save, myFace } from "./shell.js";
 import { runningSheet, begin } from "./app.js";
+import { locale, t } from "./i18n.js";
 // ---------- Sammlung ----------
 export const cosLines = cos => cos.map(c => `<div class="unlock">Neu in der <a href="#sammlung">Sammlung</a>: ${COS_NAMES[c.kind]} <b>„${esc(c.name)}“</b></div>`).join("");
 export function cosPreview(kind, key) {
@@ -43,7 +44,7 @@ export function collection() {
 
 // ---------- Rückmeldung & Sterne ----------
 export const starStr = k => "★".repeat(k) + `<i>${"★".repeat(3 - k)}</i>`;
-export const num1 = x => (Math.round(x * 10) / 10).toLocaleString("de-DE");
+export const num1 = x => (Math.round(x * 10) / 10).toLocaleString(locale());
 export function feedbackHtml(r, s, run, won, teams) {
   const lines = [], L = luckOf(r);
   // 1. Abstand
@@ -85,11 +86,11 @@ export function questSheet() {
 }
 
 // ---------- Tagesdeck ----------
-export const dateDe = key => new Date(key + "T12:00:00Z").toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "numeric", timeZone: "UTC" });
+export const dateDe = key => new Date(key + "T12:00:00Z").toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "numeric", timeZone: "UTC" });
 export const placeText = r => r.place === 0 ? "gewonnen" : `Platz ${r.place + 1}`;
 export function dailyLobbyText() { const r = P.daily.days[dayKey()]; return r ? `Heute: ${placeText(r)} · ${r.score} Punkte` : "Heute noch offen – ein Deck für alle"; }
 export function dailyShareText(key, r) {
-  return `UNOK Tagesdeck ${new Date(key + "T12:00:00Z").toLocaleDateString("de-DE", { timeZone: "UTC" })}: ${placeText(r)}, ${r.score} Punkte. Gleiches Deck für alle – schaffst du mehr?`;
+  return t(`UNOK Tagesdeck ${new Date(key + "T12:00:00Z").toLocaleDateString(locale(), { timeZone: "UTC" })}: ${placeText(r)}, ${r.score} Punkte. Gleiches Deck für alle – schaffst du mehr?`);   // geht nach außen: hier übersetzen
 }
 export async function shareText(btn, text) {
   try { if (navigator.share) { await navigator.share({ text }); return; } } catch (e) { if (e?.name === "AbortError") return; }
@@ -98,13 +99,13 @@ export async function shareText(btn, text) {
 export function dailySheet() {
   if (P.running) return runningSheet();
   const key = dayKey(), sm = dailySummary(P.daily, key), names = dailyNames(key, BOTS);
-  const wk = sm.week.map(x => `<div class="dd-day ${x.r ? (x.r.place === 0 ? "win" : "on") : ""} ${x.key === key ? "today" : ""}" title="${x.key}"><i style="height:${x.r ? Math.max(8, Math.min(100, x.r.score / 2)) : 0}%"></i><small>${new Date(x.key + "T12:00:00Z").toLocaleDateString("de-DE", { weekday: "short", timeZone: "UTC" }).slice(0, 2)}</small></div>`).join("");
+  const wk = sm.week.map(x => `<div class="dd-day ${x.r ? (x.r.place === 0 ? "win" : "on") : ""} ${x.key === key ? "today" : ""}" title="${x.key}"><i style="height:${x.r ? Math.max(8, Math.min(100, x.r.score / 2)) : 0}%"></i><small>${new Date(x.key + "T12:00:00Z").toLocaleDateString(locale(), { weekday: "short", timeZone: "UTC" }).slice(0, 2)}</small></div>`).join("");
   const sh = modal.open(`<h2>Tagesdeck · ${dateDe(key)}</h2>
     <p>Heute spielen alle mit <b>demselben Deck</b> gegen dieselben Bots: ${names.map((nm, i) => `${esc(nm)} (${stageName(DAILY_DECK.stages[i])})`).join(", ")}. Grundspiel, 7 Karten, 3-Minuten-Uhr. <b>Gewertet wird dein erster Versuch</b> – danach darfst du üben.</p>
     ${sm.today ? `<div class="dd-today"><b>Heute: ${placeText(sm.today)} · ${sm.today.score} Punkte</b><button class="btn ghost small" data-share>Ergebnis teilen</button></div>` : ""}
     <div class="dd-week" aria-label="Letzte 7 Tage">${wk}</div>
     <p class="hint-s">Punkte: Sieg = ${DAILY_POINTS.win} + Handpunkte der Gegner · Platz 2 = ${DAILY_POINTS.place[1]} · Platz 3 = ${DAILY_POINTS.place[2]} · Platz 4 = 0. Aufgeben = 0.
-      ${sm.played ? `<br>Bisher: ${sm.played} Tag${sm.played === 1 ? "" : "e"} gespielt, ${sm.wins} gewonnen, Schnitt ${sm.avg}, Rekord ${sm.best.score} (${new Date(sm.best.day + "T12:00:00Z").toLocaleDateString("de-DE", { timeZone: "UTC" })}).` : ""} Verpasste Tage kosten nichts.</p>
+      ${sm.played ? `<br>Bisher: ${sm.played} Tag${sm.played === 1 ? "" : "e"} gespielt, ${sm.wins} gewonnen, Schnitt ${sm.avg}, Rekord ${sm.best.score} (${new Date(sm.best.day + "T12:00:00Z").toLocaleDateString(locale(), { timeZone: "UTC" })}).` : ""} Verpasste Tage kosten nichts.</p>
     <div class="row"><button class="btn ghost" style="flex:1" data-close>Zurück</button><button class="btn gold" style="flex:1.4" data-play>${sm.today ? "Üben (zählt nicht)" : "Spielen"}</button></div>`, { center: true });
   sh.querySelector("[data-close]").onclick = () => modal.close();
   sh.querySelector("[data-share]")?.addEventListener("click", e => shareText(e.currentTarget, dailyShareText(key, sm.today)));

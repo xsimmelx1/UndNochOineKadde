@@ -9,21 +9,27 @@ import { PUZZLES } from "../engine/puzzle.js";
 import { newQuests, questOf, QUEST_SLOTS } from "../engine/quests.js";
 import { COSMETICS, LOOK_DEFAULT, FACES } from "../engine/cosmetics.js";
 import { PACK_KEYS } from "./soundpacks.js";
+import { curLang } from "./i18n.js";
 
 const KEY = "fk:profil";
 export const STORE_KEY = KEY;
 export const VERSION = 3;
-// Zufallsname statt „Du“ (online sehen ihn die anderen): z. B. „FlinkerFuchs42“ – höchstens 16 Zeichen
-const ADJ = ["Flinker", "Wilder", "Kühner", "Schlauer", "Rasanter", "Lässiger", "Munterer", "Frecher", "Stiller", "Cooler", "Listiger", "Tapferer"];
-const ANI = ["Fuchs", "Dachs", "Luchs", "Otter", "Rabe", "Igel", "Wal", "Panda", "Falke", "Biber", "Uhu", "Elch", "Hai", "Tiger"];
-export function randomName(rnd = Math.random) {
-  const p = a => a[Math.floor(rnd() * a.length)];
-  return (p(ADJ) + p(ANI)).slice(0, 14) + (10 + Math.floor(rnd() * 90));
+// Zufallsname statt „Du“ (online sehen ihn die anderen): z. B. „FlinkerFuchs42“ / „SwiftFox42“ – in der Sprache der App,
+// höchstens 16 Zeichen. Ein einmal vergebener Name bleibt auch nach einem Sprachwechsel.
+const NAMES = {
+  de: [["Flinker", "Wilder", "Kühner", "Schlauer", "Rasanter", "Lässiger", "Munterer", "Frecher", "Stiller", "Cooler", "Listiger", "Tapferer"],
+    ["Fuchs", "Dachs", "Luchs", "Otter", "Rabe", "Igel", "Wal", "Panda", "Falke", "Biber", "Uhu", "Elch", "Hai", "Tiger"]],
+  en: [["Swift", "Wild", "Bold", "Clever", "Speedy", "Chill", "Lively", "Cheeky", "Quiet", "Cool", "Sly", "Brave"],
+    ["Fox", "Badger", "Lynx", "Otter", "Raven", "Hedgehog", "Whale", "Panda", "Falcon", "Beaver", "Owl", "Moose", "Shark", "Tiger"]],
+};
+export function randomName(rnd = Math.random, lang = curLang()) {
+  const p = a => a[Math.floor(rnd() * a.length)], [adj, ani] = NAMES[lang] || NAMES.en;
+  return (p(adj) + p(ani)).slice(0, 14) + (10 + Math.floor(rnd() * 90));
 }
 export const defaultName = n => !n || n === "Du";
 export function freshProfile() {
   return { v: VERSION, name: randomName(), wallet: newWallet(), exp: 0, stats: newStats(), achievements: {}, trophies: newTrophies(),
-    settings: { sound: true, soundPack: "stube", autoDraw: false, speed: "normal", turnTime: 10, matchTime: 180, chat: true, botLevel: "passend", playerSeed: "", theme: "stube", fullscreen: true },
+    settings: { lang: "auto", sound: true, soundPack: "stube", autoDraw: false, speed: "normal", turnTime: 10, matchTime: 180, chat: true, botLevel: "passend", playerSeed: "", theme: "stube", fullscreen: true },
     skill: newSkill(), daily: newDaily(), puzzles: { solved: {} }, quests: newQuests(), stars: {}, look: { ...LOOK_DEFAULT }, fair: [], tourney: null, running: null, onlinePending: null, gameNo: 0, last: { mode: "grund", table: {}, house: {}, specials: [] }, created: Date.now() };
 }
 // Es gibt genau ein Profil-Objekt; Import/Zurücksetzen ersetzen seinen Inhalt, nicht das Objekt (die App hält eine Referenz darauf)
@@ -73,7 +79,7 @@ function migrate(p) {
   const s1 = obj(p.settings, {});
   // Ab Version 2 wie im Original: Zugzeit 10 s und Partie-Uhr 3 Minuten (beides in den Einstellungen abschaltbar)
   const old = int(p.v, 1) < 2;
-  const settings = { sound: typeof s1.sound === "boolean" ? s1.sound : f.settings.sound, soundPack: oneOf(s1.soundPack, PACK_KEYS), autoDraw: s1.autoDraw === true, speed: oneOf(s1.speed, ["normal", "schnell"]),
+  const settings = { lang: oneOf(s1.lang, ["auto", "de", "en"]), sound: typeof s1.sound === "boolean" ? s1.sound : f.settings.sound, soundPack: oneOf(s1.soundPack, PACK_KEYS), autoDraw: s1.autoDraw === true, speed: oneOf(s1.speed, ["normal", "schnell"]),
     turnTime: old && !s1.turnTime ? 10 : oneOf(s1.turnTime, [10, 0, 15, 25]), matchTime: oneOf(s1.matchTime, [180, 300, 0]), chat: typeof s1.chat === "boolean" ? s1.chat : true, botLevel: oneOf(s1.botLevel, ["gemischt", "leicht", "stark", "passend"]), playerSeed: str(s1.playerSeed), fullscreen: typeof s1.fullscreen === "boolean" ? s1.fullscreen : true, theme: int(p.v, 1) < 3 && (s1.theme ?? "wiese") === "wiese" ? "stube" : oneOf(s1.theme, ["stube", "wiese", "arena", "nacht"]) };   // ab Version 3: Wohnzimmer statt Wiese als Standard
   if (settings.matchTime && !settings.turnTime) settings.turnTime = 10;   // Partie-Uhr nie ohne Zugzeit
   const achievements = {};
