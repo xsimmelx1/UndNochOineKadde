@@ -9,14 +9,15 @@ import { sha256Hex } from "../site/engine/rng.js";
 // nachgebaute Umgebung; hibernate() wirft den Hub weg und baut ihn aus dem Speicher neu (wie Cloudflare nach dem Schlafen)
 async function world() {
   const store = new Map(), conns = [];
-  const W = { t: 1_000_000, alarm: null, conns, hub: null, writes: 0 };
+  const W = { t: 1_000_000, alarm: null, conns, hub: null, writes: 0, alarmsSet: 0, inAlarm: false };
   const env = {
     storage: {
       get: async k => (store.has(k) ? structuredClone(store.get(k)) : undefined),
       put: async (k, v) => { W.writes++; store.set(k, structuredClone(v)); },
       delete: async k => store.delete(k), deleteAll: async () => store.clear(),
     },
-    now: () => W.t, setAlarm: async at => { W.alarm = at; }, conns: () => conns,
+    // wie Cloudflare: ganze Millisekunden; ein Wecker, der im Wecker auf „jetzt“ oder früher gestellt wird, kommt erst ~30 s später
+    now: () => W.t, setAlarm: async at => { W.alarm = at == null ? null : W.inAlarm && Math.floor(at) <= W.t ? W.t + 30000 : Math.floor(at); W.alarmsSet++; }, conns: () => conns,
   };
   W.store = store;
   W.hibernate = async () => { W.hub = await createHub(env); };
@@ -27,7 +28,7 @@ async function world() {
   W.say = (c, m) => W.hub.message(c, m);
   W.drop = async c => { c.closed = true; conns.splice(conns.indexOf(c), 1); await W.hub.close(c); };
   // Zeit vorspulen; fällige Wecker auslösen
-  W.run = async ms => { const end = W.t + ms; while (W.alarm != null && W.alarm <= end) { W.t = Math.max(W.t, W.alarm); W.alarm = null; await W.hub.alarm(); } W.t = end; };
+  W.run = async ms => { const end = W.t + ms; while (W.alarm != null && W.alarm <= end) { W.t = Math.max(W.t, W.alarm); W.alarm = null; W.inAlarm = true; try { await W.hub.alarm(); } finally { W.inAlarm = false; } } W.t = end; };
   W.hub = await createHub(env);
   return W;
 }
@@ -259,4 +260,14 @@ test("Eine Verbindung bekommt nur einen Platz (zweites hello ohne token)", async
   const [a] = await lobby(W, ["Anna"], { mode: "grund", n: 4 });
   await W.say(a, { t: "hello", name: "Anna2" }); await W.say(a, { t: "hello", name: "Anna3" });
   assert.equal(last(a, "lobby").seats.filter(Boolean).length, 1);
+});
+
+test("Bots ziehen zügig, auch mit Cloudflares ganzen Millisekunden (Wecker nie zu früh)", async () => {
+  const W = await world();
+  const cs = await lobby(W, ["Anna"], { mode: "grund", n: 4, bot: "leicht" });
+  await W.say(cs[0], { t: "start" });
+  const n0 = (await W.store.get("room")).log.length;
+  await W.run(30000);                    // Einleitung, evtl. Annas Zugzeit, dann je Bot ~1 s
+  const r = await W.store.get("room");
+  assert.ok(r.log.length >= n0 + 6, `Bots stehen: ${n0} → ${r.log.length}`);
 });

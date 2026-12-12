@@ -11,6 +11,8 @@ Wird ein Gratis-Limit überschritten, schlagen weitere Anfragen bis 0:00 UTC feh
    - `npx wrangler login` öffnet den Browser zum Anmelden.
    - `npx wrangler deploy` lädt den Server hoch.
 3. Wrangler zeigt danach die Adresse an, etwa `https://unok-server.<konto>.workers.dev`. Diese Adresse kommt in die App.
+   Live: `https://unok-server.unokspiel.workers.dev` (in `site/ui/online.js`, `SERVER_DEFAULT`).
+   Prüfen: `node tools/livetest.mjs` (zwei Clients, ganze Partie) und `node tools/livebrowsertest.mjs` (Browser, braucht `tools/serve.mjs`).
 
 ## Aufbau
 

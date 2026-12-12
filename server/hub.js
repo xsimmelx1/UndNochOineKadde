@@ -70,7 +70,9 @@ export async function createHub(env) {
   async function arm() {
     let at = H ? (H.touched || env.now()) + (H.phase === "lobby" ? LIMITS.lobbyIdle : H.phase === "play" ? LIMITS.playIdle : LIMITS.doneKeep) : null;
     if (H?.phase === "play" && room && !room.state.finished) at = Math.min(at, room.nextAt());
-    await env.setAlarm(at === Infinity ? null : at);
+    // aufrunden: Cloudflare kürzt auf ganze Millisekunden – ein Wecker kurz vor dem Auftrag fände nichts Fälliges,
+    // und ein im Wecker sofort neu gestellter Wecker käme erst ~30 s später (Bots standen live still)
+    await env.setAlarm(at === Infinity || at == null ? null : Math.ceil(at));
   }
   function lobbyMsg(c) {
     return { t: "lobby", code: H.code, mode: H.opts.mode, n: H.opts.n, matchTime: H.opts.matchTime, house: H.opts.house, specials: H.opts.specials, commit: H.commit,
