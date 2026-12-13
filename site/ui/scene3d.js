@@ -377,7 +377,8 @@ function emblem(canvas, theme) {
 export const SEAT_ANGLE = { top: 0, left: -60, right: 60, "top-left": -28, "top-right": 28 };
 // Reihe je Platz etwas versetzt (seitlich nach vorn). Gegenüber steht der Fächer mittig hinter dem Spielerbild – wie gehaltene
 // Karten; vorher stand er rechts daneben wie eine Wand (Nutzer: „gegenüber mit komischer Hand“)
-const SEAT_SHIFT = { top: 0, left: -1.2, right: 1.2, "top-left": 0, "top-right": 0 };
+// gegenüber: Fächer rechts neben dem Bild (das Bild liegt als HTML über der Szene und verdeckte Karten dahinter; links liegt der Ziehstapel)
+const SEAT_SHIFT = { top: 1.7, left: -1.2, right: 1.2, "top-left": 0, "top-right": 0 };
 const FLOOR = -4.8;                               // Boden liegt eine Tischhöhe tiefer
 
 // Szene zwischen zwei Partien aufheben statt wegwerfen: Neubau kostet Texturen, Geometrie und vor allem das Übersetzen
@@ -986,9 +987,9 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
       const side = Math.abs(angle) > 40, a = angle * Math.PI / 180 * (side ? .97 : 1), ch = chairProto().clone(), cr = R + (side ? 3.9 : 4.2);
       ch.position.set(Math.sin(a) * cr, FLOOR, -Math.cos(a) * cr); ch.rotation.y = -a; ch.scale.setScalar(1.0); ch.updateMatrix(); scene.add(ch); groups.chairs.set(id, ch); refixShadows();
     }
-    // gegenüber: Fächer weit vorn auf dem Tisch, das Bild dahinter – so verdeckt das Bild die Karten nicht (vorher standen sie
-    // hinter dem Kopf und nur zwei Zipfel schauten hervor; Nutzer: „sieht immer noch Mist aus“)
-    const a = angle * Math.PI / 180, rad = RS * (Math.abs(angle) > 40 ? 0.84 : 0.7);
+    // gegenüber: Fächer neben dem Bild am Tischrand (SEAT_SHIFT) – weiter vorn stand er als Wand in der Tischmitte, direkt
+    // dahinter verdeckte ihn das Bild (Nutzer: „sieht Mist aus“, „soll 3D sein wie die anderen Karten auch“)
+    const a = angle * Math.PI / 180, rad = RS * (Math.abs(angle) > 40 ? 0.84 : 0.76);
     g.position.set(Math.sin(a) * rad, 0, -Math.cos(a) * rad);
     // Blickrichtung: seitliche Spieler schauen quer über den Tisch (nicht zur Kamera), ihre Karten erscheinen schmal
     g.rotation.y = -a * (Math.abs(angle) > 40 ? 1.3 : 1);
@@ -997,11 +998,12 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
     const old = hand?.children[0]?.isInstancedMesh ? hand.children[0] : null, y0 = hand ? hand.position.y : 0;
     const oldMats = old ? Array.from({ length: old.count }, (_, i) => { const m = new THREE.Matrix4(); old.getMatrixAt(i, m); return m; }) : [];
     if (!hand) { hand = new THREE.Group(); g.add(hand); }
-    hand.rotation.set(HAND_TILT(isSide), -s * 2.5 * Math.PI / 180, 0); hand.position.set(SEAT_SHIFT[id] ?? 0, 0, 0); hand.scale.setScalar(isSide ? 1.5 : 1.45);
+    hand.rotation.set(HAND_TILT(isSide), -s * 2.5 * Math.PI / 180, 0); hand.position.set(SEAT_SHIFT[id] ?? 0, 0, 0); hand.scale.setScalar(isSide ? 1.5 : 1.32);
     if (old) { hand.remove(old); old.dispose(); }                  // Puffer des alten Fächers freigeben
-    // gegenüber zeigt die Oberfläche einen vor der Brust gehaltenen Fächer (HTML über dem Bild, tableview.js) – 3D-Karten
-    // stünden dort hinter dem Bild oder ragten in die Tischmitte (Nutzer: „sieht Mist aus“). Die Gruppe bleibt als Flugziel.
-    const { mats } = fanLocal(id, angle, n), show = id === "top" ? 0 : mats.length, prev = fans.get(id);
+    const { mats } = fanLocal(id, angle, n), show = mats.length, prev = fans.get(id);
+    // gegenüber: linkes Ende fest neben dem Bild – mehr Karten wachsen nur nach rechts (sonst rutschten sie hinter das Bild)
+    if (id === "top" && show) { const left = ms => Math.min(...ms.map(m => m.elements[12]));
+      hand.position.x += Math.max(0, left(fanLocal(id, angle, 7).mats) - left(mats)) * hand.scale.x; }
     fans.set(id, { n: show, angle, pend: prev?.pend || 0 });
     let inst = null;
     if (show) {

@@ -156,6 +156,9 @@ export const tableSave = () => T?.link.save();
 export function stopTable() {
   if (!T) return;
   clearTimers(); T.gen++; clearInterval(T.turnTimer); clearInterval(T.clockTimer); T.link.close(); T.gl?.dispose(); T.handRO?.disconnect(); T = null;
+  // erst den Tisch (Hunderte SVG-Teile) aus dem Dokument nehmen, dann die Seitenklasse ändern – sonst rechnet der Browser beim
+  // Wechsel zum Ergebnis alle Stile des Tischs noch einmal neu (gemessen ~100 ms am Handy); jeder Aufrufer baut danach neu auf
+  document.querySelector(".table")?.remove();
   document.body.classList.remove("tablemode");
   document.getElementById("layer").innerHTML = "";
   document.querySelectorAll("body > .bubble, body > .wave").forEach(el => el.remove());
@@ -217,9 +220,9 @@ export function act(a) {
 export async function run(ev) {
   const t = T, g = t.gen;
   t.busy = true; t.link.busy(true); controls();
-  for (const e of ev) {
+  for (let i = 0; i < ev.length; i++) { const e = ev[i];
     while (t.paused && T === t && t.gen === g) await new Promise(r => setTimeout(r, 200));   // Pause: nach dem laufenden Ereignis stehen bleiben
-    if (T !== t || t.gen !== g) return; try { await animate(e); } catch (err) { console.error(err); } }
+    if (T !== t || t.gen !== g) return; t.evNext = ev[i + 1] || null; try { await animate(e); } catch (err) { console.error(err); } }
   if (T !== t || t.gen !== g) return;
   // Austeilen vorbei (auch falls eine Animation scheiterte): Raumzeit läuft
   if (t.dealing && (t.s.discardN > 0 || t.s.pend?.type === "pick")) { t.dealing = false; t.clockOn = !!t.cfg.matchTime && t.s.discardN > 0; syncLink(); }

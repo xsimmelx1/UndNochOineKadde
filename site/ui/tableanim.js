@@ -9,7 +9,7 @@ import { ME, ICON, SEAT_DEG, above, dropIn, DROP, fadeOut, liftOut, discPose, BO
 import { $, seatPos, renderSnap, sortHand } from "./tableview.js";
 import { syncGl, discTarget, esc, isPartner, seatEl, seatRect, cardSub, hitStep, slam, callFx, block, cardRectAt, faceHtml } from "./tablegl.js";
 import { toggleEmotes, react, botSay } from "./tablechat.js";
-import { locale, t } from "./i18n.js";
+import { numFmt as fmt, t } from "./i18n.js";
 // ---------- Animation je Ereignis ----------
 // Vor dem Austeilen: alle Mitspieler kurz vorstellen (Bots offen markiert); Tippen überspringt
 export async function intro() {
@@ -41,6 +41,12 @@ export function shuffleFx(ms) {
   if (T.gl) return T.gl.shuffle(fx.dur(ms), { onSplit: () => snd("shuffle"), onTick: () => snd("tick") });
   snd("shuffle"); for (let i = 0; i < 12; i++) setTimeout(() => T && snd("tick"), fx.dur(ms * (.3 + i * .03)));   // flach: Hälften fallen ab ~30 % zurück
   return fx.riffle(P, ms);
+}
+// Richtungswechsel: Ring dreht eine schnelle Extrarunde in die neue Richtung (3D in der Szene, flach als CSS-Drehung)
+function spinDir(sn) {
+  if (T.gl) return T.gl.whirl(fx.dur(950));
+  const dir = $(".dirring");
+  if (dir && !matchMedia("(prefers-reduced-motion: reduce)").matches) dir.animate([{ opacity: 0.45, rotate: "0deg" }, { opacity: 1, offset: .3 }, { opacity: 0.45, rotate: `${sn.dir < 0 ? -360 : 360}deg` }], { duration: fx.dur(950), easing: "cubic-bezier(.2,.7,.3,1)" });
 }
 export async function animate(e) {
   window.__fkEv = e.e;                                             // für Ruckel-Messungen (tools/lagtest.mjs): welches Ereignis läuft
@@ -171,17 +177,23 @@ export async function animate(e) {
       if (e.ids.length >= 3) fx.bubble("+" + e.ids.length, seatRect(e.p), "red");
       break;
     }
-    case "color": snd("color", { sub: String(e.color) });
-      fx.stamp(`<div class="wheel" style="background:conic-gradient(${PAL.slice(0, 4).map((c, i) => `${c.b} ${i * 25}% ${(i + 1) * 25}%`).join(",")})"></div><b>${COLOR_NAMES[e.color]}!</b>`, dr(), { color: PAL[e.color].b, size: 140, spin: 540, ms: 1100 });
+    case "color": {
+      // +4 mit Richtungswechsel: Farbe und Richtung in EINEM Moment (vorher nacheinander – die Richtung kam spürbar zu spät)
+      const rev = T.evNext?.e === "reverse" ? T.evNext : null;
+      snd("color", { sub: String(e.color) });
+      fx.stamp(`<div class="wheel" style="background:conic-gradient(${PAL.slice(0, 4).map((c, i) => `${c.b} ${i * 25}% ${(i + 1) * 25}%`).join(",")})">${rev ? ICON.rev : ""}</div><b>${COLOR_NAMES[e.color]}!</b>${rev ? "<b>Richtung!</b>" : ""}`, dr(), { color: PAL[e.color].b, size: rev ? 150 : 140, spin: 540, ms: 1100 });
       // (früher zusätzlich Riesenwelle, zwei Druckwellen, Randleuchten und 22 Funken – zusammen mit +4 viel zu viel)
-      await fx.wait(300); if (!T) return; renderSnap(sn); fx.pulse($(".colorring"), 1.12); fx.burst(dr(), PAL[e.color].b, 10, 1.5);
+      await fx.wait(300); if (!T) return;
+      if (rev) { T.revShown = rev; snd("reverse"); renderSnap(rev.snap); spinDir(rev.snap); } else renderSnap(sn);
+      fx.pulse($(".colorring"), 1.12); fx.burst(dr(), PAL[e.color].b, 10, 1.5);
       await fx.wait(220); break;
+    }
     case "reverse": {
+      if (T.revShown === e) { T.revShown = null; break; }           // schon zusammen mit der Farbe gezeigt
       snd("reverse"); renderSnap(sn);                               // Pfeile klappen in die neue Richtung um
       // Ring dreht eine schnelle Extrarunde in die neue Richtung, Funken wirbeln um die Ablage
-      const col = (PAL[sn.color] || PAL[0]).b, dir = $(".dirring");
-      if (T.gl) T.gl.whirl(fx.dur(950));
-      else if (dir && !matchMedia("(prefers-reduced-motion: reduce)").matches) dir.animate([{ opacity: 0.45, rotate: "0deg" }, { opacity: 1, offset: .3 }, { opacity: 0.45, rotate: `${sn.dir < 0 ? -360 : 360}deg` }], { duration: fx.dur(950), easing: "cubic-bezier(.2,.7,.3,1)" });
+      const col = (PAL[sn.color] || PAL[0]).b;
+      spinDir(sn);
       fx.stamp(ICON.rev + "<b>Richtung!</b>", dr(), { color: col, size: 150, spin: 360, ms: 1050 });
       fx.burst(dr(), col, 12, 2);
       await fx.wait(480); break;
@@ -340,7 +352,7 @@ export async function chipRain(e) {
 export function chipDelta(p, v) {
   const seat = p === ME ? $("#meinfo") : $(`.seat[data-seat="${p}"]`); if (!seat) return;
   const d = document.createElement("div"); d.className = "chipdelta " + (v >= 0 ? "pos" : "neg");
-  d.innerHTML = `<i></i>${v >= 0 ? "+" : "−"}${Math.abs(v).toLocaleString(locale())}`;
+  d.innerHTML = `<i></i>${v >= 0 ? "+" : "−"}${fmt(Math.abs(v))}`;
   seat.appendChild(d); fx.popIn(d);
 }
 

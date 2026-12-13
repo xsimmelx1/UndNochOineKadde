@@ -82,7 +82,7 @@ export function shop() {
 
 // ---------- Rückmeldung & Sterne ----------
 export const starStr = k => "★".repeat(k) + `<i>${"★".repeat(3 - k)}</i>`;
-export const num1 = x => (Math.round(x * 10) / 10).toLocaleString(locale());
+export const num1 = x => (Math.round(x * 10) / 10).toLocaleString(locale());   // Kommazahl (selten, nicht im Bildtakt)
 export function feedbackHtml(r, s, run, won, teams) {
   const lines = [], L = luckOf(r);
   // 1. Abstand

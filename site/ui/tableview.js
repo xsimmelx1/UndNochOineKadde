@@ -147,7 +147,9 @@ export function renderSnap(sn) {
   // Ablage, Farbschild und Extras nur bei echter Änderung neu bauen: jedes Neusetzen (große SVGs) kostet eine Stilberechnung
   // der ganzen Seite, die die folgenden Messungen (Hand, 3D-Anker) sonst sofort erzwingen – das waren die Hänger nach jedem Zug
   const d = $("#discard"), top6 = sn.top.slice(-PILE_N), dk = top6.join(",");          // flacher Tisch: nur die obersten 6
-  if (d.dataset.k !== dk) d.dataset.k = dk, d.innerHTML = top6.map((id, i) => { const last = i === top6.length - 1, { ox, oy, rot } = discPose(id);
+  // 3D-Tisch: die HTML-Ablage ist unsichtbar (die Szene zeigt sie) – nicht bei jedem Zug alle Karten-SVGs neu bauen
+  // (gemessen: größte Stilberechnung beim Spielende). Fällt der Tisch auf flach zurück, passt der Schlüssel nicht mehr → neu.
+  if (!T.gl && d.dataset.k !== dk) d.dataset.k = dk, d.innerHTML = top6.map((id, i) => { const last = i === top6.length - 1, { ox, oy, rot } = discPose(id);
     return `<div class="c" style="transform:translate(${(ox * 100).toFixed(1)}%,${(oy * 100).toFixed(1)}%) rotate(${rot.toFixed(1)}deg)${last ? "" : ";filter:brightness(.88)"}">${faceHtml(id)}</div>`; }).join("");
   const dp = $("#drawpile"); dp.querySelector(".n").textContent = sn.drawN;
   dp.style.setProperty("--th", Math.max(2, Math.min(16, Math.round(sn.drawN / 6))) + "px");   // Stapelhöhe im 3D-Block
@@ -230,7 +232,9 @@ export function renderHand(ids) {
     el.classList.toggle("dim", st.myTurn && !st.play.has(id) && !st.jump.has(id));
     el.classList.toggle("jump", st.jump.has(id));
     el.classList.toggle("ok", st.play.has(id));
-    el.setAttribute("aria-label", cardLabel(T.s.cards[id]) + (sel ? ", angehoben – nochmal tippen zum Spielen" : st.play.has(id) ? ", spielbar" : st.jump.has(id) ? ", reinwerfen möglich" : ""));
+    // nur bei Änderung setzen: jedes Setzen geht durch den Übersetzungs-Beobachter (i18n) – bei jedem Zug für jede Karte
+    const lab = cardLabel(T.s.cards[id]) + (sel ? ", angehoben – nochmal tippen zum Spielen" : st.play.has(id) ? ", spielbar" : st.jump.has(id) ? ", reinwerfen möglich" : "");
+    if (el._lab !== lab) { el._lab = lab; el.setAttribute("aria-label", lab); }
   });
 }
 

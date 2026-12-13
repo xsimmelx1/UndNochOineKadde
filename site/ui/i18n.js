@@ -10,6 +10,10 @@ const DICTS = { de: null, en: EN };
 export const LANGS = [["auto", "Automatisch"], ["de", "Deutsch"], ["en", "English"]];
 export let lang = "de";
 export const locale = () => (lang === "de" ? "de-DE" : "en-GB");
+// Zahlen mit Tausenderpunkt: Formatierer je Sprache einmal bauen – toLocaleString baut bei jedem Aufruf einen neuen
+// (beim Hochzählen der Punkte am Spielende jedes Bild, gemessen ~80 ms am Handy)
+const NF = new Map();
+export const numFmt = n => { const l = locale(); let f = NF.get(l); if (!f) NF.set(l, f = new Intl.NumberFormat(l)); return f.format(n); };
 
 // Systemsprache (erste passende aus navigator.languages), sonst Englisch
 export function pickLang(setting) {

@@ -1,5 +1,5 @@
 // Animationen: Kartenflug, Sprechblasen, Farbwelle, Konfetti, Hochzählen. Nur transform/opacity, 60 fps-tauglich.
-import { locale, t } from "./i18n.js";
+import { numFmt, t } from "./i18n.js";
 export const reduced = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 let speed = 1;
 export const setSpeed = s => { speed = s === "schnell" ? 0.55 : 1; };
@@ -63,11 +63,15 @@ export function bubble(text, r, cls = "", ms = 1100) {
   if (!r) return;
   const el = document.createElement("div");
   el.className = "bubble " + cls; el.textContent = text;
+  const cl = (v, lo, hi) => Math.max(lo, Math.min(hi, v)), x = r.left + r.width / 2, y = r.top + r.height / 2;
+  el.style.left = x + "px"; el.style.top = y + "px";
   document.body.appendChild(el);
-  // Am Bildrand nicht abschneiden (z. B. Meldungen am eigenen Bild unten links)
-  const w = el.offsetWidth, h = el.offsetHeight, cl = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-  el.style.left = cl(r.left + r.width / 2, w / 2 + 6, innerWidth - w / 2 - 6) + "px";
-  el.style.top = cl(r.top + r.height / 2, h + 6, innerHeight - h / 2 - 6) + "px";
+  // Am Bildrand nicht abschneiden (z. B. Meldungen am eigenen Bild unten links). Größe NICHT sofort messen (offsetWidth
+  // erzwang Stil+Layout der ganzen Seite – am Spielende der größte Hänger), sondern nach dem regulären Layout des Bildes
+  // (ResizeObserver, noch vor dem Zeichnen) – dann ist auch die Übersetzung schon eingesetzt
+  const ro = new ResizeObserver(([e]) => { ro.disconnect(); const b = e.borderBoxSize?.[0], w = b ? b.inlineSize : el.offsetWidth, h = b ? b.blockSize : el.offsetHeight;
+    el.style.left = cl(x, w / 2 + 6, innerWidth - w / 2 - 6) + "px"; el.style.top = cl(y, h + 6, innerHeight - h / 2 - 6) + "px"; });
+  ro.observe(el);
   // Bei „Bewegung reduzieren“: keine Bewegung, aber die Meldung bleibt gleich lang lesbar
   const anim = reduced()
     ? el.animate([{ transform: "translate(-50%,-80%)", opacity: 1 }, { transform: "translate(-50%,-80%)", opacity: 1, offset: 0.85 }, { transform: "translate(-50%,-80%)", opacity: 0 }], { duration: Math.round(ms * 1.3), fill: "forwards" })
@@ -188,7 +192,7 @@ export function popIn(el) {
   el.animate([{ transform: "translateY(-14px) scale(.3)", opacity: 0 }, { transform: "translateY(0) scale(1)", opacity: 1 }], { duration: dur(280), easing: "cubic-bezier(.3,1.4,.5,1)", composite: "add" });
 }
 
-export function countUp(el, from, to, ms = 900, fmt = n => n.toLocaleString(locale())) {
+export function countUp(el, from, to, ms = 900, fmt = numFmt) {
   if (!el) return Promise.resolve();
   if (reduced() || from === to) { el.textContent = fmt(to); return Promise.resolve(); }
   return new Promise(res => {
