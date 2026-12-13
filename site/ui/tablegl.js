@@ -92,12 +92,14 @@ export function placeGl() {
   for (let p = 0; p < T.n; p++) { if (p === ME) continue;
     const el = $(`.seat[data-seat="${p}"]`), av = el?.querySelector(".avatar"); if (!av) continue;
     if (el.style.right !== "auto") Object.assign(el.style, { right: "auto", transform: "none" });
-    seats.push({ el, av, pt: S.project(S.seatPoint(seatPos(p))) });
+    seats.push({ el, av, top: seatPos(p) === "top", pt: S.project(S.seatPoint(seatPos(p))) });
   }
   for (const o of seats) { o.r0 = o.el.getBoundingClientRect(); o.ra = o.av.getBoundingClientRect(); }
   const d = S.discardRect(), q = S.drawRect();
-  for (const { el, pt, r0, ra } of seats) {
-    const l = (pt.x - ar.left - (ra.left + ra.width / 2 - r0.left)).toFixed(1) + "px", t = (pt.y - ar.top - (ra.top + ra.height / 2 - r0.top)).toFixed(1) + "px";
+  for (const { el, pt, r0, ra, top } of seats) {
+    // gegenüber: Bild immer knapp unter dem oberen Rand (Platz für die Kartenzahl) – darunter folgen der gehaltene Fächer
+    // und der Name; je nach Bildformat lag der Platz sonst zu tief (Name auf dem Ablagestapel) oder zu hoch (abgeschnitten)
+    const l = (pt.x - ar.left - (ra.left + ra.width / 2 - r0.left)).toFixed(1) + "px", t = (top ? 22 - (ra.top - r0.top) : pt.y - ar.top - (ra.top + ra.height / 2 - r0.top)).toFixed(1) + "px";
     if (el.style.left !== l) el.style.left = l; if (el.style.top !== t) el.style.top = t;
   }
   const mid = $(".mid");

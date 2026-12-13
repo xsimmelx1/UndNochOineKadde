@@ -27,6 +27,7 @@ export function findMatch({ base, mode, m, WS = globalThis.WebSocket }) {
   const F = {
     state: "searching", wait: null, code: null, ticket: null, commit: null,
     on(f) { subs.add(f); return () => subs.delete(f); },
+    now() { if (!done) try { ws.send(JSON.stringify({ t: "now" })); } catch { } },        // nicht weiter warten: freie Plätze sofort mit Bots
     cancel() { if (done) return; done = true; F.state = "cancelled"; try { ws.send(JSON.stringify({ t: "cancel" })); ws.close(1000); } catch { } },
   };
   try { ws = new WS(url); } catch { done = true; F.state = "failed"; setTimeout(() => tell({ t: "fail", why: "Server" })); return F; }

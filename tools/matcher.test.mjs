@@ -42,6 +42,16 @@ test("Vier gleiche Suchen: sofort ein Raum für alle; der Fünfte wartet mit eig
   await W.run(10); assert.equal(W.rooms.length, 2); assert.equal(W.rooms[1].quick.tickets.length, 1);
 });
 
+test("„Jetzt mit Bots starten“: sofort ein Raum mit allen Wartenden derselben Schlange, andere Schlangen warten weiter", async () => {
+  const W = world(), a = await W.find("grund", 1), b = await W.find("grund", 1), c = await W.find("grund", 4);
+  assert.ok(QUICK.wait <= 5000, "höchstens 5 s warten");
+  await W.m.message(b, { t: "now" });
+  assert.equal(W.rooms.length, 1); assert.equal(W.rooms[0].quick.tickets.length, 2, "beide Wartenden zusammen");
+  assert.ok(last(a, "match") && last(b, "match") && !last(c, "match"), "die ×4-Schlange bleibt");
+  await W.m.message(c, { t: "nonsense" }); await W.m.message(W.connect(), { t: "now" });   // ohne Suche: nichts
+  assert.equal(W.rooms.length, 1);
+});
+
 test("Spielart und Einsatz trennen die Schlangen; Abbrechen und Trennen nehmen aus der Schlange", async () => {
   const W = world();
   const a = await W.find("grund", 1), b = await W.find("grund", 4), c = await W.find("paar", 1), d = await W.find("grund", 1);
@@ -74,8 +84,9 @@ test("Einsatz-Stufen: App (economy QUICK_TABLES) und Server (hub QUICK_STAKES) s
 test("Verbindungen ohne Suche werden aufgeräumt; Obergrenze für Verbindungen", async () => {
   const W = world();
   const idle = W.connect(); await W.m.opened();
-  const a = await W.find();
-  await W.run(QUICK.idle + 5);
+  await W.run(QUICK.idle - 2000);
+  const a = await W.find();                                         // sucht erst kurz (Wartezeit 5 s < Aufräumzeit 10 s)
+  await W.run(2005);
   assert.equal(idle.code, 4009, "ohne Suche zu"); assert.ok(!a.closed, "Suchende bleiben");
   const X = world();
   for (let i = 0; i < QUICK.maxConns; i++) X.connect();

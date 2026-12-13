@@ -1,7 +1,7 @@
 // Schnelles Spiel im Browser (lokaler Testserver devserver.mjs mit Matchmaker, Port 8766):
 // 1) Startseite → „Schnelles Spiel“ ×1 → Suche; ein Node-Spieler sucht mit → Raum startet von selbst, Browser spielt
 //    bis zum Ende; Chips/Trophäen stimmen mit der Abrechnung, die der Node-Spieler für den Browser-Platz nachrechnet.
-// 2) Allein suchen → nach 15 s mit drei Bots → Partie verlassen (Hinweis auf den Einsatz) → Höchstverlust abgezogen.
+// 2) Allein suchen → „Jetzt mit Bots starten“ (sonst nach 5 s) mit drei Bots → Partie verlassen (Hinweis auf den Einsatz) → Höchstverlust abgezogen.
 // 3) Offener Einsatz ohne Raum (App lange zu) → beim Start als verlassen abgerechnet.
 // Aufruf: node tools/quicktest.mjs   [SHOT=Ordner]
 import { spawn } from "node:child_process";
@@ -95,7 +95,10 @@ try {
   // 2) allein suchen → Bots → verlassen
   const c0 = (await prof()).wallet.chips;
   await b.q(`document.querySelector(".playbox [data-play]").click(); true`); await sleep(600);
-  check(await until(() => b.q(`location.hash === "#tisch" && document.querySelectorAll("#hand .c").length > 0`), 35000), "allein gesucht, nach 15 s mit Bots am Tisch");
+  check(await until(() => b.q(`!!document.querySelector(".searching [data-now], [data-now]")`), 3000), "Suche zeigt „Jetzt mit Bots starten“");
+  const tNow = Date.now(); await b.q(`document.querySelector("[data-now]").click(); true`);
+  check(await until(() => b.q(`location.hash === "#tisch" && document.querySelectorAll("#hand .c").length > 0`), 8000), "„Jetzt mit Bots starten“ → sofort am Tisch");
+  check(Date.now() - tNow < 4000, `ohne Warten (${Date.now() - tNow} ms bis zur Hand)`);
   const badges = await b.q(`[...document.querySelectorAll(".seat .badge")].map(x => x.textContent)`);
   check(badges.length === 3 && badges.every(x => /Bot/.test(x)), "drei Bots, als Bot markiert " + JSON.stringify(badges));
   // während der Einsatz läuft: keine neue Suche, Einladung verlässt die Partie nicht still

@@ -17,7 +17,7 @@ test("Jede Sache: eindeutig, Bedingung mit Text, Grafik vorhanden", () => {
   for (const [kind, list] of Object.entries(COSMETICS)) {
     assert.equal(new Set(list.map(x => x.key)).size, list.length, kind);
     assert.ok(!list[0].req, kind + ": erstes ist frei");
-    for (const x of list.slice(1)) { assert.ok(x.req.text.length > 5 && typeof x.req.test === "function", x.key); assert.equal(x.req.test(prof()), false, x.key + " nicht sofort frei"); }
+    for (const x of list.slice(1).filter(x => !x.shop)) { assert.ok(x.req.text.length > 5 && typeof x.req.test === "function", x.key); assert.equal(x.req.test(prof()), false, x.key + " nicht sofort frei"); }
   }
   for (const x of COSMETICS.back) { assert.ok(BACK_STYLES[x.key], x.key); assert.ok(backSvg(x.key).includes("bki-" + x.key)); }
   for (const x of COSMETICS.mat.slice(1)) assert.ok(MAT_COLORS[x.key], x.key);
@@ -25,8 +25,8 @@ test("Jede Sache: eindeutig, Bedingung mit Text, Grafik vorhanden", () => {
 
 test("Freischalten durch Werte; neu Dazugekommenes wird gemeldet", () => {
   const a = prof(), b = prof({ wins: 10, games: 30, bestStreak: 3, puzzles: 25, stars: 5, star3: 3, questsDone: 10, dailyPlayed: 5, dailyWins: 1, tournaments: 1 }, { exp: 100000, trophies: { best: 1000 } });
-  const all = Object.values(COSMETICS).flat().length;
-  assert.equal(unlockedSet(b).size, all, "alles erreichbar");
+  const all = Object.values(COSMETICS).flat().filter(x => !x.shop).length;   // Shop-Artikel nur durch Kauf (shop.test.mjs)
+  assert.equal(unlockedSet(b).size, all, "alles Freispielbare erreichbar");
   const nu = newlyUnlocked(unlockedSet(a), unlockedSet(prof({ wins: 3, games: 5 })));
   assert.deepEqual(nu.map(x => x.kind + ":" + x.key).sort(), ["mat:blau", "mat:gruen"]);
   assert.equal(isUnlocked(prof({ wins: 9 }), "back", "rubin"), false); assert.equal(isUnlocked(prof({ wins: 10 }), "back", "rubin"), true);

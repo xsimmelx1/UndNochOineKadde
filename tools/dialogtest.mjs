@@ -85,7 +85,9 @@ async function resignNow(b) {
     console.log("4) Zurück-Taste nach zwei Partien");
     await resignNow(b);
     check(await b.q(`location.hash === "#lobby" && document.querySelector(".result h2")?.textContent === "Aufgegeben"`), "Ergebnis steht auf #lobby");
-    await b.click("[data-again]"); await sleep(3000);   // „Nochmal“ startet direkt (wie „Spielen“)
+    await b.click("[data-again]"); await sleep(800);    // „Nochmal“ wie „Spielen“ – im Labor erst dessen Auswahl
+    if (await b.q(`!!document.querySelector("#modal:not([hidden]) [data-start]")`)) await b.click("#modal [data-start]");
+    await sleep(2500);
     await resignNow(b);
     const len = await b.q(`history.length`);
     await b.q(`history.back(); true`); await sleep(900);

@@ -120,17 +120,17 @@ export function renderSnap(sn) {
     const spread = show > 1 ? Math.min(partner ? 8 : 10, (partner ? 56 : 64) / (show - 1)) : 0;
     const side = !partner && LAND?.matches ? (el.classList.contains("pos-left") ? -1 : el.classList.contains("pos-right") ? 1 : 0) : 0;
     const len = Math.min(1, (show - 1) / 7) * (side ? .62 : 1);    // wenige Karten → kürzeres Band; seitlich nie bis vor zur Hand
-    const rstep = show > 1 ? Math.min(30, 170 / (show - 1)) : 0;   // Reihe gegenüber: mehr Karten rücken enger zusammen
-    const row = !side && !partner && LAND?.matches;                // quer gegenüber: gerade Reihe
+    // quer gegenüber: gehaltener Fächer vor der Brust (Bild dahinter) – Karten um einen Punkt unterhalb gedreht
+    const held = !side && LAND?.matches, hstep = show > 1 ? Math.min(partner ? 9 : 11, (partner ? 80 : 66) / (show - 1)) : 0;   // auch der Partner (offen)
     [...fan.children].forEach((c, i) => {
       const t = show > 1 ? i / (show - 1) * len : 0;
       // seitlich wie im Original: jede Karte ein schräges Parallelogramm (Längskanten 15° zur Mitte geneigt,
       // Oberkante steigt zur Mitte an, Breite ×0,6); die Reihe läuft lang von hinten innen nach vorn außen,
       // vordere Karten etwas größer; links liegen die hinteren Karten oben
-      c.style.transformOrigin = row ? "50% 100%" : "";
+      c.style.transformOrigin = held ? "50% 190%" : "";
       c.style.zIndex = side < 0 ? show - i : "";
       c.style.transform = side ? `translate(${(side * (t * 200 - 110)).toFixed(1)}%, ${(t * 160).toFixed(1)}%) matrix(0.548, ${(side * 0.244).toFixed(3)}, ${(side * 0.259).toFixed(3)}, 0.966, 0, 0) scale(${(1.25 + t * 0.4).toFixed(3)})`
-        : row ? `translateX(${((i - (show - 1) / 2) * rstep).toFixed(1)}%) rotate(${((i - (show - 1) / 2) * 1.2).toFixed(1)}deg)`
+        : held ? `rotate(${((i - (show - 1) / 2) * hstep).toFixed(1)}deg)`
         : `rotate(${((i - (show - 1) / 2) * spread).toFixed(1)}deg)`;
       if (partner && c.dataset.id !== String(ids[i])) { c.dataset.id = ids[i]; c.innerHTML = faceHtml(ids[i]); }
     });

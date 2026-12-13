@@ -22,7 +22,7 @@ import { faceSvg } from "./avatar.js";
 import { play as snd, unlock } from "./sound.js";
 import { P, $, esc, fmt, lvl, BOTS, MODE_ART, ICON, topbar, pl, screen, backLink, save, myFace, frameCls, bindGo } from "./shell.js";
 import { puzzleList, puzzleView } from "./puzzles.js";
-import { cosLines, collection, starStr, feedbackHtml, questCtx, QUEST_SLOTS_DONE, questSheet, dailyLobbyText, dailyShareText, shareText, dailySheet } from "./meta.js";
+import { cosLines, collection, shop, starStr, feedbackHtml, questCtx, QUEST_SLOTS_DONE, questSheet, dailyLobbyText, dailyShareText, shareText, dailySheet } from "./meta.js";
 import { verify, verifyText, fairness, profil, regeln, trophaeen, tourneyLabel, turnier } from "./pages.js";
 import { sounds, settings } from "./settings.js";
 import { locale, t } from "./i18n.js";
@@ -48,6 +48,7 @@ export function route() {
   onlineRoute(r);                                         // Online-Zustand aufräumen, wenn man die Online-Seiten verlässt
   if (r.startsWith("raetsel-")) return puzzleView(r.slice(8));
   if (r === "sammlung") return collection();
+  if (r === "shop") return shop();
   if (r === "online" || r.startsWith("online-")) return onlinePage(ui, r.slice(6));
   ({ lobby, profil, regeln, fair: fairness, einst: settings, klaenge: sounds, turnier, trophaeen, raetsel: puzzleList, tisch: () => (tableState() ? null : onlineTable(ui) || onlineRejoin(ui) || resume() || redirect("lobby")) }[r] || lobby)();
 }
@@ -94,6 +95,7 @@ export function lobby() {
       <button class="gift ${sup.eligible ? "on" : ""}" data-supply aria-label="Nachschub">${ICON.coins}<b>Nachschub</b>${sup.eligible ? `<i class="dot">+${SUPPLY.amount}</i>` : ""}</button>
     </div>
     <nav class="tiles" aria-label="Bereiche">
+      <button class="tile" data-go="shop">${ICON.bag}Shop</button>
       <button class="tile" data-go="turnier">${ICON.cup}Turnier</button>
       <button class="tile" data-go="trophaeen">${ICON.road}Trophäen</button>
       <button class="tile" data-go="profil">${ICON.user}Profil</button>

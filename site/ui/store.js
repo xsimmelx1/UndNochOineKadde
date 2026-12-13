@@ -7,7 +7,7 @@ import { newSkill, SKILL } from "../engine/skill.js";
 import { newDaily, DAILY_DECK } from "../engine/daily.js";
 import { PUZZLES } from "../engine/puzzle.js";
 import { newQuests, questOf, QUEST_SLOTS } from "../engine/quests.js";
-import { COSMETICS, LOOK_DEFAULT, FACES } from "../engine/cosmetics.js";
+import { COSMETICS, LOOK_DEFAULT, FACES, SHOP_IDS } from "../engine/cosmetics.js";
 import { PACK_KEYS } from "./soundpacks.js";
 import { curLang } from "./i18n.js";
 
@@ -30,7 +30,7 @@ export const defaultName = n => !n || n === "Du";
 export function freshProfile() {
   return { v: VERSION, name: randomName(), wallet: newWallet(), exp: 0, stats: newStats(), achievements: {}, trophies: newTrophies(),
     settings: { lang: "auto", sound: true, soundPack: "stube", autoDraw: false, speed: "normal", turnTime: 10, matchTime: 180, chat: true, botLevel: "passend", playerSeed: "", theme: "stube", fullscreen: true },
-    skill: newSkill(), daily: newDaily(), puzzles: { solved: {} }, quests: newQuests(), stars: {}, look: { ...LOOK_DEFAULT }, fair: [], tourney: null, running: null, onlinePending: null, gameNo: 0, last: { mode: "grund", table: {}, house: {}, specials: [] }, created: Date.now() };
+    skill: newSkill(), daily: newDaily(), puzzles: { solved: {} }, quests: newQuests(), stars: {}, look: { ...LOOK_DEFAULT }, owned: [], fair: [], tourney: null, running: null, onlinePending: null, gameNo: 0, last: { mode: "grund", table: {}, house: {}, specials: [] }, created: Date.now() };
 }
 // Es gibt genau ein Profil-Objekt; Import/Zurücksetzen ersetzen seinen Inhalt, nicht das Objekt (die App hält eine Referenz darauf)
 const mem = {};
@@ -89,7 +89,7 @@ function migrate(p) {
   stats.stars = Object.values(stars).reduce((a, b) => a + b, 0); stats.star3 = Object.values(stars).filter(v => v >= 3).length;
   stats.puzzles = Object.keys(puz.solved).length; stats.puzzlesClean = Object.values(puz.solved).filter(x => !x.hint).length;
   return { ...f, v: VERSION, created: num(p.created, now), name: typeof p.name === "string" && !defaultName(p.name.trim()) ? p.name.trim().slice(0, 16) : f.name, wallet, exp: int(p.exp), stats,
-    achievements, settings, fair, trophies: cleanTrophies(p.trophies), running: cleanRunning(p.running), onlinePending: cleanPending(p.onlinePending), tourney: cleanTourney(p.tourney), skill: cleanSkill(p.skill), daily: cleanDaily(p.daily), puzzles: puz, quests: cleanQuests(p.quests), stars, look: cleanLook(p.look), gameNo: int(p.gameNo), last: cleanLast(p.last, f.last) };
+    achievements, settings, fair, trophies: cleanTrophies(p.trophies), running: cleanRunning(p.running), onlinePending: cleanPending(p.onlinePending), tourney: cleanTourney(p.tourney), skill: cleanSkill(p.skill), daily: cleanDaily(p.daily), puzzles: puz, quests: cleanQuests(p.quests), stars, look: cleanLook(p.look), owned: Array.isArray(p.owned) ? [...new Set(p.owned.filter(x => SHOP_IDS.includes(x)))] : [], gameNo: int(p.gameNo), last: cleanLast(p.last, f.last) };
 }
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 // offener Online-Einsatz (Schnelles Spiel läuft): { code, stake, mode, at }

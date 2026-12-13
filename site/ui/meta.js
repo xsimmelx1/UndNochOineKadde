@@ -6,13 +6,13 @@ import { luckOf } from "../engine/review.js";
 import { PUZZLES } from "../engine/puzzle.js";
 import { DAILY_DECK, DAILY_POINTS, dayKey, dailyNames, dailySummary } from "../engine/daily.js";
 import { setBack, backSvg } from "./cardart.js";
-import { COSMETICS, MAT_COLORS, FACES, faceSeed, lookOf, unlockedSet, isUnlocked, KIND_NAMES as COS_NAMES } from "../engine/cosmetics.js";
+import { COSMETICS, MAT_COLORS, FACES, faceSeed, lookOf, unlockedSet, isUnlocked, buyItem, KIND_NAMES as COS_NAMES } from "../engine/cosmetics.js";
 import * as fx from "./fx.js";
 import * as modal from "./modal.js";
 import { faceSvg } from "./avatar.js";
 import { play as snd } from "./sound.js";
-import { P, $, esc, lvl, BOTS, topbar, screen, backLink, save, myFace } from "./shell.js";
-import { runningSheet, begin } from "./app.js";
+import { P, $, esc, lvl, fmt, BOTS, topbar, screen, backLink, save, myFace } from "./shell.js";
+import { runningSheet, begin, go } from "./app.js";
 import { locale, t } from "./i18n.js";
 // ---------- Sammlung ----------
 export const cosLines = cos => cos.map(c => `<div class="unlock">Neu in der <a href="#sammlung">Sammlung</a>: ${COS_NAMES[c.kind]} <b>„${esc(c.name)}“</b></div>`).join("");
@@ -28,17 +28,55 @@ export function collection() {
   const sec = kind => `<h3>${COS_NAMES[kind]}${kind === "mat" ? " <small>(am 3D-Tisch)</small>" : ""}</h3><div class="cos-grid cos-${kind}">${COSMETICS[kind].map(x => {
     const ok = got.has(kind + ":" + x.key), sel = L[kind] === x.key;
     return `<button class="cos ${sel ? "sel" : ""} ${ok ? "" : "locked"}" data-k="${kind}" data-v="${x.key}" aria-pressed="${sel}" ${ok ? "" : `aria-disabled="true"`}>
-      ${cosPreview(kind, x.key)}<b>${esc(x.name)}</b><small>${ok ? (sel ? "gewählt" : "frei") : "🔒 " + esc(x.req.text)}</small></button>`; }).join("")}</div>`;
+      ${cosPreview(kind, x.key)}<b>${esc(x.name)}</b><small>${ok ? (sel ? "gewählt" : "frei") : x.shop ? `Shop · ${fmt(x.shop.price)} Chips` : "🔒 " + esc(x.req.text)}</small></button>`; }).join("")}</div>`;
   const s = screen(`${backLink}<h2>Sammlung</h2>
-    <p>${got.size} von ${total} freigespielt. Alles hier gibt es <b>nur durchs Spielen</b> – nichts davon ist käuflich, und nichts ändert die Spielregeln.</p>
+    <p>${got.size} von ${total} gesammelt. Vieles gibt es durchs Spielen, den Rest im <a href="#shop">Shop</a> für Chips – nichts davon ändert die Spielregeln.</p>
     <h3>Gesicht</h3><div class="cos-grid cos-face">${Array.from({ length: FACES }, (_, i) => `<button class="cos ${L.face === i ? "sel" : ""}" data-k="face" data-v="${i}" aria-pressed="${L.face === i}" aria-label="Gesicht ${i + 1}"><span class="avatar">${faceSvg(faceSeed(P.name, i))}</span><small>${i ? "" : "aus Name"}</small></button>`).join("")}</div>
     ${sec("frame")}${sec("back")}${sec("mat")}`);
   s.querySelectorAll(".cos").forEach(b => b.onclick = () => {
     const k = b.dataset.k, v = k === "face" ? +b.dataset.v : b.dataset.v;
-    if (k !== "face" && !isUnlocked(P, k, v)) { fx.shake(b); return; }
+    if (k !== "face" && !isUnlocked(P, k, v)) { if (COSMETICS[k].find(x => x.key === v)?.shop) return go("shop"); fx.shake(b); return; }
     P.look = { ...P.look, [k]: v }; save(); snd("click");
     if (k === "back") setBack(lookOf(P).back);
     const y = $("#screen").scrollTop; collection(); $("#screen").scrollTop = y;
+  });
+}
+
+// ---------- Shop ----------
+// Aussehen gegen Chips: Preis und Mindest-Level stehen offen dran. Teures wird erst spät frei, damit ein einzelner
+// Glückssieg nicht alles auf einmal kauft. Gekauftes ist sofort gewählt; Antippen von Gekauftem wählt es.
+export function shop() {
+  topbar();
+  const L = lookOf(P), lev = lvl().level, chips = P.wallet.chips;
+  const item = (kind, x) => {
+    const own = isUnlocked(P, kind, x.key), sel = L[kind] === x.key, { price, level } = x.shop;
+    const st = own ? "own" : lev < level ? "locked" : chips < price ? "poor" : "buy";
+    const note = own ? (sel ? "gewählt" : "gekauft") : st === "locked" ? `ab Level ${level}` : st === "poor" ? `noch ${fmt(price - chips)} Chips` : "";
+    return `<button class="cos shopit ${st} ${sel ? "sel" : ""}" data-k="${kind}" data-v="${x.key}" aria-pressed="${sel}">${cosPreview(kind, x.key)}<b>${esc(x.name)}</b>
+      ${own ? "" : `<span class="price"><span class="chip-ico"></span>${fmt(price)}</span>`}${note ? `<small>${note}</small>` : ""}</button>`;
+  };
+  const sec = kind => `<h3>${COS_NAMES[kind]}${kind === "mat" ? " <small>(am 3D-Tisch)</small>" : ""}</h3><div class="cos-grid cos-${kind}">${COSMETICS[kind].filter(x => x.shop).map(x => item(kind, x)).join("")}</div>`;
+  const s = screen(`${backLink}<h2>Shop</h2>
+    <p class="note">Hier gibst du Chips für Aussehen aus – nichts davon ändert das Spiel. Chips selbst kann man nicht kaufen.</p>
+    ${sec("back")}${sec("frame")}${sec("mat")}`);
+  const again = () => { const y = $("#screen").scrollTop; shop(); $("#screen").scrollTop = y; };
+  s.querySelectorAll(".shopit").forEach(b => b.onclick = () => {
+    const k = b.dataset.k, v = b.dataset.v, x = COSMETICS[k].find(i => i.key === v);
+    if (b.classList.contains("own")) { P.look = { ...P.look, [k]: v }; save(); snd("click"); if (k === "back") setBack(lookOf(P).back); return again(); }
+    if (!b.classList.contains("buy")) { fx.shake(b); return; }
+    const sh = modal.open(`<h2>„${esc(x.name)}“ kaufen?</h2><div class="shopbuy">${cosPreview(k, v)}</div>
+      <p>${COS_NAMES[k]} für <b>${fmt(x.shop.price)} Chips</b>. Danach hast du noch ${fmt(P.wallet.chips - x.shop.price)} Chips.</p>
+      <div class="row"><button class="btn ghost" style="flex:1" data-n>Abbrechen</button><button class="btn gold" style="flex:1" data-y>Kaufen</button></div>`, { center: true });
+    sh.querySelector("[data-n]").onclick = () => modal.close();
+    sh.querySelector("[data-y]").onclick = e => {
+      const r = buyItem(P, k, v);
+      modal.close();
+      if (!r.ok) return again();
+      P.look = { ...P.look, [k]: v }; save();                   // gekauft = gleich gewählt
+      if (k === "back") setBack(lookOf(P).back);
+      snd("chip", { sub: "gift" }); fx.confetti({ n: 30, x: e.clientX, y: e.clientY });
+      again();
+    };
   });
 }
 

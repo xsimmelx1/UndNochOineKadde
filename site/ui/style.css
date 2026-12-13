@@ -82,7 +82,7 @@ small, .muted { color: var(--ink3); }
 .mode .art .mini svg { width: 100%; height: 100%; display: block; }
 .mode.locked { filter: grayscale(.85) brightness(.75); }
 .mode .lock { position: absolute; top: 10px; left: 10px; background: rgba(0,0,0,.45); border-radius: 99px; padding: 2px 9px; font-size: 12px; font-weight: 700; }
-.tiles { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 14px; }
+.tiles { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-top: 14px; }
 .tiles .tile { font-size: 11.5px; padding: 10px 2px 8px; }
 /* Rätsel-Karte in der Spielauswahl */
 .pzmode .pzq { position: absolute; left: 50%; top: 46%; translate: -50% -50%; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; font: 700 30px/1 inherit; color: #1667a8; background: #fff; box-shadow: 0 3px 0 rgba(0,0,0,.25); }
@@ -510,7 +510,7 @@ button.pill { color: inherit; font: inherit; font-weight: 700; cursor: pointer; 
   .lobby .mode .art .mini { width: 31%; height: auto; aspect-ratio: 2 / 3; top: 10% !important; }
   .lobby .mode .art .mini:nth-child(1) { right: auto !important; left: 46%; transform: rotate(12deg) !important; }
   .lobby .mode .art .mini:nth-child(2) { right: auto !important; left: 22%; transform: rotate(-12deg) !important; }
-  .lobby .tiles { grid-area: nav; grid-template-columns: repeat(5, 1fr); margin: 0; }
+  .lobby .tiles { grid-area: nav; grid-template-columns: repeat(6, 1fr); margin: 0; }
   .lobby .tile { justify-content: center; }
 
   /* Tischwahl: links Optionen, rechts Tische und Spielen */
@@ -717,11 +717,14 @@ body[data-theme="nacht"] .wheel-x { background: #241a5c; }
   .floor { top: var(--my); }
   .seat.pos-left, .seat.pos-right { top: 26%; width: auto; min-width: 0; }
   .seat.pos-left { left: calc(3% + env(safe-area-inset-left, 0px)); } .seat.pos-right { right: calc(3% + env(safe-area-inset-right, 0px)); }
-  /* gegenüber: Bild mittig, die Karten als Fächer dahinter (schauen links/rechts hervor) – vorher Bild links, Fächer rechts daneben */
-  /* gegenüber: Bild mittig, der Kartenfächer liegt davor (unter dem Namen) – wie bei den Nachbarn vor ihnen auf dem Tisch */
-  .seat.pos-top { left: 50%; transform: translateX(-50%); grid-template-columns: auto; grid-template-areas: "av" "nm" "fan" "bd"; }
-  .seat.pos-top .avatar, .seat.pos-top .nm { z-index: 1; }
-  .seat.pos-top .fan { grid-area: fan; align-self: start; justify-self: center; margin: -6px 0 calc(var(--ch) * -.24); scale: .58; transform-origin: 50% 0; z-index: 0; }   /* klein: Platz bis zum Ablagestapel */
+  /* gegenüber (Gegner): Bild oben mittig, davor ein gehaltener Kartenfächer, der Name vorn über dem unteren Teil der Karten –
+     so hoch wie die Nachbarn und nichts ragt in die Tischmitte. Partner (Paartisch): derselbe Fächer, offen und größer
+     (vorher lag seine Reihe rechts daneben und ragte bis ins Bild des rechten Gegners). */
+  .seat.pos-top { left: 50%; top: calc(20px + var(--safe-t)); transform: translateX(-50%); grid-template-columns: auto; grid-template-areas: "av" "fan" "nm" "bd"; }
+  .seat.pos-top .avatar { z-index: 1; } .seat.pos-top .nm { z-index: 3; }
+  .seat.pos-top .fan { grid-area: fan; align-self: start; justify-self: center; margin: calc(var(--av) * -.3) 0 calc(var(--ch) * -.76); scale: .56; transform-origin: 50% 0; z-index: 2; }
+  .seat.pos-top.partner .fan { width: calc(var(--av) * 2.2); height: calc(var(--av) * 1.2); margin: calc(var(--av) * -.3) 0 calc(var(--av) * -1.05); scale: 1; }
+  .seat.pos-top.partner .fan i { width: calc(var(--av) * .62); height: calc(var(--av) * .93); margin-left: calc(var(--av) * -.31); }
   .seat.pos-left:not(.partner) .fan, .seat.pos-right:not(.partner) .fan { position: absolute; width: calc(var(--cw) * .9); height: calc(var(--ch) * .9); margin: 0; transform: none; }
 
   .seat.pos-left:not(.partner) .fan i, .seat.pos-right:not(.partner) .fan i { left: 0; top: 0; margin: 0; width: 100%; height: 100%; transform-origin: 50% 50%; border-radius: 6px; }
@@ -997,8 +1000,10 @@ body.tablemode::after { display: none; }
 .table.gl:not(.glready) .arena { visibility: hidden; }
 .table.gl .scene, .table.gl .felt, .table.gl .tabletop, .table.gl .tintglow, .table.gl .dirring, .table.gl .colorring, .table.gl .turnptr, .table.gl .floor { display: none !important; }
 .table.gl .vig { display: block; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(120% 100% at 50% 55%, rgba(0,0,0,0) 55%, rgba(0,0,0,.38) 100%); }
-.table.gl .seat:not(.partner):not(.revealed) .fan { display: none; }
-.table.gl .seat.laid .fan { display: none; }                 /* Ende: Hand liegt als 3D-Karten offen auf dem Tisch */
+/* unsichtbar statt display:none: die Kartenrücken teilen sich SVG-Verläufe (gleiche id) – liegt die erste Definition in
+   einem display:none-Element, zeichnet Chrome den Verlauf nirgends (Rücken gegenüber wurden weiß) */
+.table.gl .seat:not(.partner):not(.revealed):not(.pos-top) .fan { visibility: hidden; }   /* gegenüber: gehaltener HTML-Fächer */
+.table.gl .seat.laid .fan { visibility: hidden; }                 /* Ende: Hand liegt als 3D-Karten offen auf dem Tisch */
 .table.gl .mid { transform: translate(-50%, -50%) !important; }
 .table.gl #discard .c { opacity: 0; }
 .table.gl .arena > .drawpile { transform: none !important; rotate: none !important; margin: 0 !important; right: auto !important; animation: none !important; filter: none !important; }
@@ -1211,6 +1216,13 @@ h4.opt { margin: 12px 0 6px; font-size: 13.5px; font-weight: 600; color: var(--i
 .cos b { font-size: 14px; } .cos small { font-size: 11.5px; color: var(--ink3); line-height: 1.2; min-height: 1.2em; }
 .cos.sel { border-color: #ffd56a; background: rgba(255,213,106,.14); box-shadow: 0 0 0 2px rgba(255,213,106,.25); }
 .cos.locked > :first-child { filter: grayscale(.85) brightness(.6); } .cos.locked b { opacity: .7; }
+/* Shop: Preis als Chip-Plakette; zu teuer = Preis rot, gesperrt = grau wie in der Sammlung */
+.shopit .price { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px 2px 4px; border-radius: 99px; background: rgba(0,0,0,.35); font-weight: 700; font-size: 13px; color: #fff; }
+.shopit .price .chip-ico { width: 15px; height: 15px; }
+.shopit.poor .price { color: #ff9a9a; } .shopit.locked > :first-child { filter: grayscale(.85) brightness(.6); } .shopit.locked b { opacity: .7; }
+.shopit.buy { border-color: rgba(255,194,61,.45); }
+.shopit small { font-size: 11.5px; color: var(--ink2); }
+.shopbuy { display: grid; place-items: center; margin: 6px 0 10px; } .shopbuy .c { width: 72px; } .shopbuy .avatar { width: 72px; height: 72px; } .shopbuy .matsw { width: 80px; height: 80px; }
 .cos .c { width: 52px; aspect-ratio: 2 / 3; height: auto; }
 .cos-face .avatar, .cos-frame .avatar { width: 50px; height: 50px; }
 .matsw { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,.08); border: 2px dashed rgba(255,255,255,.55); color: var(--ink3); font-weight: 700; }
@@ -1220,6 +1232,10 @@ h4.opt { margin: 12px 0 6px; font-size: 13.5px; font-weight: 600; color: var(--i
 .avatar.fr-bronze { --fr1: #d08a4a; --fr2: #7a4a1e; } .avatar.fr-silber { --fr1: #e8eef6; --fr2: #8a96a8; } .avatar.fr-gold { --fr1: #ffd56a; --fr2: #b07a10; }
 .avatar.fr-stern { --fr1: #b48bff; --fr2: #ffd56a; }
 .avatar.fr-regenbogen { box-shadow: 0 0 0 3px #e23a45, 0 0 0 5px #f2a900, 0 0 0 7px #17a868, 0 0 0 9px #2a6ae6, 0 3px 0 9px rgba(0,0,0,.3); }
+/* Shop-Rahmen */
+.avatar.fr-kupfer { --fr1: #e08a5a; --fr2: #8a3a1a; } .avatar.fr-jade { --fr1: #6fe0a8; --fr2: #1a7a4e; }
+.avatar.fr-rubin { --fr1: #ff5a72; --fr2: #8a0f24; } .avatar.fr-saphir { --fr1: #6aa8ff; --fr2: #1a3a9a; }
+.avatar.fr-diamant { box-shadow: 0 0 0 3px #fff, 0 0 0 5px #9ec8ff, 0 0 0 7px #fff, 0 0 12px 7px rgba(170,215,255,.75), 0 3px 0 7px rgba(0,0,0,.3); }
 /* Comeback-Tisch (nur unter 100 Chips): grün statt Modusfarbe */
 .tbl.cb { background: linear-gradient(160deg, #2fbf71, #12814a); }
 .tbl.cb.sel { background: linear-gradient(160deg, #2fbf71, #12814a); }

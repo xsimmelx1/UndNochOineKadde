@@ -16,7 +16,8 @@ import { QUICK_STAKES, QUICK_MODES } from "../site/engine/economy.js";
 import { randomHex } from "../site/engine/rng.js";
 import { MIN_PROTOCOL } from "./hub.js";
 
-export const QUICK = { size: 4, wait: 15e3, modes: QUICK_MODES, maxConns: 300, idle: 10e3 };
+// wait: höchstens so lange auf Menschen warten (Nutzer: „will nicht ewig warten“ – vorher 15 s); „now“ startet sofort
+export const QUICK = { size: 4, wait: 5e3, modes: QUICK_MODES, maxConns: 300, idle: 10e3 };
 
 export function createMatcher(env) {
   const open = () => env.conns().filter(c => !c.closed);
@@ -58,6 +59,11 @@ export function createMatcher(env) {
         c.meta = { key, mode: m.mode, m: +m.m, at: env.now() };
         const l = waiting(key);
         if (l.length >= QUICK.size) await form(l.slice(0, QUICK.size));
+        tell(key); await arm(); return;
+      }
+      if (m.t === "now") {                                                   // „Jetzt mit Bots starten“: wer gerade wartet, spielt sofort
+        const key = c.meta?.key; if (!key) return;
+        const l = waiting(key); if (l.length) await form(l.slice(0, QUICK.size));
         tell(key); await arm(); return;
       }
       if (m.t === "cancel") {

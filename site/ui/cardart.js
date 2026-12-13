@@ -122,6 +122,8 @@ export function installDefs(doc = document) { if (!doc.getElementById("kartendef
 // Kartenrücken (Sammlung): gleiche Form, eigene Farben/Muster. BACK_SVG ist eine Live-Bindung – setBack() tauscht ihn überall aus.
 const W = { ray: "#fff", rayO: ".07", dash: "rgba(255,255,255,.28)" };
 const dots = (n, col, seed) => { let x = seed, out = ""; const r = () => (x = (x * 16807) % 2147483647) / 2147483647; for (let i = 0; i < n; i++) { const s = .5 + r() * 1.3; out += `<path transform="translate(${(8 + r() * 84).toFixed(1)} ${(8 + r() * 134).toFixed(1)}) scale(${s.toFixed(2)})" d="M0 -2L.6 -.6L2 0L.6 .6L0 2L-.6 .6L-2 0L-.6 -.6Z" fill="${col}" opacity="${(.35 + r() * .5).toFixed(2)}"/>`; } return out; };
+const waves = col => Array.from({ length: 9 }, (_, i) => `<path d="M5 ${20 + i * 15}q11 -6 22 0t22 0t22 0t22 0" stroke="${col}" stroke-opacity=".22" stroke-width="2" fill="none"/>`).join("");
+const checks = col => { let o = ""; for (let y = 0; y < 14; y++) for (let x = 0; x < 9; x++) if ((x + y) % 2) o += `<rect x="${5 + x * 10}" y="${5 + y * 10}" width="10" height="10" fill="${col}"/>`; return o; };
 const grain = () => Array.from({ length: 14 }, (_, i) => `<path d="M${8 + i * 6.3} 5c${(i % 3) - 1} 40 ${2 - (i % 4)} 90 ${(i % 2) * 2 - 1} 140" stroke="rgba(40,18,4,.22)" stroke-width="${(.6 + (i * 7 % 5) * .25).toFixed(2)}" fill="none"/>`).join("");
 export const BACK_STYLES = {
   klassik: { ...W, ink: "#15124f", grad: RAD("#4a43c9", "#2a2489", "#15124f") },
@@ -132,6 +134,13 @@ export const BACK_STYLES = {
   sterne: { ...W, ink: "#1b0d45", grad: RAD("#6b3fd1", "#3c1f86", "#1b0d45"), extra: dots(26, "#fff", 11) },
   regenbogen: { ...W, rayO: ".12", dash: "rgba(255,255,255,.5)", ink: "#1c1c2a", grad: id => `<linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1">${PAL.map((c, i) => `<stop offset="${(i / 3).toFixed(2)}" stop-color="${c.b}"/>`).join("")}</linearGradient>` },
   gold: { ray: "#fff", rayO: ".14", dash: "rgba(255,255,255,.55)", ink: "#5a3a08", grad: RAD("#ffe08a", "#d4a028", "#7a5410") },
+  // Shop
+  kirsche: { ...W, ink: "#5e0b2f", grad: RAD("#ff6f9c", "#d02a5e", "#5e0b2f") },
+  ozean: { ray: "#bff4ff", rayO: ".1", dash: "rgba(191,244,255,.45)", ink: "#06324a", grad: RAD("#3fd0e0", "#1477a8", "#06324a"), extra: waves("#bff4ff") },
+  lava: { ray: "#ffd27a", rayO: ".1", dash: "rgba(255,170,60,.55)", ink: "#2a0804", grad: RAD("#ff8a2a", "#c22a0c", "#2a0804"), extra: dots(14, "#ffcf5a", 23) },
+  karo: { ...W, rayO: ".04", ink: "#1a2a4a", grad: RAD("#5a7ac8", "#2e4a8a", "#1a2a4a"), extra: checks("rgba(255,255,255,.13)") },
+  neon: { ray: "#3dffd8", rayO: ".09", dash: "rgba(61,255,216,.75)", ink: "#090616", grad: RAD("#2a1458", "#130a2c", "#090616"), extra: dots(18, "#ff4fd8", 31) },
+  diamant: { ray: "#fff", rayO: ".18", dash: "rgba(255,255,255,.75)", ink: "#2a3c5a", grad: RAD("#ffffff", "#bcd2ee", "#6a86b0"), extra: dots(22, "#ffffff", 41) },
 };
 function RAD(a, b, c) { return id => `<radialGradient id="${id}" cx="50%" cy="45%" r="75%"><stop offset="0" stop-color="${a}"/><stop offset=".6" stop-color="${b}"/><stop offset="1" stop-color="${c}"/></radialGradient>`; }
 export function backSvg(k) {

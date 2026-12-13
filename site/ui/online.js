@@ -206,20 +206,22 @@ function startSearch(ui) {
 }
 function searchPage(ui) {
   const { esc } = ui, f = F, w = f.wait, size = w?.size || 4, n = w?.n || 1;
-  const left = () => Math.max(0, Math.ceil(((w?.startAt || f.t0 + 15000) - Date.now()) / 1000));
+  const left = () => Math.max(0, Math.ceil(((w?.startAt || f.t0 + 5000) - Date.now()) / 1000));
   const s = ui.screen(`<h2>Schnelles Spiel</h2>
     <div class="searching"><div class="spinner" aria-hidden="true"></div>
       <div role="status"><p><b>Suche Mitspieler …</b></p>
       <div class="qseats" aria-hidden="true">${Array.from({ length: size }, (_, i) => `<span class="qs ${i < n ? "on" : ""}"></span>`).join("")}</div>
       <p class="hint-s">${n} von ${size} gefunden · ${esc(QUICK_MODES.find(x => x[0] === f.mode)?.[1] || "")} · Einsatz ×${f.m}</p></div>
       <p class="hint-s" id="qleft">Spätestens in ${left()} s geht es los – freie Plätze spielen Bots.</p></div>
+    <button class="btn green wide" data-now>Jetzt mit Bots starten</button>
     <button class="btn red ghost wide" data-cancel>Abbrechen</button>`);
   s.querySelector("[data-cancel]").onclick = () => { f.cancel(); F = null; ui.go("lobby"); };
+  s.querySelector("[data-now]").onclick = e => { e.currentTarget.disabled = true; f.now(); };
   stopTick();
   tick = setInterval(() => {
     const el = document.getElementById("qleft"); if (!el || F !== f) return stopTick();
     // hängt die Verbindung (z. B. WLAN mit Anmeldeseite): nach 20 s über der Zeit aufgeben
-    if (Date.now() > (w?.startAt || f.t0 + 15000) + 20000) { stopTick(); f.cancel(); F = null; ui.offline(f.mode); return; }
+    if (Date.now() > (w?.startAt || f.t0 + 5000) + 20000) { stopTick(); f.cancel(); F = null; ui.offline(f.mode); return; }
     el.textContent = `Spätestens in ${left()} s geht es los – freie Plätze spielen Bots.`;
   }, 500);
 }
