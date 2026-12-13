@@ -13,7 +13,7 @@ try {
   await b.cmd("Page.reload", { ignoreCache: true }); await sleep(1500);
   await b.cmd("Emulation.setCPUThrottlingRate", { rate });
   await b.cmd("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });   // wie am Handy: (pointer: coarse)
-  await b.tap('[data-mode="grund"]', { wait: 300 }); await b.tap("[data-practice]", { wait: 800 }); await b.tap("[data-start]", { wait: 200 });
+  await b.tap('[data-mode="grund"]', { wait: 300 }); await b.tap("[data-play]", { wait: 200 });
   await b.q(`(() => { window.__f = []; window.__lt = []; let l = performance.now();
     window.__calls = 0; window.__prog = [];
     const f = t => { window.__f.push([t - l, window.__fkEv || "", t]); l = t; const i = window.__fkInfo; if (i) { window.__calls = Math.max(window.__calls, i.render.calls);
@@ -31,7 +31,7 @@ try {
     await sleep(700);
     if (await b.q(`!!document.querySelector(".result")`)) {                // Partie vorbei → nächste
       await b.tap('.result [data-go="lobby"]', { wait: 800, optional: true }); await b.tap('[data-mode="grund"]', { wait: 300, optional: true });
-      await b.tap("[data-practice]", { wait: 800, optional: true }); await b.tap("[data-start]", { wait: 500, optional: true });
+      await b.tap("[data-play]", { wait: 800, optional: true });
     }
   }
   res = await b.q(`(() => { const all = window.__f.slice(60), f = all.map(x => x[0]).sort((a, c) => a - c), n = f.length, q = p => f[Math.min(n - 1, Math.floor(n * p))];

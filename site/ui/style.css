@@ -1262,6 +1262,7 @@ p.ok { color: #3ad06a; } p.bad { color: #ff6b6b; }
 .oresult .dl { font-weight: 700; font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) { .owin h2, .ow-f, .ow-crown, .oresult li { animation: none; } }
 .stakes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.stakes.cbrow { grid-template-columns: 1fr; }
 .stake { padding: 8px 4px; border-radius: 12px; background: rgba(0,0,0,.25); box-shadow: inset 0 0 0 1px var(--line); text-align: center; color: #fff; }
 .stake b { display: block; font-size: 18px; } .stake small { font-size: 11px; color: var(--ink2); }
 .stake.sel { box-shadow: inset 0 0 0 2px #ffc23d; background: var(--panel2); } .stake.locked { opacity: .45; }

@@ -58,7 +58,7 @@ export const MODES = {
   woche: { name: "Regel der Woche", short: "Wöchentlich wechselnde Sonderkarten", deck: "doppel", weekly: true, level: 6, ladder: "doppel" },
   eskalation: { name: "Eskalation", short: "224 Karten, +6, Wende +4, 0-7", deck: "eskalation", extras: ["wr4", "w6", "clear"], rules: { stack: true, sevenZero: true }, level: 8, ladder: "doppel" },
   nachbar: { name: "Nachbarteam", short: "2 gegen 2, Partner sitzt neben dir", deck: "nachbar", extras: [], rules: { stack: true }, teams: "nachbar", level: 9, ladder: "doppel" },
-  ueberleben: { name: "Überleben", short: "Ab 16 Karten raus, Countdown-Zwangskarten", deck: "ueberleben", extras: [], rules: { stack: true, survival: true }, noClock: true, level: 9, ladder: null },
+  ueberleben: { name: "Überleben", short: "Ab 16 Karten raus, Countdown-Zwangskarten", deck: "ueberleben", extras: [], rules: { stack: true, survival: true }, noClock: true, level: 9, ladder: "grund" },
   labor: { name: "Sonderkarten-Labor", short: "Stell dir Sonderkarten und Regeln selbst zusammen", deck: "doppel", extras: [], rules: {}, custom: true, houseRules: true, level: 4, ladder: null },
 };
 export const SPECIALS = [

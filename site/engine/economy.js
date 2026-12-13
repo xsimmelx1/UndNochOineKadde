@@ -8,25 +8,18 @@ export const MIN_LOSS = { third: 40, fourth: 60, team: 40, two: 40 };
 export const SUPPLY = { below: 300, amount: 300, perDay: 2, windowMs: 24 * 3600 * 1000 };
 export const DAILY = [50, 50, 50, 50, 50, 50, 300];  // Tag 1–7, danach von vorn; ein verpasster Tag setzt nichts zurück
 
-// Tischleitern: Multiplikator, Einlass (Mindestguthaben), Level
-export const LADDERS = {
-  grund: [
-    { m: 0, entry: 0, level: 1 },
-    { m: 1, entry: 100, level: 1 }, { m: 4, entry: 400, level: 4 }, { m: 8, entry: 800, level: 4 }, { m: 20, entry: 1500, level: 5 },
-    { m: 40, entry: 3000, level: 6 }, { m: 80, entry: 6000, level: 7 }, { m: 200, entry: 24000, level: 7 },
-  ],
-  doppel: [
-    { m: 0, entry: 0, level: 2 },
-    { m: 1, entry: 100, level: 2 }, { m: 2, entry: 200, level: 2 }, { m: 4, entry: 500, level: 4 }, { m: 8, entry: 1000, level: 4 },
-    { m: 20, entry: 2000, level: 5 }, { m: 40, entry: 4000, level: 6 }, { m: 80, entry: 8000, level: 7 }, { m: 200, entry: 30000, level: 7 },
-    { m: 600, entry: 90000, level: 7 },
-  ],
-};
-// Online „Schnelles Spiel“: Einsatz-Stufen aus der Grundspiel-Leiter (×1, ×4, ×20, ×80) und Spielarten – eine Quelle für
-// App und Server (hub.js/matcher.js importieren sie). Abgerechnet wird auf jedem Gerät mit denselben Regeln (settle):
-// für jeden Menschen gilt der Höchstverlust als Guthaben (so rechnen alle gleich, ohne dass jemand sein Guthaben meldet);
-// das eigene echte Guthaben fällt danach höchstens auf 0.
-export const QUICK_TABLES = [1, 2, 4, 6].map(i => LADDERS.grund[i]);
+// Einsätze – wie im Original für alle gleich, ob online oder ohne Netz gegen Bots: ×1, ×4, ×20, ×80 (Einlass = Mindestguthaben).
+// Platz 0 ist der Tisch ohne Einsatz (nur intern: Labor, Turnier) – im Menü wird er nicht angeboten.
+const STAKE_LADDER = [
+  { m: 0, entry: 0, level: 1 },
+  { m: 1, entry: 100, level: 1 }, { m: 4, entry: 400, level: 4 }, { m: 20, entry: 1500, level: 5 }, { m: 80, entry: 6000, level: 7 },
+];
+// (zwei Namen, eine Leiter: Spielarten verweisen über modes.ladder darauf)
+export const LADDERS = { grund: STAKE_LADDER, doppel: STAKE_LADDER };
+// Online „Schnelles Spiel“ nutzt dieselben Stufen – eine Quelle für App und Server (hub.js/matcher.js importieren sie).
+// Abgerechnet wird auf jedem Gerät mit denselben Regeln (settle): für jeden Menschen gilt der Höchstverlust als Guthaben
+// (so rechnen alle gleich, ohne dass jemand sein Guthaben meldet); das eigene echte Guthaben fällt danach höchstens auf 0.
+export const QUICK_TABLES = STAKE_LADDER.slice(1);
 export const QUICK_STAKES = QUICK_TABLES.map(t => t.m);
 // alle Spielarten, die online gehen (Tages-/Wochenregeln und Labor nur lokal: Datum bzw. eigene Auswahl)
 export const QUICK_MODES = ["grund", "doppel", "paar", "startwahl", "eskalation", "nachbar", "ueberleben"];

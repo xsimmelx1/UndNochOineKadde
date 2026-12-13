@@ -24,9 +24,7 @@ try {
   check(await b.q(`/Trophäen/.test(document.querySelector("#screen").textContent) && document.querySelectorAll("#screen table.t").length >= 5`), "Regeln & Zahlen nennen Trophäen-Formeln und Tagesregeln");
   await b.tap(".back", { wait: 400 });
   // Tagesregeln-Partie ×1
-  await b.tap(`[data-mode="tag"]`, { wait: 250 }); await b.tap("[data-practice]", { wait: 700 });
-  await b.tap(`[data-t="1"]`, { wait: 300 });
-  await b.tap("[data-start]", { wait: 3500 });
+  await b.tap(`[data-mode="tag"]`, { wait: 250 }); await b.tap("[data-play]", { wait: 3500 });
   const run = (await prof()).running;
   const want = await b.q(`import("./engine/modes.js").then(m => m.DAY_RULES[m.dayIndex()])`);
   check(run?.mode === "tag" && JSON.stringify(run.cfg.rules) === JSON.stringify({ ...want.rules, stack2: true }) && JSON.stringify(run.cfg.extras) === JSON.stringify(want.extras), "Partie nutzt die heutigen Regeln: " + want.name);

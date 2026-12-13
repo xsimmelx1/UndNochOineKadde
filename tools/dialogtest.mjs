@@ -8,7 +8,7 @@ let fails = 0;
 const check = (ok, msg) => { console.log((ok ? "  ✔ " : "  ✘ ") + msg); if (!ok) fails++; };
 const URL = "http://127.0.0.1:8765/index.html";
 const base = { v: 2, name: "Test", wallet: { chips: 5000, supplies: [], dailyLast: null, dailyCount: 0 }, exp: 2000,
-  settings: { sound: false, speed: "schnell", turnTime: 0, botLevel: "gemischt", playerSeed: "" }, last: { mode: "grund", table: { grund: 0 }, house: { sevenZero: true }, specials: [] } };
+  settings: { sound: false, speed: "schnell", turnTime: 0, botLevel: "gemischt", playerSeed: "" }, last: { mode: "labor", table: {}, house: { sevenZero: true }, specials: [] } };   // Hausregeln gibt es nur noch im Labor
 const errors = [];
 async function fresh(b, prof = base) {
   await goto(b, URL + "#lobby", 800);
@@ -34,8 +34,7 @@ async function resignNow(b) {
     await b.shot(out + "/dlg-reset.png");
     await b.click("#modal [data-n]"); await sleep(200);
     await b.tap(`#topbar [data-go="lobby"]`, { wait: 700 });
-    await b.click(`[data-mode="grund"]`); await sleep(250); await b.click("[data-practice]"); await sleep(700);
-    await b.click("[data-start]"); await sleep(3500);
+    await b.click(`[data-mode="labor"]`); await sleep(250); await b.click("[data-play]"); await sleep(700); await b.click("#modal [data-start]"); await sleep(3500);
     await b.click("#tMenu"); await sleep(400);
     check(await inView(b) === "ok", "Pause-Menü vollständig sichtbar");
     await b.shot(out + "/dlg-pause.png");
@@ -71,7 +70,7 @@ async function resignNow(b) {
     if (!(await prof(b)).running) {                              // Partie in Teil 2 schon zu Ende gespielt → neue starten
       await sleep(1500);
       await b.tap(`.result [data-go="lobby"]`, { wait: 600 });
-      await b.tap(`[data-mode="grund"]`, { wait: 250 }); await b.tap("[data-practice]", { wait: 700 }); await b.tap("[data-start]", { wait: 3500 });
+      await b.tap(`[data-mode="grund"]`, { wait: 250 }); await b.tap("[data-play]", { wait: 3500 });
     }
     await playUntilBot(b, sleep);
     await b.q(`Object.defineProperty(document, "hidden", { configurable: true, get: () => true }); document.dispatchEvent(new Event("visibilitychange")); true`);
@@ -86,7 +85,7 @@ async function resignNow(b) {
     console.log("4) Zurück-Taste nach zwei Partien");
     await resignNow(b);
     check(await b.q(`location.hash === "#lobby" && document.querySelector(".result h2")?.textContent === "Aufgegeben"`), "Ergebnis steht auf #lobby");
-    await b.click("[data-again]"); await sleep(700); await b.click("[data-start]"); await sleep(3000);
+    await b.click("[data-again]"); await sleep(3000);   // „Nochmal“ startet direkt (wie „Spielen“)
     await resignNow(b);
     const len = await b.q(`history.length`);
     await b.q(`history.back(); true`); await sleep(900);
@@ -114,7 +113,7 @@ for (const [w, h, name] of [[390, 844, "hochkant"], [1024, 768, "tablet"], [640,
   const b = await open({ w, h, port: 9335 });
   try {
     await fresh(b);
-    await b.click(`[data-mode="grund"]`); await sleep(250); await b.click("[data-practice]"); await sleep(700); await b.click("[data-start]"); await sleep(4500);
+    await b.click(`[data-mode="grund"]`); await sleep(250); await b.click("[data-play]"); await sleep(4500);
     if (name === "hochkant") {
       const st = await b.q(`({ hint: getComputedStyle(document.querySelector(".rotate-hint")).display, log: JSON.parse(localStorage.getItem("fk:profil")).running.log.length })`);
       await sleep(3000);

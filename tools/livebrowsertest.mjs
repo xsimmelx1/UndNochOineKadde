@@ -10,7 +10,7 @@ const until = async (f, ms = 20000) => { const t = Date.now(); while (!(await f(
 const b = await open({ w: 844, h: 390, gpu: false }); let B = null;
 try {
   await goto(b, SITE + "/index.html", 800);
-  await b.q(`localStorage.clear(); localStorage.setItem("fk:profil", JSON.stringify({ v: 3, name: "Bea", wallet: { chips: 5000, supplies: [], dailyLast: null, dailyCount: 0 }, exp: 2000, settings: { sound: false, speed: "schnell", turnTime: 0, matchTime: 0, botLevel: "passend", playerSeed: "o", theme: "stube" } })); true`);
+  await b.q(`localStorage.clear(); localStorage.setItem("fk:server", ${JSON.stringify(BASE)}); localStorage.setItem("fk:profil", JSON.stringify({ v: 3, name: "Bea", wallet: { chips: 5000, supplies: [], dailyLast: null, dailyCount: 0 }, exp: 2000, settings: { sound: false, speed: "schnell", turnTime: 0, matchTime: 0, botLevel: "passend", playerSeed: "o", theme: "stube" } })); true`);
   await b.q(`history.replaceState(null, "", "#lobby"); true`); await b.cmd("Page.reload", { ignoreCache: true }); await sleep(1500);
   check(await b.q(`!!document.querySelector('[data-go="online"]')`), "Kachel „Mit Freunden“ ist da (Server-Adresse eingetragen)");
   await b.q(`document.querySelector('[data-go="online"]').click(); true`); await sleep(800);

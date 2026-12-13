@@ -16,7 +16,7 @@ import { t } from "./i18n.js";
 
 const SERVER_DEFAULT = "https://api.unokspiel.workers.dev";   // Cloudflare-Server (server/, Gratis-Tarif)
 const KEY = "fk:online", QKEY = "fk:quick", FRESH = 3 * 3600e3;
-export const serverUrl = () => localStorage.getItem("fk:server") || (location.port === "8766" ? location.origin : SERVER_DEFAULT);
+export const serverUrl = () => localStorage.getItem("fk:server") || (location.port === "8766" ? location.origin : window.__fkNoServer ? "" : SERVER_DEFAULT);   // __fkNoServer: nur Browser-Tests (tools/cdp.mjs)
 export const onlineReady = () => !!serverUrl();
 const ONLINE_MODES = ["grund", "doppel", "paar", "startwahl", "eskalation", "nachbar", "ueberleben", "labor"].filter(k => MODES[k]);
 const QUICK_LABEL = { grund: ["Jeder gegen jeden", "4 Spieler"], paar: ["2 gegen 2", "mit Partner gegenüber"] };

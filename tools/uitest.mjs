@@ -13,15 +13,15 @@ try {
   await b.q(`localStorage.clear(); const p = { v: 2, name: "Test", wallet: { chips: 5000, supplies: [], dailyLast: null, dailyCount: 0 }, exp: 2000, settings: { sound: false, speed: "schnell", turnTime: ${+(process.env.TURN || 0)}, botLevel: "gemischt", playerSeed: "" } }; localStorage.setItem("fk:profil", JSON.stringify(p)); ${process.env.GL ? `localStorage.setItem("fk:gl", "${process.env.GL}");` : ""} true`);
   await b.cmd("Page.reload", { ignoreCache: true }); await sleep(1500);
   await b.shot(out + "/ui-lobby.png");
-  await b.tap(`[data-mode="${mode}"]`, { wait: 250 }); await b.tap("[data-practice]", { wait: 700 });
-  await b.tap(`[data-t="2"]`, { optional: true, wait: 300 });
-  if (process.env.ALLES) {
+  // „Spielen“ startet sofort gegen Bots (ohne Server); nur das Labor öffnet vorher seine Auswahl
+  await b.tap(`[data-mode="${mode}"]`, { wait: 250 }); await b.tap("[data-play]", { wait: 700 });
+  const sheet = await b.q(`!!document.querySelector("#modal [data-start]")`);
+  if (sheet && process.env.ALLES) {
     const keys = await b.q(`[...document.querySelectorAll("[data-sp],[data-h]")].filter(x => !x.classList.contains("on") && (${process.env.FORCE ? "true" : "x.dataset.h !== \"force\""})).map(x => x.dataset.sp ? '[data-sp="' + x.dataset.sp + '"]' : '[data-h="' + x.dataset.h + '"]')`);
     for (const k of keys) await b.tap(k, { wait: 120 });
     console.log("Schalter an:", await b.q(`[...document.querySelectorAll("[data-sp].on,[data-h].on")].map(x => x.dataset.sp || x.dataset.h).join(" ")`));
   }
-  await b.shot(out + "/ui-sheet.png");
-  await b.tap("[data-start]", { wait: 2500 });
+  if (sheet) { await b.shot(out + "/ui-sheet.png"); await b.tap("[data-start]", { wait: 2500 }); } else await sleep(1800);
   await b.shot(out + "/ui-table.png");
   let steps = 0, shotMid = false, res;
   const t0 = Date.now();

@@ -48,7 +48,7 @@ for (const { tag, cfg } of configs) {
     if (s.endReason === "empty" && s.hands[s.winner].length) fail(tag, i, "Sieger hat noch Karten");
     if (cfg.teams && s.winTeam == null) fail(tag, i, "kein Siegerteam");
     // Chips: Nullsumme minus Gebühren, Verlust nie über Guthaben oder Einlass
-    const table = LADDERS.doppel[1 + (i % 9)];
+    const table = LADDERS.doppel[1 + (i % 4)];
     const balances = cfg.players.map((_, q) => (i * 7919 + q * 104729) % (table.entry * 3) + 1);
     const st = settle({ ranking: s.ranking, points: s.hands.map((_, q) => handPoints(s, q)), table, balances, teams: cfg.teams, teamOf: q => team(s, q) });
     if (st.gain.reduce((a, b) => a + b, 0) !== 0) fail(tag, i, "Chips nicht nullsummig " + JSON.stringify(st.gain));

@@ -154,7 +154,8 @@ export function tourneyPrize(t) {
 // Der Bonus verlangt einen Mindest-Multiplikator, der mit den Trophäen steigt. Verlust wächst mit dem Stand, erreichte Stufen der
 // Straße sind gesichert. Die Original-Formeln für Gewinn/Verlust liegen nur auf dessen Server – diese hier sind eigene und offen.
 export const TROPHY = { win: 8, firstWinMult: 2, bonusMax: 10, lossBase: 2, lossPer: 250, lossMax: 8 };
-export const BONUS_MIN = [[100, 1], [200, 2], [500, 4], [10000, 8], [20000, 20], [30000, 40], [40000, 80], [Infinity, 200]];
+// (Stufen = die Einsätze ×1/×4/×20/×80, die es überall gibt)
+export const BONUS_MIN = [[200, 1], [1000, 4], [20000, 20], [Infinity, 80]];
 export const ROAD = [
   { at: 25, reward: 100 }, { at: 50, reward: 150 }, { at: 75, reward: 200 }, { at: 100, reward: 300, medal: "Bronze" },
   { at: 150, reward: 300 }, { at: 200, reward: 400 }, { at: 300, reward: 500 }, { at: 400, reward: 600 }, { at: 500, reward: 800, medal: "Silber" },

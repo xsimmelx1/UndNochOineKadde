@@ -35,6 +35,9 @@ export async function open({w = 844, h = 390, port = 9333, gpu = false, dpr = 1,
   await cmd("Network.enable"); await cmd("Network.setBlockedURLs", {urls: ["*fonts.googleapis.com*", "*fonts.gstatic.com*"]});
   // stumm testen: Chrome-Ton ist per --mute-audio aus; die Sprachausgabe läuft unter Windows über die System-Stimme, deshalb abklemmen
   await cmd("Page.addScriptToEvaluateOnNewDocument", {source: "try { speechSynthesis.speak = () => {}; } catch (e) {}"});
+  // Testseiten vom statischen Testserver (8765) spielen ohne Server gegen Bots – sonst würde „Spielen“ beim Live-Server suchen.
+  // Wer online testen will, setzt fk:server (Live-Tests) oder nutzt den devserver (8766).
+  await cmd("Page.addScriptToEvaluateOnNewDocument", { source: `if (location.port === "8765") window.__fkNoServer = true;` });
   await cmd("Emulation.setDeviceMetricsOverride", {width: w, height: h, deviceScaleFactor: dpr, mobile: true});
   // ---- Echte Eingaben wie ein Mensch ----
   // tap(sel): Ziel ggf. in den sichtbaren Bereich scrollen (wie ein Mensch es täte), dann einen Punkt suchen, an dem wirklich

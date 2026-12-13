@@ -36,7 +36,7 @@ export const ui = { screen: (...a) => screen(...a), topbar: (...a) => topbar(...
   replace: r => { history.replaceState(null, "", "#" + r); route(); },        // ohne neuen Verlaufseintrag (Zurück führt nicht an den alten Tisch)
   level: () => lvl().level, onlineBegin: (...a) => onlineBegin(...a), onlineSettle: (...a) => onlineSettle(...a), snd: (...a) => snd(...a),
   // kein Server erreichbar: dieselbe Spielart gegen Bots anbieten
-  offline: mode => { redirect("lobby"); setupSheet(mode); fx.toast("Server nicht erreichbar – Partie gegen Bots."); } };
+  offline: mode => { redirect("lobby"); fx.toast("Server nicht erreichbar – Partie gegen Bots."); playLocal(mode); } };
 // Zweiter Tab/zweites Fenster hat gespeichert: neu laden, damit kein alter Stand zurückgeschrieben wird
 addEventListener("storage", e => { if (e.key === store.STORE_KEY) location.reload(); });
 window.addEventListener("hashchange", route);
@@ -60,8 +60,9 @@ export function whenText(t) {
   return (d.toDateString() === tomorrow.toDateString() ? "morgen " : d.toLocaleDateString(locale(), { day: "numeric", month: "numeric" }) + " ") + tm;
 }
 // Hauptmenü wie im Original: Spielarten als große Karten zum Wischen, darunter EIN großer „Spielen“-Knopf mit Einsatz.
-// „Spielen“ sucht online (freie Plätze füllen Bots nach höchstens 15 s); ohne Netz oder für reine Einzel-Spielarten geht es
-// lokal gegen Bots. „Üben“ öffnet die Tischwahl gegen Bots (Hausregeln, Bot-Stärke, Übungstisch).
+// Es gibt keine Wahl zwischen Bots und Menschen und überall dieselben Einsätze (×1/×4/×20/×80): „Spielen“ sucht online
+// (freie Plätze füllen Bots nach höchstens 15 s); ohne Netz oder bei Spielarten, die es online nicht gibt, sitzen gleich
+// Bots am Tisch – gleicher Einsatz, gleiche Abrechnung. Nur das Labor (eigene Regeln) hat eine eigene Auswahl, ohne Einsatz.
 const PICK_KEY = "fk:pick";
 const TAG = { grund: "108 Karten", doppel: "160 Karten", paar: "2 gegen 2", startwahl: "Karten wählen", eskalation: "+6 · Wende +4", nachbar: "2 gegen 2 nebeneinander",
   ueberleben: "Ab 16 Karten raus", labor: "Eigene Regeln" };
@@ -101,25 +102,18 @@ export function lobby() {
     </nav></div>`, "lobbyscr");
   const box = s.querySelector(".playbox");
   const play = () => {
-    const k = pick, sv = onlineSaved(), net = online(k);
-    const stake = quickStake(), ok = t => L.level >= t.level && P.wallet.chips >= t.entry;
+    const k = pick, sv = onlineSaved(), stakes = k !== "raetsel" && !!MODES[k].ladder, cb = stakes && comebackOpen(P.wallet);
+    const ok = t => L.level >= t.level && P.wallet.chips >= t.entry, want = QUICK_TABLES.find(t => t.m === quickStake());
+    const stake = want && ok(want) ? want.m : ([...QUICK_TABLES].reverse().find(ok) || QUICK_TABLES[0]).m;   // zu hoch geworden: der nächstniedrigere, der geht
     box.innerHTML = `<div class="pb-head"><b>${k === "raetsel" ? "Rätsel" : esc(MODES[k].name)}</b><small>${esc(tagOf(k))}</small></div>
       ${sv ? `<button class="btn gold wide" data-go="online-${sv}">Zurück in Raum ${esc(sv)}</button>` : ""}
-      ${net ? `<div class="stakes" role="radiogroup" aria-label="Einsatz">${QUICK_TABLES.map(t => `<button class="stake ${t.m === stake ? "sel" : ""} ${ok(t) ? "" : "locked"}" role="radio" aria-checked="${t.m === stake}" data-stake="${t.m}"><b>×${t.m}</b><small>${L.level < t.level ? `Level ${t.level}` : fmt(t.entry)}</small></button>`).join("")}</div>` : ""}
+      ${cb ? `<div class="stakes cbrow"><button class="stake sel" aria-current="true"><b>Comeback ×${COMEBACK.m}</b><small>unter ${COMEBACK.below} Chips · ohne Gebühr</small></button></div>`
+        : stakes ? `<div class="stakes" role="radiogroup" aria-label="Einsatz">${QUICK_TABLES.map(t => `<button class="stake ${t.m === stake ? "sel" : ""} ${ok(t) ? "" : "locked"}" role="radio" aria-checked="${t.m === stake}" data-stake="${t.m}"><b>×${t.m}</b><small>${L.level < t.level ? `Level ${t.level}` : fmt(t.entry)}</small></button>`).join("")}</div>` : ""}
       <button class="btn green big play" data-play>Spielen</button>
-      <div class="pb-alt">${k !== "raetsel" && !MODES[k].dailyDeck ? `<button class="btn ghost small" data-practice>Üben gegen Bots</button>` : ""}<button class="btn ghost small" data-go="online">Mit Freunden</button></div>`;
+      <div class="pb-alt"><button class="btn ghost small" data-go="online">Mit Freunden</button></div>`;
     bindGo(box);
     box.querySelectorAll("[data-stake]").forEach(b => b.onclick = () => { const t = QUICK_TABLES.find(x => x.m === +b.dataset.stake); if (!ok(t)) { fx.shake(b); fx.toast(L.level < t.level ? `×${t.m} ab Level ${t.level}.` : `×${t.m} braucht ${fmt(t.entry)} Chips.`); return; } setQuickStake(t.m); play(); });
-    box.querySelector("[data-play]").onclick = () => {
-      if (k === "raetsel") return go("raetsel");
-      if (MODES[k].dailyDeck) return dailySheet();
-      if (!net) return setupSheet(k);
-      if (sv && P.onlinePending?.code === sv) return go("online-" + sv);   // Einsatz läuft noch: erst diese Partie zu Ende
-      const t = QUICK_TABLES.find(x => x.m === quickStake());
-      if (!ok(t)) { const lower = [...QUICK_TABLES].reverse().find(ok); if (!lower) return setupSheet(k); setQuickStake(lower.m); }
-      onlineQuick(k); go("online");
-    };
-    box.querySelector("[data-practice]")?.addEventListener("click", () => setupSheet(k));
+    box.querySelector("[data-play]").onclick = () => playMode(k);
   };
   const select = (k, scroll) => {
     if (k !== "raetsel" && L.level < MODES[k].level) { const b = s.querySelector(`[data-mode="${k}"]`); fx.shake(b); fx.toast(`${MODES[k].name} wird mit Level ${MODES[k].level} frei.`); return; }
@@ -144,7 +138,33 @@ export function lobby() {
   };
 }
 
-// ---------- Tischwahl ----------
+// „Spielen“ (auch „Nochmal“ und „Server nicht erreichbar“): online suchen, sonst gleich gegen Bots – derselbe Einsatz.
+export function playMode(k) {
+  if (k === "raetsel") return go("raetsel");
+  const m = MODES[k];
+  if (m.dailyDeck) return dailySheet();
+  if (P.running) return runningSheet();
+  if (m.custom || !m.ladder) return setupSheet(k);
+  const L = lvl().level, ok = t => L >= t.level && P.wallet.chips >= t.entry, seed = P.settings.playerSeed;
+  if (comebackOpen(P.wallet)) return begin({ modeKey: k, comeback: true, bots: "passend", playerSeed: seed });   // unter 100 Chips: Comeback gegen Bots
+  let t = QUICK_TABLES.find(x => x.m === quickStake());
+  if (!t || !ok(t)) { t = [...QUICK_TABLES].reverse().find(ok); if (!t) return; setQuickStake(t.m); }
+  if (online(k)) {
+    const sv = onlineSaved();
+    if (sv && P.onlinePending?.code === sv) return go("online-" + sv);   // Einsatz läuft noch: erst diese Partie zu Ende
+    onlineQuick(k); return go("online");
+  }
+  begin({ modeKey: k, tableIdx: LADDERS[m.ladder].indexOf(t), bots: "passend", playerSeed: seed });
+}
+// ohne Netz: dieselbe Spielart mit demselben Einsatz gegen Bots
+export function playLocal(k) {
+  const m = MODES[k]; if (!m?.ladder || P.running) return playMode(k);
+  const L = lvl().level, t = QUICK_TABLES.find(x => x.m === quickStake() && L >= x.level && P.wallet.chips >= x.entry) || [...QUICK_TABLES].reverse().find(x => L >= x.level && P.wallet.chips >= x.entry);
+  if (comebackOpen(P.wallet) || !t) return begin({ modeKey: k, comeback: true, bots: "passend", playerSeed: P.settings.playerSeed });
+  begin({ modeKey: k, tableIdx: LADDERS[m.ladder].indexOf(t), bots: "passend", playerSeed: P.settings.playerSeed });
+}
+
+// ---------- Labor: eigene Sonderkarten und Hausregeln (ohne Einsatz) ----------
 export let pendingFair = null;
 export async function freshFair() { const serverSeed = randomHex(32); pendingFair = { serverSeed, commit: await commitment(serverSeed) }; return pendingFair; }
 
@@ -396,7 +416,7 @@ export function results({ s, st, run, t, before, gain, Lb, La, unlocks, achs, wo
   if (La > Lb) setTimeout(() => snd("level"), 700);
   if (t.m) { fx.countUp(scr.querySelector("#gainv"), 0, st.delta[0], 900, v => (v >= 0 ? "+" : "") + fmt(v)); fx.countUp(scr.querySelector("#balv"), before, P.wallet.chips, 1200); setTimeout(() => snd("chip"), 300); }
   scr.querySelector("[data-verify]").onclick = async () => { const r = await verify(P.fair[0]); scr.querySelector("#vres").innerHTML = verifyText(r); };
-  scr.querySelector("[data-again]").onclick = () => { if (run.tourney) return go("turnier"); if (run.daily) return dailySheet(); setupSheet(run.mode, { table: run.tableIdx, comeback: !!run.comeback }); };
+  scr.querySelector("[data-again]").onclick = () => { if (run.tourney) return go("turnier"); if (run.daily) return dailySheet(); playMode(run.mode); };
   scr.querySelector(".dd-res [data-share]")?.addEventListener("click", e => shareText(e.currentTarget, dailyShareText(daily.key, daily)));
 }
 

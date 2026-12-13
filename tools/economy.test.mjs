@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { settle, LADDERS, fee, maxLoss, newWallet, claimSupply, supplyState, claimDaily, dailyState, START_CHIPS, COMEBACK, comebackOpen, PRACTICE, practiceState, claimPractice } from "../site/engine/economy.js";
 import { levelOf, expNeed, expFor, recordGame, newStats, checkAchievements, ACHIEVEMENTS, newTourney, tourneyResult, tourneyPrize } from "../site/engine/progress.js";
 
-const T1 = LADDERS.grund[1], T20 = LADDERS.grund[4];
+const T1 = LADDERS.grund[1], T20 = LADDERS.grund[3];
 const big = [1e9, 1e9, 1e9, 1e9];
 
 test("Leiter: Start 500, Gebühr 5 × M, maximaler Verlust steht fest", () => {
@@ -11,7 +11,7 @@ test("Leiter: Start 500, Gebühr 5 × M, maximaler Verlust steht fest", () => {
   assert.equal(fee(1), 5); assert.equal(fee(200), 1000);
   assert.equal(maxLoss(T1), 105);
   assert.equal(maxLoss(LADDERS.grund[0]), 0);
-  assert.equal(LADDERS.doppel.at(-1).m, 600);
+  assert.deepEqual(LADDERS.grund.map(t => t.m), [0, 1, 4, 20, 80]); assert.equal(LADDERS.doppel, LADDERS.grund);   // überall dieselben Einsätze
 });
 
 test("Vierertisch: Mindestverluste 40/60, Platz 1 Hälfte + Bonus, Nullsumme", () => {
@@ -123,12 +123,12 @@ test("Trophäen: Sieg +8, erster Sieg des Tages doppelt, Übungstisch nichts", (
   assert.equal(c.first, true);
 });
 test("Trophäen: Bonus nur ab Mindest-Multiplikator, höchstens +10", () => {
-  assert.equal(bonusMinMult(100), 1); assert.equal(bonusMinMult(101), 2); assert.equal(bonusMinMult(50000), 200);
-  const t = { ...newTrophies(), cur: 150, best: 150, road: 5, lastWinDay: "2026-12-03" };
-  assert.equal(applyTrophies({ ...t }, { m: 1, won: true, place: 0, n: 4, now: DAY }).bonus, 0);   // ×1 < ×2
-  assert.equal(applyTrophies({ ...t }, { m: 2, won: true, place: 0, n: 4, now: DAY }).bonus, 2);
-  assert.equal(applyTrophies({ ...t }, { m: 8, won: true, place: 0, n: 4, now: DAY }).bonus, 6);
-  assert.equal(applyTrophies({ ...t }, { m: 600, won: true, place: 0, n: 4, now: DAY }).bonus, 10);
+  assert.equal(bonusMinMult(200), 1); assert.equal(bonusMinMult(201), 4); assert.equal(bonusMinMult(50000), 80);
+  const t = { ...newTrophies(), cur: 500, best: 500, road: 9, lastWinDay: "2026-12-03" };
+  assert.equal(applyTrophies({ ...t }, { m: 1, won: true, place: 0, n: 4, now: DAY }).bonus, 0);   // ×1 < ×4
+  assert.equal(applyTrophies({ ...t }, { m: 4, won: true, place: 0, n: 4, now: DAY }).bonus, 2);
+  assert.equal(applyTrophies({ ...t }, { m: 20, won: true, place: 0, n: 4, now: DAY }).bonus, 6);
+  assert.equal(applyTrophies({ ...t }, { m: 80, won: true, place: 0, n: 4, now: DAY }).bonus, 10);
 });
 test("Trophäen: Verlust nach Platz, wächst mit dem Stand, erreichte Stufe gesichert", () => {
   const t = { ...newTrophies(), cur: 110, best: 110, road: 4 };
