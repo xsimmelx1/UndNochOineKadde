@@ -1,6 +1,6 @@
 // Offline-Betrieb: Netz zuerst (damit Updates sofort ankommen), Cache als Rückfall ohne Verbindung.
 // Beim Installieren wird alles frisch vom Server geholt (nicht aus dem HTTP-Cache), damit kein alter Stand eingefroren wird.
-const V = "fk-0.39.0";
+const V = "fk-0.40.0";
 const FACES = "fk-faces-2";                    // gespeicherte Kartenbilder (wie in ui/scene3d.js)
 // three.js liegt in einem eigenen Cache, der nur mit einer neuen three.js-Version wechselt – sonst lüde jedes
 // App-Update die Bibliothek neu. Neue three.js-Version → Namen ändern.
@@ -34,7 +34,11 @@ self.addEventListener("fetch", e => {
   }
   e.respondWith((async () => {
     // Netz zuerst – aber bei sehr langsamer Verbindung nach 4 s auf den Cache ausweichen (falls vorhanden)
-    const net = fetch(e.request, { cache: "no-cache" }).then(async res => { if (res.ok) { const c = await caches.open(V); c.put(e.request, res.clone()); } return res; });
+    // Fehlerantwort (z. B. 404/503 während eines Pages-Deploys): lieber die gespeicherte Datei als eine kaputte App
+    const net = fetch(e.request, { cache: "no-cache" }).then(async res => {
+      if (res.ok) { const c = await caches.open(V); c.put(e.request, res.clone()); return res; }
+      return (await caches.match(e.request, { ignoreSearch: true })) || res;
+    });
     net.catch(() => {});
     try {
       const slow = new Promise(r => setTimeout(r, 4000)).then(async () => (await caches.match(e.request, { ignoreSearch: true })) || net);

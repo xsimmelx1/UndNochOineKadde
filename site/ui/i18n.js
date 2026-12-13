@@ -109,11 +109,15 @@ function fixAttr(el, a) {
   const out = t(v); m[a] = { src: v, out };
   if (out !== v) el.setAttribute(a, out);
 }
+const SVG_NS = "http://www.w3.org/2000/svg";
+const inSvg = { acceptNode: n => (n.parentNode?.namespaceURI === SVG_NS ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) };
 function walk(root) {
   if (root.nodeType === 3) return fixText(root);
-  if (root.nodeType !== 1 || skip(root)) return;
+  if (root.nodeType !== 1 || skip(root) || root.parentNode?.namespaceURI === SVG_NS) return;
   for (const a of ATTRS) if (root.hasAttribute(a)) fixAttr(root, a);
-  const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  // Innenleben von SVGs (Kartenbilder, Symbole: Hunderte Knoten je Hand) überspringen – dort steht kein Text zum Übersetzen;
+  // das <svg> selbst wird geprüft (aria-label)
+  const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, inSvg);
   for (let n = tw.nextNode(); n; n = tw.nextNode()) {
     if (n.nodeType === 3) fixText(n);
     else for (const a of ATTRS) if (n.hasAttribute(a)) fixAttr(n, a);
@@ -151,7 +155,9 @@ export function setLang(setting) {
   if (started) { obs.takeRecords(); restore(document.body); }
   lang = next; build(DICTS[lang]);
   document.documentElement.lang = lang;
-  if (!started) { obs = new MutationObserver(onMut); obs.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS }); started = true; }
-  if (lang !== "de") walk(document.body);
+  // auf Deutsch gibt es nichts zu übersetzen: dann gar nicht beobachten (sonst Protokoll jeder Änderung am Tisch)
+  obs ??= new MutationObserver(onMut); started = true;
+  if (lang === "de") obs.disconnect();
+  else { obs.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS }); walk(document.body); }
   return lang;
 }

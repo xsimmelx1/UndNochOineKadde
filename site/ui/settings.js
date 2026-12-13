@@ -153,7 +153,7 @@ export function settings() {
     <input type="file" id="file" accept="application/json,.json" hidden>
     <h3>Über UNOK</h3><p><b>Datenschutz:</b> UNOK sammelt keine Daten, hat keine Werbung und kein Tracking. Es gibt kein Konto. Der Spielstand bleibt im Speicher dieses Browsers bzw. dieser App.</p>
     <p><b>Lizenzen:</b> Eigener Code und eigene Grafik. Schrift „Fredoka“ unter SIL Open Font License 1.1. Klänge: Aufnahmen von Kenney (kenney.nl) unter CC0; die übrigen Soundpakete erzeugt UNOK selbst.</p><p><button class="btn ghost small" data-lic>Lizenztexte anzeigen</button></p>
-    <p class="note">UNOK – UndNochOineKadde · Version 0.39.0</p>`);
+    <p class="note">UNOK – UndNochOineKadde · Version 0.40.0</p>`);
   s.querySelector("[data-lic]").onclick = async () => {
     let txt = "";
     for (const f of ["assets/LIZENZEN.txt", "assets/fonts/OFL.txt"]) { try { txt += (await (await fetch(f)).text()) + "\n\n"; } catch { /* offline ohne Cache */ } }
@@ -185,8 +185,10 @@ export function settings() {
     sh.querySelector("[data-ok]").onclick = () => modal.close();
   };
   const file = s.querySelector("#file");
+  // neuer Spielstand (Import/Zurücksetzen): alle Einstellungen sofort anwenden – vorher blieben Sprache und Klang-Paket alt
+  const applyAll = () => { setSound(P.settings.sound); fx.setSpeed(P.settings.speed); setPack(P.settings.soundPack); setLang(P.settings.lang); };
   const doImport = text => {
-    try { store.importJson(text); modal.close(); setSound(P.settings.sound); fx.setSpeed(P.settings.speed); fx.toast("Spielstand importiert."); settings(); }
+    try { store.importJson(text); modal.close(); applyAll(); fx.toast("Spielstand importiert."); settings(); }
     catch (e) { fx.toast("Import fehlgeschlagen: " + (e instanceof SyntaxError ? "kein gültiger Spielstand-Text." : e.message)); }
   };
   s.querySelector('[data-x="import"]').onclick = () => {
@@ -199,6 +201,10 @@ export function settings() {
   s.querySelector('[data-x="reset"]').onclick = () => {
     const sh = modal.open(`<h2>Wirklich zurücksetzen?</h2><p>Chips, Level, Statistik und Erfolge werden gelöscht.</p><div class="row"><button class="btn ghost" style="flex:1" data-n>Abbrechen</button><button class="btn red" style="flex:1" data-y>Löschen</button></div>`, { center: true });
     sh.querySelector("[data-n]").onclick = () => modal.close();
-    sh.querySelector("[data-y]").onclick = () => { store.reset(); clearOwnSounds(); setSound(P.settings.sound); fx.setSpeed(P.settings.speed); modal.close(); go("lobby"); };
+    sh.querySelector("[data-y]").onclick = () => {
+      store.reset(); clearOwnSounds(); applyAll();
+      // Merker außerhalb des Profils gehören zum alten Stand (sonst zeigte die Lobby „Zurück in Raum …“ des alten Profils)
+      for (const k of ["fk:online", "fk:quick", "fk:onlineSeen", "fk:pick"]) try { localStorage.removeItem(k); } catch { }
+      modal.close(); go("lobby"); };
   };
 }

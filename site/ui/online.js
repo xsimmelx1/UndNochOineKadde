@@ -133,7 +133,7 @@ function page(ui) {
         <button class="btn gold wide" data-retry>Nochmal verbinden</button><button class="btn red ghost wide" data-giveup>Partie verlassen</button>`
         : `<button class="btn wide" data-again>Zurück</button>`}`);
     s.querySelector("[data-again]")?.addEventListener("click", () => { R = null; forget(); page(ui); });
-    s.querySelector("[data-retry]")?.addEventListener("click", () => { const sv = saved(); join(ui, sv.code, sv.token, sv.seed); page(ui); });
+    s.querySelector("[data-retry]")?.addEventListener("click", () => { const sv = saved(); if (!sv) { R = null; forget(); return page(ui); } join(ui, sv.code, sv.token, sv.seed); page(ui); });
     s.querySelector("[data-giveup]")?.addEventListener("click", () => { const r = R; ui.onlineSettle({ code: r.code, left: true }); r.leave(); R = null; forget(); ui.go("lobby"); });
     return;
   }
@@ -173,9 +173,9 @@ function startPage(ui) {
   }));
   s.querySelector("[data-back]")?.addEventListener("click", () => join(ui, sv.code, sv.token, sv.seed) && page(ui));
   s.querySelector("[data-create]").onclick = async e => {
-    e.currentTarget.disabled = true; err("");
+    const btn = e.currentTarget; btn.disabled = true; err("");          // nach dem await ist e.currentTarget null
     try { const d = await createRoomOnServer(serverUrl(), { ...form, n: m.teams ? 4 : form.n }); join(ui, d.code); page(ui); }
-    catch (x) { err("Raum konnte nicht angelegt werden (" + (x.message || "Server") + ")."); e.currentTarget.disabled = false; }
+    catch (x) { err("Raum konnte nicht angelegt werden (" + (x.message || "Server") + ")."); btn.disabled = false; }
   };
   const inp = s.querySelector("#ocode");
   inp.oninput = () => { inp.value = inp.value.toUpperCase().replace(/[^A-Z0-9]/g, ""); };
@@ -314,7 +314,7 @@ function resultPage(ui) {
   s.querySelector("[data-lobby]").onclick = () => { result = null; R?.close(); R = null; ui.go("lobby"); };
   s.querySelector("[data-new]").onclick = () => {
     const again = !!r.stake; result = null; R?.close(); R = null;
-    if (again) { quick.mode = r.mode; startSearch(ui); } else page(ui);
+    if (again) { quick.mode = r.mode; fitStake(ui); startSearch(ui); } else page(ui);   // Einsatz passt nach Verlust evtl. nicht mehr: wie in der Lobby der höchste, der passt
   };
   // Siegerjubel nur beim ersten Anzeigen (nicht bei jedem Neuzeichnen, z. B. wenn das Nachrechnen fertig wird)
   if (r.fresh) {

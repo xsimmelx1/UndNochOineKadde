@@ -168,6 +168,9 @@ export function stopTable() {
 export function pause(on) {
   if (!T || T.paused === on) return;
   T.paused = on; syncLink();
+  // offline steht mit der Pause auch die Zugzeit der Bots: der Ring (CSS-Animation) muss mit anhalten
+  $(".table")?.classList.toggle("paused", on && !T.online);
+  T.gl?.setPaused?.(on);                                          // 3D: in der Pause nichts zeichnen, was sich nicht bewegt
   const now = Date.now();
   if (on) { for (const j of T.timers) { clearTimeout(j.id); j.left = Math.max(0, j.at - now); T.deferred.push(j); } T.timers = []; return; }
   const due = T.deferred.filter(d => d.g === T.gen).sort((a, b) => a.left - b.left); T.deferred = [];
@@ -257,7 +260,8 @@ export function botRing(p, key) {
   const tb = $(".table"), r = $(`.seat[data-seat="${p}"] .ring`); if (!tb?.classList.contains("timed") || !r || T.ringKey === key) return;
   T.ringKey = key; const tt = T.opts.settings?.turnTime || 10;
   tb.style.setProperty("--turn-s", `${finalMinute() ? Math.min(6, tt) : tt}s`);
-  r.style.animation = "none"; void r.offsetWidth; r.style.animation = "";
+  // von vorn (ohne erzwungenes Layout wie früher mit offsetWidth): läuft schon eine, zurück auf 0 – sonst startet sie mit .turn neu
+  for (const a of r.getAnimations()) a.currentTime = 0;
 }
 
 export function humanTurn() {

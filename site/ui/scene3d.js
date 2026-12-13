@@ -139,8 +139,17 @@ async function faceCanvas(svg) {
   faceCache.set(key, p); p.catch(() => faceCache.delete(key));
   return p;
 }
+// Texturen sind für alle Szenen dieselben, auf der Grafikkarte liegen sie aber je Renderer (neue Szene nach Kulissenwechsel):
+// merken, welcher Renderer welches Bild schon hat – sonst lud die neue Szene jedes Bild erst mitten im Flug hoch (Ruckler)
+const uploaded = new WeakMap();
+function upload(t, renderer) { let s = uploaded.get(t); if (!s) uploaded.set(t, s = new WeakSet()); if (!s.has(renderer)) { renderer.initTexture(t); s.add(renderer); } }
+const hasUpload = (t, renderer) => !!uploaded.get(t)?.has(renderer);
 async function cardTex(key, svg, renderer) {
-  if (!texCache.has(key)) texCache.set(key, faceCanvas(svg).then(c => { const t = canvasTex(c, renderer); renderer.initTexture(t); return t; }));
+  if (!texCache.has(key)) {
+    const p = faceCanvas(svg).then(c => { const t = canvasTex(c, renderer); upload(t, renderer); return t; });
+    // fehlgeschlagen (z. B. Bild unter Speicherdruck nicht dekodiert): nicht für immer merken – sonst lud die Karte nie wieder
+    texCache.set(key, p); p.catch(() => { if (texCache.get(key) === p) texCache.delete(key); });
+  }
   return texCache.get(key);
 }
 // Hintergrundarbeit im Menü (Kartenbilder, Tisch vorbauen) nur, wenn gerade niemand tippt: seit 1,2 s keine Eingabe und
@@ -409,7 +418,10 @@ export async function prebuildScene(opts = {}) {
 }
 async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlow = null, onResize = null, pause = () => new Promise(r => setTimeout(r, 0)) } = {}) {
   const L = LOOK[theme] || LOOK.wiese;
-  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+  // Kantenglättung (MSAA, 4 Proben je Bildpunkt) kostet bei 2-facher Auflösung viel Speicher und Bandbreite in jedem Bild;
+  // auf Handys mit sehr dichtem Bildschirm (über 2,2) wird das Bild ohnehin hochskaliert – dort bringt sie kaum etwas
+  const DENSE = !!window.matchMedia?.("(pointer: coarse)").matches && (window.devicePixelRatio || 1) > 2.2;
+  const renderer = new THREE.WebGLRenderer({ antialias: !DENSE, alpha: false });
   renderer.debug.checkShaderErrors = false;
   window.__fkInfo = renderer.info;                    // für Ruckel-Messungen (tools/lagtest.mjs): Zeichenaufrufe, Grafikprogramme
   const DEBUG = (() => { try { return !!localStorage.getItem("fk:gldebug"); } catch { return false; } })();           // Fehlerprüfung würde auf jedes Programm warten (Sekunden beim Start)
@@ -661,7 +673,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
   // Szenenuhr: läuft mit dem Bildtakt, ein hängendes Bild (Grafik wird übersetzt, Seite baut um) zählt höchstens 50 ms –
   // so springt eine Karte nach einem Hänger nicht ein Stück weiter, sondern fliegt ruhig weiter. Start erst mit dem ersten Bild.
   const tweens = new Set(); let clock = 0, clockAt = performance.now();
-  let halted = false;
+  let halted = false, gen = 0, frozen = false;       // gen: zählt beim Parken hoch – laufende Flüge der alten Partie brechen ab
   const tween = (ms, step) => new Promise(res => { if (ms <= 1 || halted) { try { step(1); } catch { } res(); return; } tweens.add({ t0: null, ms, step, res }); });
   // Szene wird abgeschaltet (zu langsam / Tisch zu): alle Flüge sofort ans Ziel, damit niemand auf sie wartet
   const finishAll = () => { halted = true; for (const tw of [...tweens]) { tweens.delete(tw); try { tw.step(1); } catch { } tw.res(); } };
@@ -745,7 +757,8 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
   // Schwerkraft (immer schneller) und schlägt hart auf – kurzes, gedämpftes Nachfedern statt Gleiten.
   // Auf die Ablage fallende Karten werfen einen weichen Schatten auf die Platte: je tiefer, desto dunkler und kleiner.
   async function fly(from, to, card, ms = 440, { keep = false, into = null, shadow = true, onStart, onLand, onHit, hold = 0, lift = 1, heavy = 0 } = {}) {
-    const face = card ? await faceTex(card) : backTex;
+    const g0 = gen, face = card ? await faceTex(card) : backTex;
+    if (gen !== g0) return;                                                        // inzwischen geparkt: alte Partie
     const a = poseOf(from), b = poseOf(to);
     const c = new THREE.Mesh(card2Geo, [cardMat(face), edgeMat, cardMat(backTex)]); scene.add(c); onStart?.();
     const up = (.35 + a.p.distanceTo(b.p) * .05) * lift; let hit = !onHit;
@@ -782,6 +795,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
     }
     if (drop) { scene.remove(drop); drop.material.dispose(); }
     onLand?.(); if (hold) await tween(hold, () => { });
+    if (gen !== g0) { scene.remove(c); return; }                                   // geparkt: nicht in die neue Partie hängen
     if (keep && to.disc) { groups.discard.attach(c); c.receiveShadow = true; reshadow(); }
     else if (into) { into.attach(c); c.receiveShadow = c.castShadow = shadow; reshadow(); }
     else scene.remove(c);
@@ -803,12 +817,16 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
   // von links nach rechts; jede spätere Karte liegt ein Stück näher zur Kamera (überlappt sauber, die Ecke mit dem Wert bleibt frei).
   const spreadG = new THREE.Group(); scene.add(spreadG);
   async function spread(id, cards, rects, { ms = 420, gap = 55, onStart } = {}) {
-    const from = poseOf({ seat: id }); if (!cards.length || !groups.seats.get(id)) return;
+    if (!cards.length || !groups.seats.get(id)) return;
+    const from = poseOf({ seat: id }), g0 = gen;
+    // Kartenbilder vorher holen: sonst lud jede noch nie gesehene Karte mitten im Flug hoch (Ruckler am Spielende)
+    try { await Promise.all(cards.map(faceTex)); } catch { }
+    if (gen !== g0) return;
     onStart?.();
     await Promise.all(cards.map((card, i) => {
       const b = poseOf({ rect: rects[i] }), d = b.p.distanceTo(camera.position), k = (d - i * .012) / d;
       b.p.lerp(camera.position, 1 - k); b.s *= k;
-      return new Promise(r => setTimeout(r, i * gap)).then(() => fly({ pose: from }, { pose: b }, card, ms, { into: spreadG, shadow: false }));
+      return new Promise(r => setTimeout(r, i * gap)).then(() => gen === g0 && fly({ pose: from }, { pose: b }, card, ms, { into: spreadG, shadow: false }));
     }));
   }
   // Aktionskarten: Druckwelle als leuchtender Kreis, der von der Ablage über den ganzen Tisch läuft
@@ -863,7 +881,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
       pos.set(r1 * .022 * out, per * (i + .5), r2 * .02 * out);
       q.setFromEuler(e.set(-Math.PI / 2, 0, r1 * .05 * out)); m.compose(pos, q, sc); pb.inst.setMatrixAt(i, m);
     }
-    pb.inst.count = k; pb.inst.instanceMatrix.needsUpdate = true; pb.inst.computeBoundingSphere();
+    pb.inst.count = k; pb.inst.instanceMatrix.needsUpdate = true; pb.inst.computeBoundingSphere(); pb.inst.computeBoundingBox();   // Box: drawRect (HTML-Ziehstapel) folgt der Höhe
     pb.t.position.y = th + CT / 2 + .0005; drawTh = th;
   }
   const setDrawGlow = on => { drawGlow = !!on; };
@@ -893,9 +911,11 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
   // ruckelte es, beim ersten Legen einer Karte ohne Vorladen ebenso.
   async function preload(cards, idle) {
     const seen = new Set(), pause = ms => new Promise(r => setTimeout(r, ms));
-    for (const c of cards) { const k = `${c.k}:${c.c}:${c.v}:${c.c2 ?? ""}`; if (seen.has(k) || texCache.has(k)) continue; seen.add(k);
+    for (const c of cards) { const k = `${c.k}:${c.c}:${c.v}:${c.c2 ?? ""}`; if (seen.has(k)) continue; seen.add(k);
+      const had = texCache.get(k), t0 = had && await had.catch(() => null);
+      if (t0 && hasUpload(t0, renderer)) continue;                                 // schon auf DIESER Grafikkarte
       while (!idle()) { await pause(250); if (stage > 1 || idle() == null) return; }
-      await faceTex(c); await pause(150); }
+      try { upload(await faceTex(c), renderer); } catch { } await pause(150); }
   }
   async function setDiscard(items) {
     const tok = ++discTok;
@@ -1179,8 +1199,9 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
   // dafür kurz unter der Tischplatte (im Schattenbereich, aber verdeckt), danach werden die Schatten neu gerechnet.
   warm.position.set(0, -1.6, MID_Z); renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera);
   scene.remove(warm); reshadow();
+  let drew = false;                                  // Bildzeit nur nach echt gezeichneten Bildern bewerten (Ruhebilder sind billig)
   const loop = t => {
-    watch(t - last);
+    if (drew) watch(t - last); drew = false;
     if (stage > 1) return;
     const dt = Math.min(.1, (t - last) / 1000); last = t; ringHolder.rotation.z -= (ring.userData.dir || 1) * dt * Math.PI / 3;
     if (ptrTo) { const k = Math.min(1, dt * 8); ptr.position.x += (ptrTo.x - ptr.position.x) * k; ptr.position.z += (ptrTo.z - ptr.position.z) * k; ptr.position.y = .1 + Math.abs(Math.sin(t / 260)) * .08;
@@ -1197,8 +1218,8 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
     for (const tw of tweens) { tw.t0 ??= clock; const k = Math.min(1, (clock - tw.t0) / tw.ms); tw.step(k); if (k >= 1) { tweens.delete(tw); tw.res(); } }
     // Ruhe (nur Ring und Zeiger bewegen sich langsam): jedes zweite Bild reicht – halbiert die Last zwischen den Zügen;
     // am Handy jedes dritte (der Ring dreht langsam, 20 Bilder/s sehen gleich aus und schonen den Akku)
-    if (!moving) { if (++idleN < (COARSE ? 3 : 2)) return; idleN = 0; }
-    renderer.render(scene, camera);
+    if (!moving) { if (frozen || ++idleN < (COARSE ? 3 : 2)) return; idleN = 0; }   // Pause: in Ruhe gar nicht zeichnen
+    renderer.render(scene, camera); drew = true;
   };
   if (DEBUG) window.__fkScene = { scene, renderer, camera };      // nur für Messungen (localStorage fk:gldebug)
   renderer.setAnimationLoop(loop);
@@ -1227,8 +1248,9 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
   const api = { shuffle, gather, dealTo, fly, ripple, spread, shock, whirl, flash, quake, preload, fanPoint: id => groups.seats.get(id)?.children[0] ? project(poseOf({ seat: id }).p) : null, clearSpread: () => { spreadG.clear(); reshadow(); }, setDraw, setDrawGlow, setDiscard, setSeat, setDir, setRing, setTurn, project, seatPoint, drawRect, discardRect, discardPoint: () => new THREE.Vector3(0, 0, MID_Z), drawPoint: () => groups.draw.position.clone(), resize, renderer, scene, camera,
     // hard: wirklich freigeben (z. B. Gerät zu langsam); sonst für die nächste Partie parken
     dispose(hard = false) {
-      renderer.setAnimationLoop(null); finishAll(); ro.disconnect(); renderer.domElement.remove();
-      if (hard || stage > 1) { renderer.dispose(); return; }
+      renderer.setAnimationLoop(null); gen++; discTok++; frozen = false; finishAll(); ro.disconnect(); renderer.domElement.remove();
+      if (hard || stage > 1) { api._destroy(); return; }
+      renderer.setSize(1, 1, false);                     // geparkt: Zeichenfläche (mit Kantenglättung) freigeben; _revive stellt sie neu ein
       for (const g of groups.seats.values()) { g.traverse(o => o.isInstancedMesh && o.dispose()); scene.remove(g); }
       groups.seats.clear(); for (const ch of groups.chairs.values()) scene.remove(ch); groups.chairs.clear(); fans.clear(); refixShadows();
       groups.discard.clear(); spreadG.clear(); drawGlow = false; setTurn("me");
@@ -1236,7 +1258,10 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
       if (parked) parked.S._destroy();
       parked = { key: api._key, S: api };
     },
-    _destroy() { renderer.dispose(); },
+    // wirklich weg: auch den WebGL-Kontext freigeben – renderer.dispose() allein lässt ihn bestehen (Browser erlauben nur
+    // ~16 Kontexte; der älteste – evtl. der laufende – ginge sonst verloren), und die Zeichenfläche leeren
+    _destroy() { renderer.dispose(); try { renderer.forceContextLoss(); } catch { } renderer.domElement.width = renderer.domElement.height = 0; },
+    setPaused(on) { frozen = !!on; },
     _revive(h, o = {}) {
       host = h; onSlow = o.onSlow ?? null; onResize = o.onResize ?? null;
       halted = false; idleN = 0; bad = 0; times.length = 0; watchFrom = performance.now() + 4000;

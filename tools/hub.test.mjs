@@ -402,3 +402,25 @@ test("Jeder Mensch hat seinen Seed im Deck – auch wenn der Raum sofort startet
   await W4.say(g, { t: "seed", seed: "2".repeat(16) }); assert.equal(W4.hub.phase, "play");
   const st4 = await W4.store.get("hub"); assert.deepEqual(st4.seeds.slice(0, 2), ["1".repeat(16), "2".repeat(16)]);
 });
+
+test("Labor: nur echte Sonderkarten – andere Kartentypen werden aussortiert, der Raum startet trotzdem", async () => {
+  assert.deepEqual(checkOpts({ mode: "labor", specials: ["swap", "rev", "w4", "half", "trick", "wr4"] }).opts.specials, ["trick", "wr4"]);
+  const W = await world();
+  await W.hub.init("ABCDE", { mode: "labor", n: 2, specials: ["swap", "d2"] });
+  const a = W.connect("A"); await W.say(a, { t: "hello", name: "A", seed: "0123456789abcdef" });
+  await W.say(a, { t: "start" });
+  assert.equal(W.store.get("hub").phase, "play"); assert.ok(last(a, "start"), "Partie läuft");
+});
+
+test("Nach dem Aufwachen: neue Verbindung stellt den Wecker nicht hinter den fälligen Bot-Zug", async () => {
+  const W = await world();
+  await W.hub.init("ABCDE", { mode: "grund", n: 4 });
+  const a = W.connect("A"); await W.say(a, { t: "hello", name: "A", seed: "0123456789abcdef" });
+  const b = W.connect("B"); await W.say(b, { t: "hello", name: "B", seed: "fedcba9876543210" });
+  await W.say(a, { t: "start" });
+  let due = null;
+  for (let i = 0; i < 300 && due == null; i++) { await W.run(100); const d = W.alarm - W.t; if (d > 0 && d < 2000) due = W.alarm; }
+  assert.ok(due, "ein Bot-Zug steht an");
+  await W.hibernate(); W.connect("X"); await W.hub.opened();
+  assert.equal(W.alarm, due, "Wecker bleibt beim fälligen Zug");
+});

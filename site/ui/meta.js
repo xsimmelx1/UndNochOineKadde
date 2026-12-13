@@ -12,7 +12,7 @@ import * as modal from "./modal.js";
 import { faceSvg } from "./avatar.js";
 import { play as snd } from "./sound.js";
 import { P, $, esc, lvl, fmt, BOTS, topbar, screen, backLink, save, myFace } from "./shell.js";
-import { runningSheet, begin, go } from "./app.js";
+import { runningSheet, begin, go, tableOf } from "./app.js";
 import { locale, t } from "./i18n.js";
 // ---------- Sammlung ----------
 export const cosLines = cos => cos.map(c => `<div class="unlock">Neu in der <a href="#sammlung">Sammlung</a>: ${COS_NAMES[c.kind]} <b>„${esc(c.name)}“</b></div>`).join("");
@@ -64,6 +64,11 @@ export function shop() {
     const k = b.dataset.k, v = b.dataset.v, x = COSMETICS[k].find(i => i.key === v);
     if (b.classList.contains("own")) { P.look = { ...P.look, [k]: v }; save(); snd("click"); if (k === "back") setBack(lookOf(P).back); return again(); }
     if (!b.classList.contains("buy")) { fx.shake(b); return; }
+    // offene Partie mit Einsatz: Kaufen senkte das Guthaben und damit den möglichen Verlust (der ist durchs Guthaben gedeckelt)
+    if ((P.running && tableOf(P.running).m) || P.onlinePending) {
+      const sh = modal.open(`<h2>Erst zu Ende spielen</h2><p>Solange eine Partie mit Einsatz offen ist, kannst du nichts kaufen.</p><button class="btn wide" data-ok>OK</button>`, { center: true });
+      sh.querySelector("[data-ok]").onclick = () => modal.close(); return;
+    }
     const sh = modal.open(`<h2>„${esc(x.name)}“ kaufen?</h2><div class="shopbuy">${cosPreview(k, v)}</div>
       <p>${COS_NAMES[k]} für <b>${fmt(x.shop.price)} Chips</b>. Danach hast du noch ${fmt(P.wallet.chips - x.shop.price)} Chips.</p>
       <div class="row"><button class="btn ghost" style="flex:1" data-n>Abbrechen</button><button class="btn gold" style="flex:1" data-y>Kaufen</button></div>`, { center: true });

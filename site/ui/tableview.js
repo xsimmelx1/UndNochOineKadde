@@ -114,7 +114,8 @@ export function renderSnap(sn) {
     // Partner (Teams): Karten liegen offen, wie für das gegnerische Team auch
     const partner = isPartner(p), ids = partner ? sortHand(sn.hands[p]) : null;
     el.classList.toggle("partner", partner);
-    const fan = el.querySelector(".fan"), show = Math.min(k, partner ? 14 : 10), added = [];
+    // 3D-Tisch: verdeckte Gegnerkarten zeigt die Szene – den unsichtbaren HTML-Fächer nicht mitbauen (je Karte ein SVG, Animationen)
+    const fan = el.querySelector(".fan"), show = T.gl && !partner && !el.classList.contains("revealed") ? 0 : Math.min(k, partner ? 14 : 10), added = [];
     while (fan.childElementCount < show) { const c = document.createElement("i"); c.innerHTML = BACK_SVG; fan.appendChild(c); added.push(c); }
     while (fan.childElementCount > show) fan.lastElementChild.remove();
     const spread = show > 1 ? Math.min(partner ? 8 : 10, (partner ? 56 : 64) / (show - 1)) : 0;

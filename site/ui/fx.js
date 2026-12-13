@@ -207,8 +207,10 @@ let parts = [], running = false;
 export function confetti({ n = 140, x = innerWidth / 2, y = innerHeight * 0.35, chips = false, colors = ["#e23a45", "#f2a900", "#17a868", "#2a6ae6", "#fff"] } = {}) {
   if (reduced()) return;
   const cv = document.getElementById("fx"); if (!cv) return;
-  const dpr = Math.min(2, devicePixelRatio || 1);
-  cv.width = innerWidth * dpr; cv.height = innerHeight * dpr;
+  // Größe nur bei Bedarf setzen (das Setzen löscht laufendes Konfetti); nach dem Ende wieder auf 0 – sonst blieb eine
+  // unsichtbare Vollbild-Fläche über dem Tisch liegen, die in jedem Bild mit zusammengesetzt wird
+  const dpr = Math.min(2, devicePixelRatio || 1), W = Math.round(innerWidth * dpr), H = Math.round(innerHeight * dpr);
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
   for (let i = 0; i < n; i++) {
     const a = Math.random() * Math.PI * 2, v = 4 + Math.random() * 9;
     parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 7, r: Math.random() * 6.3, vr: (Math.random() - 0.5) * 0.3,
@@ -227,7 +229,7 @@ export function confetti({ n = 140, x = innerWidth / 2, y = innerHeight * 0.35, 
       else { ctx.fillStyle = p.c; ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h); }
       ctx.restore();
     }
-    if (parts.length) requestAnimationFrame(tick); else { running = false; ctx.clearRect(0, 0, innerWidth, innerHeight); }
+    if (parts.length) requestAnimationFrame(tick); else { running = false; cv.width = cv.height = 0; }
   };
   requestAnimationFrame(tick);
 }

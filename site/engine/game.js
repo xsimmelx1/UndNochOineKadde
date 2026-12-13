@@ -75,6 +75,8 @@ export const topCard = s => s.cards[s.discard[s.discard.length - 1]];
 export const active = s => s.hands.map((_, i) => i).filter(i => !s.out[i]);
 export const handCards = (s, p) => s.hands[p].map(id => s.cards[id]);
 export const handPoints = (s, p) => s.hands[p].reduce((a, id) => a + cardPoints(s.cards[id]), 0);
+// „Letzte!“ vergessen: erwischen darf jeder andere – nur nicht der eigene Partner (schadete dem eigenen Team; Bots taten es nie)
+const canCatch = (s, p) => !!s.lastOpen && s.lastOpen.p !== p && !s.out[p] && (!s.cfg.teams || team(s, p) !== team(s, s.lastOpen.p));
 export function team(s, p) { const t = s.cfg.teams; if (!t) return p; return t === "nachbar" ? (p < 2 ? 0 : 1) : p % 2; }
 export function nextSeat(s, from, steps = 1) {
   const n = s.hands.length; let p = from, k = 0;
@@ -165,7 +167,7 @@ export function legal(s, p) {
     out.push({ t: "draw" });
   }
   if (canCall(s, p)) out.push({ t: "call" });
-  if (s.lastOpen && s.lastOpen.p !== p && !s.out[p]) out.push({ t: "catch" });
+  if (canCatch(s, p)) out.push({ t: "catch" });
   if (R(s).jumpIn && !pd && !s.stack && s.cur !== p && s.discard.length) {
     const t = topCard(s);
     if (!isWild(t)) s.hands[p].forEach(id => { const c = s.cards[id]; if (c.k === t.k && c.c === t.c && c.v === t.v && c.c2 === t.c2) out.push({ t: "jump", id }); });
@@ -282,7 +284,7 @@ export function apply(s, a) {
       break;
     }
     case "catch": {
-      if (!s.lastOpen || s.lastOpen.p === p || s.out[p]) break;
+      if (!canCatch(s, p)) break;
       const target = s.lastOpen.p; s.lastOpen = null;
       s.stats[target].caught++; s.stats[p].catches++;
       ev.push({ e: "caught", p: target, by: p });

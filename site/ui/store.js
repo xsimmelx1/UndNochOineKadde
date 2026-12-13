@@ -1,5 +1,5 @@
 // Spielstand lokal im Gerät (localStorage). Kein Konto, kein Server, keine Datenübertragung.
-import { newWallet, LADDERS } from "../engine/economy.js";
+import { newWallet, LADDERS, QUICK_STAKES } from "../engine/economy.js";
 import { newStats, TOURNEY, newTrophies, ROAD } from "../engine/progress.js";
 import { MODES, SPECIALS, HOUSE_RULES } from "../engine/modes.js";
 import { newGame, apply } from "../engine/game.js";
@@ -95,8 +95,8 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 // offener Online-Einsatz (Schnelles Spiel läuft): { code, stake, mode, at }
 function cleanPending(x) {
   if (!x || typeof x !== "object" || typeof x.code !== "string" || !/^[A-Z0-9]{5}$/.test(x.code)) return null;
-  const stake = int(x.stake); if (![1, 4, 20, 80].includes(stake)) return null;
-  return { code: x.code, stake, mode: typeof x.mode === "string" ? x.mode.slice(0, 20) : "grund", at: num(x.at, Date.now()) };
+  const stake = int(x.stake); if (!QUICK_STAKES.includes(stake)) return null;
+  return { code: x.code, stake, mode: MODES[x.mode] ? x.mode : "grund", at: num(x.at, Date.now()) };
 }
 function cleanDaily(d) {
   d = obj(d, {});

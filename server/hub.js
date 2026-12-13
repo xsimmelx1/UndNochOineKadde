@@ -24,8 +24,7 @@
 // Gerät rechnet für alle Menschen mit dem Höchstverlust des Tisches – nichts zu fälschen.
 //   { t: "ev", ev, view } · { t: "say", p, text } · { t: "end", serverSeed, playerSeeds, seed, commit, log } · { t: "err", why }
 import { createRoom } from "../site/engine/room.js";
-import { buildConfig, MODES, HOUSE_RULES } from "../site/engine/modes.js";
-import { KIND_NAMES } from "../site/engine/cards.js";
+import { buildConfig, MODES, HOUSE_RULES, SPECIALS } from "../site/engine/modes.js";
 import { sha256Hex, randomHex } from "../site/engine/rng.js";
 import { QUICK_STAKES } from "../site/engine/economy.js";
 
@@ -33,7 +32,7 @@ export const LIMITS = { name: 16, lobbyIdle: 30 * 60e3, playIdle: 2 * 3600e3, do
   extraConns: 4, msgBurst: 40, msgPerSec: 8 };          // Verbindungen ohne Platz · Nachrichten je Verbindung (Eimer)
 // Älteste App-Version (PROTOCOL in site/engine/remote.js), die noch mitspielen darf – ältere bekommen „Update nötig“
 // statt falsch zu rechnen (Regeln und Abrechnung laufen auf jedem Gerät). Erhöhen, wenn sich Regeln/Protokoll ändern.
-export const MIN_PROTOCOL = 5;      // 3: +2 auf +2 immer (rules.stack2); 4: Wutmodus entfernt (Eskalation ohne Wutwurf); 5: Zeitablauf zieht offenen Stapel
+export const MIN_PROTOCOL = 6;      // 3: +2 auf +2 immer (rules.stack2); 4: Wutmodus entfernt (Eskalation ohne Wutwurf); 5: Zeitablauf zieht offenen Stapel; 6: Partner nicht erwischen
 export { QUICK_STAKES };
 export const SAYINGS = ["Gut gespielt!", "Glück gehabt!", "Schnell!", "Danke!", "Uff!", "Haha!", "Oh nein!", "Gleich hab ich dich!", "😀", "😂", "😮", "😢", "😡", "👍", "🔥", "🙏"];
 const BOT_NAMES = ["Ada", "Bo", "Cem", "Dana"];
@@ -47,6 +46,8 @@ const clean = (x, max) => (typeof x === "string" ? x.replace(/[\u0000-\u001f<>]/
 const isHex = (x, n) => typeof x === "string" && new RegExp(`^[0-9a-f]{${n}}$`).test(x);
 
 // Raum-Optionen prüfen (beim Anlegen) → { ok, opts } | { ok: false, why }
+// nur echte Labor-Sonderkarten: andere Kartentypen (swap, rev, w4 …) ließen den Start mit TypeError scheitern (Raum hing)
+const SPECIAL_KEYS = new Set(SPECIALS.map(x => x.key));
 export function checkOpts(o) {
   o = o && typeof o === "object" ? o : {};
   const mode = ONLINE_MODES.includes(o.mode) ? o.mode : null;
@@ -54,7 +55,7 @@ export function checkOpts(o) {
   const m = MODES[mode], n = m.teams ? 4 : Math.max(2, Math.min(4, Math.floor(+o.n || 4)));
   const matchTime = m.noClock ? 0 : CLOCKS.includes(+o.matchTime) ? +o.matchTime : 0;
   const house = {}; if (m.houseRules || m.custom) for (const h of HOUSE_RULES) if (o.house?.[h.key] === true) house[h.key] = true;
-  const specials = m.custom && Array.isArray(o.specials) ? [...new Set(o.specials.filter(k => typeof k === "string" && KIND_NAMES[k] && k !== "n"))].slice(0, 12) : [];
+  const specials = m.custom && Array.isArray(o.specials) ? [...new Set(o.specials.filter(k => typeof k === "string" && SPECIAL_KEYS.has(k)))].slice(0, 12) : [];
   const bot = ["leicht", "mittel", "stark"].includes(o.bot) ? o.bot : "mittel";
   let quick = null;
   if (o.quick) {
@@ -86,6 +87,8 @@ export async function createHub(env) {
   }
   // nächster Weckzeitpunkt: Spielauftrag oder Aufräumen
   async function arm() {
+    // nach dem Aufwachen ist die Partie noch nicht geladen – ohne sie fehlte der nächste Bot-Zug im Wecker (bis 10 s Stillstand)
+    if (H?.phase === "play") await getRoom();
     let at = H ? (H.touched || env.now()) + (H.phase === "lobby" ? LIMITS.lobbyIdle : H.phase === "play" ? LIMITS.playIdle : LIMITS.doneKeep) : null;
     if (H?.phase === "lobby" && H.opts.quick) at = Math.min(at, H.created + LIMITS.quickJoin);
     if (H?.phase === "lobby" && H.startAt) at = Math.min(at, H.startAt);
@@ -153,6 +156,7 @@ export async function createHub(env) {
           }
           return;
         case "leave": if (H.phase === "play") return quit(c, p);
+          if (H.phase === "lobby" && starting) return;                 // Start läuft schon (Sitze und Seeds stehen fest) – gleich „play“
           if (H.phase === "lobby") { H.seats[p] = null; H.seeds[p] = null; if (H.host === p) H.host = H.seats.findIndex(Boolean); c.meta = {}; await saveHub(); lobbyAll(); c.close(1000, "verlassen"); } return;
         case "start": return start(c);              // Schnelles Spiel: startet von selbst
         case "act": {
@@ -162,7 +166,7 @@ export async function createHub(env) {
           // erst Fälliges (der Wecker kann nachhinken): ein Zug nach Ablauf der Zugzeit oder des „Letzte!“-Fensters zählt nicht mehr
           const now = env.now(), r = await getRoom(), n0 = r.state.log.length, pre = r.tick(now);
           const res = r.state.finished ? { ok: false, ev: [] } : r.act(p, m.a, now);
-          if (!res.ok) { c.send({ t: "reject", a: m.a }); if (pre.length) { await afterGame(pre, n0); await arm(); } return; }
+          if (!res.ok) { c.send({ t: "reject", a: m.a }); if (pre.length || r.state.log.length !== n0) { await afterGame(pre, n0); await arm(); } return; }   // auch Ablauf ohne Ereignis (Ruf-Fenster zu)
           await afterGame([...pre, ...res.ev], m.a?.t === "self" ? -1 : n0); await arm(); return;   // „Selbst spielen“: Sicht ändert sich ohne Zug
         }
         case "say": {
@@ -296,8 +300,9 @@ export async function createHub(env) {
     H.seeds = H.seeds.map((x, q) => (H.seats[q] ? x || randomHex(8) : null));
     // Partie-Seed: geheimer Server-Seed (vorher als Fingerabdruck gezeigt) + Seeds aller Menschen
     H.seed = await sha256Hex(`${H.serverSeed}:${H.seeds.filter(Boolean).join(",")}:1`);
-    H.turnTime = 15; H.phase = "play"; H.touched = env.now();
-    room = createRoom({ cfg: H.cfg, seed: H.seed, now: env.now(), turnTime: H.turnTime, autoDraw: H.seats.map(x => !!x?.autoDraw) });
+    // erst die Partie bauen, dann umschalten: wirft der Aufbau, bleibt der Raum eine Lobby (vorher „play“ ohne Partie – jeder Zug warf)
+    const r = createRoom({ cfg: H.cfg, seed: H.seed, now: env.now(), turnTime: 15, autoDraw: H.seats.map(x => !!x?.autoDraw) });
+    H.turnTime = 15; H.phase = "play"; H.touched = env.now(); room = r;
     await saveHub(); await saveRoom();
     for (const x of live()) x.send(startMsg(x));
     broadcast(room.initial);

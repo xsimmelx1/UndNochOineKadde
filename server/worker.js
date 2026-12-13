@@ -119,9 +119,13 @@ export class GameRoom extends Sockets {
       return json(r, r.ok ? 200 : r.why === "belegt" ? 409 : 400, {});
     }
     if (!hub.exists) return json({ ok: false, why: "Raum unbekannt" }, 404, {});
+    // harte Obergrenze je Raum (4 Plätze + Reserve fürs Neuverbinden): sonst ließen sich beliebig viele Sockets öffnen
+    if (this.conns().length >= ROOM_MAX_CONNS) return json({ ok: false, why: "voll" }, 503, {});
     const r = this.accept(); await hub.opened(); return r;
   }
 }
+
+const ROOM_MAX_CONNS = 16;
 
 export class Matcher extends Sockets {
   constructor(ctx, env) {

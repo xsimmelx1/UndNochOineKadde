@@ -21,15 +21,26 @@ export function warmCards(look = {}) {
     if (warmed && !T) await m.prebuildScene({ theme: THEMES.includes(look.theme) ? look.theme : THEMES[0], mat: look.mat || "none" });
   }).catch(() => { }).finally(() => { warming = false; }), 1200);
 }
+// Grafik-Prüfung einmal je Sitzung: sie legt einen echten WebGL-Kontext an (am Handy 10–50 ms) – vorher bei jedem
+// Tischaufbau und jeder Lobby. Die Einstellung (fk:gl) wird weiter jedes Mal gelesen.
+let gpu;                                            // undefined: noch nicht geprüft; null: kein WebGL; sonst Name des Grafikchips
+function probeGpu() {
+  if (gpu !== undefined) return gpu;
+  try {
+    const c = document.createElement("canvas"), gl = c.getContext("webgl2") || c.getContext("webgl");
+    if (!gl) return gpu = null;
+    const ext = gl.getExtension("WEBGL_debug_renderer_info");
+    gpu = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : "";
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+  } catch { gpu = null; }
+  return gpu;
+}
 export function glWanted() {
   try {
     const want = localStorage.getItem("fk:gl");
     if (want === "0") return false;
-    const c = document.createElement("canvas"), gl = c.getContext("webgl2") || c.getContext("webgl");
-    if (!gl) return false;
+    const name = probeGpu(); if (name == null) return false;
     // reine Software-Grafik (kein Grafikchip) wäre zu langsam für die Szene
-    const ext = gl.getExtension("WEBGL_debug_renderer_info"), name = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : "";
-    gl.getExtension("WEBGL_lose_context")?.loseContext();
     return want === "1" || !/swiftshader|llvmpipe|software|basic render/i.test(name);
   } catch { return false; }
 }
@@ -75,8 +86,9 @@ export function syncGl(sn) {
   }
   const top = sn.top.slice(-PILE_N), key = top.join(",");        // nur die obersten Karten – der Stapel wächst nicht weiter
   if (key !== T.glTop) {
-    T.glTop = key;
-    S.setDiscard(top.map(id => ({ card: s.cards[id], ...discPose(id) })));
+    T.glTop = key; const t = T;
+    // Kartenbild nicht ladbar: Merker zurück, damit der nächste Stand es erneut versucht (sonst stand die 3D-Ablage still)
+    S.setDiscard(top.map(id => ({ card: s.cards[id], ...discPose(id) }))).catch(() => { if (t.glTop === key) t.glTop = null; });
   }
   if (T.glDraw !== sn.drawN) { T.glDraw = sn.drawN; S.setDraw(sn.drawN); }
   S.setRing(sn.top.length > 0);

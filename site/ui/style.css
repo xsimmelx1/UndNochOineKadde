@@ -240,6 +240,12 @@ textarea.field { display: block; font-family: ui-monospace, Consolas, monospace;
    Zwischenwert (eine zweite Überblendung an den Kindern würde nur hinterherhinken) */
 @property --tint { syntax: "<color>"; inherits: true; initial-value: #ffffff; }
 .table { transition: --tint .6s ease; }
+/* 3D-Tisch: die Verbraucher von --tint (Richtungsring, Zeiger, Schein) sind dort aus – der Übergang rechnete sonst 0,6 s lang
+   in jedem Bild die Stile des ganzen Tischs neu (--tint erbt) */
+.table.gl { transition: none; }
+/* Unschärfe hinter Dialogen über der laufenden 3D-Szene: in jedem Bild den ganzen Schirm weichzeichnen kostet am Handy viel –
+   die Flächen haben ohnehin einen fast deckenden Hintergrund */
+body.tablemode #modal, .table.gl .intro, .table.gl .verdict, .table.gl .offerbox { backdrop-filter: none; }
 @property --tc { syntax: "<color>"; inherits: true; initial-value: #3ad06a; }
 /* Zugzeit: statt festem Goldschein leuchtet der Rahmen selbst und läuft mit der Zeit ab (grün → gelb → rot) –
    der Schein sitzt nur auf dem Rest-Bogen (Leuchten am Elternelement, Bogen-Maske am ::before, sonst schnitte die Maske den Schein ab) */
@@ -249,6 +255,7 @@ textarea.field { display: block; font-family: ui-monospace, Consolas, monospace;
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
 .table.timed .seat.turn:not(.out) .avatar, .table.timed .me-info.turn .avatar { border-color: #fff; box-shadow: 0 0 0 2px rgba(255,255,255,.5); }
 @keyframes tdrain { 0% { --t: 100; --tc: #3ad06a; } 50% { --tc: #3ad06a; } 62% { --tc: #f5c534; } 75% { --tc: #f5c534; } 85% { --tc: #ff3b3b; } 100% { --t: 0; --tc: #ff3b3b; } }
+.table.paused .seat .ring { animation-play-state: paused; }
 .me-info.hurry .avatar, .me-info.turn.hurry .avatar { animation: hurry .45s ease-in-out infinite; }
 @keyframes hurry { 50% { scale: 1.08; } }                     /* Eile: Bild pocht schneller – der rote Rest-Bogen bleibt sichtbar */
 .stamp.ghost { background: none; box-shadow: none; border: none; } .stamp.ghost .num { font-size: 1.9em; color: #fff; text-shadow: 0 3px 0 rgba(0,0,0,.35), 0 0 18px rgba(0,0,0,.5); }
@@ -443,8 +450,6 @@ table.t td.r, table.t th.r { text-align: right; }
 button.pill { color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
 .pill.tro { padding: 5px 12px 5px 8px; }
 .pill.tro svg { width: 18px; height: 18px; }
-.trobox { display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 64px; padding: 6px 8px; border-radius: 14px; border: 1px solid rgba(255,194,61,.45); background: rgba(255,194,61,.1); color: inherit; font: inherit; cursor: pointer; }
-.trobox svg { width: 22px; height: 22px; } .trobox b { font-size: 16px; } .trobox small { font-size: 11px; color: var(--ink2); }
 .trobig { width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center; background: rgba(255,194,61,.15); border: 2px solid rgba(255,194,61,.5); }
 .trobig svg { width: 30px; height: 30px; }
 .trores { display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: 6px; margin: 10px 0; padding: 8px 12px; border-radius: 14px; background: var(--panel); }
@@ -500,7 +505,7 @@ button.pill { color: inherit; font: inherit; font-weight: 700; cursor: pointer; 
   .lobby { height: 100%; display: grid; grid-template-columns: clamp(150px, 20vw, 200px) 1fr; grid-template-rows: auto minmax(0, 1fr) auto;
     grid-template-areas: "resume resume" "gifts modes" "nav nav"; gap: 8px 12px; padding: 2px max(14px, env(safe-area-inset-right, 0px)) calc(8px + var(--safe-b)) max(14px, env(safe-area-inset-left, 0px)); }
   .lobby > .resume { grid-area: resume; margin: 0 !important; padding: 8px 14px; }
-  .lobby > .profilecard, .lobby > .lb-h, .lobby > .note { display: none; }
+  .lobby > .note { display: none; }
   .lobby .gifts { grid-area: gifts; grid-template-columns: 1fr; align-content: start; margin: 0; gap: 8px; }
   .lobby .gift { padding: 10px; }
   .lobby .gift small { font-size: 12px; }
@@ -564,7 +569,7 @@ body[data-theme="nacht"] {
 body[data-theme="nacht"]::before { display: none; }
 
 /* Comic-Schrift: weiß mit dunkler Kontur */
-h2, .mode b, .tbl b, .intro-t, .intro-go, .result h2, .gain, .lb-h, .trobig + .grow b { text-shadow: var(--ts); }
+h2, .mode b, .tbl b, .intro-t, .intro-go, .result h2, .gain, .trobig + .grow b { text-shadow: var(--ts); }
 .sheet { background: linear-gradient(var(--sheet1), var(--sheet2)); box-shadow: inset 0 0 0 2px rgba(255,255,255,.28), 0 -6px 30px rgba(0,0,0,.3); }
 
 .lvl::before { background: var(--sheet2); }
@@ -654,7 +659,6 @@ h2, .mode b, .tbl b, .intro-t, .intro-go, .result h2, .gain, .lb-h, .trobig + .g
 .tbl.sel::after { content: "✓"; position: absolute; top: -9px; right: -9px; width: 22px; height: 22px; border-radius: 50%; background: var(--gold); color: #3b1d00; font-size: 13px; font-weight: 700; display: grid; place-items: center; border: 2px solid #fff; }
 .seat .cnt, .me-info .cnt { top: -9px; bottom: auto; right: -11px; }
 .gift.on svg { stroke: #8a4b00; }
-@media (orientation: landscape) {  }
 .rank .avatar.sm { width: 38px; height: 38px; flex: none; border-width: 2px; }
 .wheel-x { background: radial-gradient(circle at 40% 30%, #8fd0ff, #2f86ea 58%, #1a56b8); }
 body[data-theme="nacht"] .wheel-x { background: #241a5c; }
@@ -693,7 +697,6 @@ body[data-theme="nacht"] .wheel-x { background: #241a5c; }
 
 }
 @media (orientation: landscape) { .colortag { top: var(--my); left: auto; right: calc(50% + var(--cw) * .78); transform: translateY(-50%); } }
-@media (orientation: landscape) {  }
 /* ---------- v0.7.1 Proportionen nach dem Original: ruhige Mitte, schräge Kartenbänder, kompakte Hand ---------- */
 .seat .nm, .me-info > span { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: calc(var(--av, 54px) * 1.3); margin-top: 3px; padding: 1px 10px; font-size: 14px; line-height: 20px; border-radius: 8px; }
 
@@ -756,7 +759,6 @@ body[data-theme="nacht"] .wheel-x { background: #241a5c; }
 }
 @media (orientation: landscape) { .arena > .drawpile { left: 24%; top: max(13%, 56px); } }
 .me-info .timer span { left: -16px; top: calc(50% - 12px); }
-@media (orientation: landscape) {  }
 /* ---------- v0.7.2 Tischwahl wie der eigene Screen im Original: Kachelreihe, Schnellstart ---------- */
 .su-head { display: flex; align-items: center; gap: 10px; }
 .su-head h2 { margin: 0; } .su-head p { margin: 2px 0 0; font-size: 14px; }
@@ -824,7 +826,6 @@ body[data-theme="nacht"] .wheel-x { background: #241a5c; }
 .turnptr[hidden] { display: none; }
 .turnptr i { position: absolute; width: 0; height: 0; border-top: 11px solid transparent; border-bottom: 11px solid transparent; border-left: 17px solid var(--tint, #fff); filter: drop-shadow(0 2px 0 rgba(0,0,0,.35)) drop-shadow(0 0 5px var(--tint, #fff)); animation: ptrbob .8s ease-in-out infinite; }
 @keyframes ptrbob { 50% { translate: 6px 0; } }
-@media (orientation: landscape) {  }
 .seat.turn .avatar, .me-info.turn .avatar { border-color: #ffd23d; box-shadow: 0 0 0 3px #ffd23d, 0 0 0 7px rgba(255,210,61,.35), 0 0 24px 8px rgba(255,196,40,.9); animation: turnpop 1s ease-in-out infinite; }
 @keyframes turnpop { 50% { scale: 1.08; } }
 /* Strafkarten „+n“: ein kleiner Fächer echter Kartenrücken mit kräftiger Zahl davor (statt unscharfem Feuerball) */
@@ -1075,7 +1076,6 @@ body:not(.tablemode) .lvl::before { background: #3a2413; }
 .lobby .gift.on small { color: #5a3000; }
 .lobby .hero { background: linear-gradient(160deg, rgba(255,226,180,.14), rgba(255,226,180,.04)); border-color: rgba(255,220,170,.25); }
 .lobby .note { color: #cdb898; }
-.lobby .lb-h { color: #fff2dc; }
 
 /* Leiste: Holzbrett mit Messingknöpfen */
 .lobby .tiles .tile { color: #fff2dc; }
@@ -1205,7 +1205,6 @@ h4.opt { margin: 12px 0 6px; font-size: 13.5px; font-weight: 600; color: var(--i
 .q-t b { font-size: 15px; } .q-t small { flex: none; color: var(--ink3); }
 .q .bar { margin: 0; } .q-r { font-weight: 700; color: #ffd56a; font-size: 14px; }
 .q.done { background: rgba(61,187,108,.16); border-color: rgba(120,230,160,.45); } .q.done .q-t small { color: #b8f5c9; }
-@media (orientation: portrait) { .lobby:not(.lb2) .gift.quest { grid-column: 1 / -1; order: 3; } }
 /* Modus-Sterne & Rückmeldung */
 .mstars { color: #ffd56a; letter-spacing: 1px; font-style: normal; text-shadow: 0 1px 2px rgba(0,0,0,.5); }
 .mstars i { font-style: normal; color: rgba(255,255,255,.28); }
@@ -1230,7 +1229,6 @@ h4.opt { margin: 12px 0 6px; font-size: 13.5px; font-weight: 600; color: var(--i
 .cos .c { width: 52px; aspect-ratio: 2 / 3; height: auto; }
 .cos-face .avatar, .cos-frame .avatar { width: 50px; height: 50px; }
 .matsw { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,.08); border: 2px dashed rgba(255,255,255,.55); color: var(--ink3); font-weight: 700; }
-.hero.profilecard button.avatar { padding: 0; border: 0; cursor: pointer; }
 /* Avatar-Rahmen */
 .avatar.fr { box-shadow: 0 0 0 3px var(--fr1), 0 0 0 5px var(--fr2), 0 3px 0 5px rgba(0,0,0,.3); }
 .avatar.fr-bronze { --fr1: #d08a4a; --fr2: #7a4a1e; } .avatar.fr-silber { --fr1: #e8eef6; --fr2: #8a96a8; } .avatar.fr-gold { --fr1: #ffd56a; --fr2: #b07a10; }
@@ -1290,8 +1288,12 @@ p.ok { color: #3ad06a; } p.bad { color: #ff6b6b; }
 .btn.big { font-size: 20px; padding: 14px; margin-top: 10px; }
 .searching { text-align: center; padding: 18px 0; }
 .spinner { width: 54px; height: 54px; margin: 0 auto 10px; border-radius: 50%; border: 5px solid rgba(255,255,255,.2); border-top-color: #ffc23d; animation: spin 1s linear infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }
+/* Ausnahmen von der globalen Kurz-Animation (reduzierte Bewegung): sie zeigen Zustand, nicht Effekt – der Zugzeit-Ring muss
+   die echte Restzeit zeigen (sonst sofort leer und rot), der Lade-Kreis muss sich drehen (sonst wirkt die Suche hängend) */
+@media (prefers-reduced-motion: reduce) {
+  .spinner { animation-duration: 3s !important; animation-iteration-count: infinite !important; }
+  .table.timed .seat.turn:not(.out) .ring { animation-duration: var(--turn-s, 10s) !important; }
+}
 .qseats { display: flex; gap: 10px; justify-content: center; margin: 8px 0; }
 .qs { width: 18px; height: 18px; border-radius: 50%; background: rgba(255,255,255,.18); } .qs.on { background: #3ad06a; box-shadow: 0 0 10px #3ad06a; }
 

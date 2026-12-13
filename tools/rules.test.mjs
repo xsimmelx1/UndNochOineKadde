@@ -577,3 +577,16 @@ test("Bot-Stufen: alte Namen bleiben gültig, Stufe 1 = alt „leicht“, 4 = �
   for (let k = 2; k <= 7; k++) assert.ok(STAGES[k].rand <= STAGES[k - 1].rand);
 });
 
+
+test("Teams: den eigenen Partner nicht erwischen, Gegner schon", () => {
+  // Partner (teams "gegenueber"): 0+2 gegen 1+3
+  const mk = () => setup({ teams: "gegenueber", hands: [[N(0, 1), N(0, 2)], [N(3, 1)], [N(3, 2)], [N(3, 4)]], top: N(0, 5) });
+  let s = mk(); apply(s, { t: "play", p: 0, id: s.hands[0][0] });
+  assert.deepEqual(s.lastOpen, { p: 0 });
+  assert.ok(!legal(s, 2).some(a => a.t === "catch"), "Partner darf nicht");
+  apply(s, { t: "catch", p: 2 });
+  assert.equal(s.hands[0].length, 1, "Partner-Erwischen wirkt nicht");
+  assert.ok(legal(s, 1).some(a => a.t === "catch"), "Gegner darf");
+  apply(s, { t: "catch", p: 1 });
+  assert.equal(s.hands[0].length, 3);
+});

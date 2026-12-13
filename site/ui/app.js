@@ -244,7 +244,8 @@ export function resignRunning() {
   finishGame(s);
 }
 export let starting = false;
-export async function begin(o) { if (starting) return; starting = true; try { await beginInner(o); } finally { starting = false; } }
+// Mehrfach-Tipp: ein Tipp, der erst ankommt, wenn der Tisch schon steht, öffnete sonst „Partie läuft“ über dem Tisch
+export async function begin(o) { if (starting || document.body.classList.contains("tablemode")) return; starting = true; try { await beginInner(o); } finally { starting = false; } }
 export async function beginInner({ modeKey, tableIdx = 0, comeback = false, house = {}, specials = [], bots = "gemischt", playerSeed = "", tourney = false, daily = null }) {
   if (P.running) return runningSheet();
   const lad = MODES[modeKey].ladder ? LADDERS[MODES[modeKey].ladder] : null, L = lvl().level;
