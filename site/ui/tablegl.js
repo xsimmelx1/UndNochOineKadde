@@ -125,16 +125,17 @@ export function slam(id, i, p) {
   T.slammed = true; snd("boom", { p, sub: "last" }); snd("card", cardSub(id, p));
   if (T.gl) T.gl.quake(.16, 850); else fx.quake($(".table"), 9, 650);   // allerletzte Karte: der Tisch bebt
   fx.pulse(seatEl(p), 1.2);
-  fx.burst(r, col, 28, 2.6); fx.burst(r, "#ffc23d", 20, 1.8); fx.ring(col, r, { size: 4, ms: 800, flat: true }); fx.wave(col, r); fx.edgeFlash("#ffd34d", 900, .7);
-  if (r) fx.confetti({ n: 90, x: r.left + r.width / 2, y: r.top + r.height / 2 });
-  if (T.gl) { T.gl.ripple(col, { ...discPose(id), i }); T.gl.flash(900, .7); T.gl.shock(col, { size: 14, ms: 900 }); T.gl.shock("#ffc23d", { size: 10, ms: 800, delay: 120 }); T.gl.shock("#ffffff", { size: 6, ms: 650, delay: 240 }); }
+  fx.burst(r, col, 16, 2.4); fx.edgeFlash("#ffd34d", 900, .6);
+  if (r) fx.confetti({ n: 60, x: r.left + r.width / 2, y: r.top + r.height / 2 });
+  if (T.gl) { T.gl.ripple(col, { ...discPose(id), i }); T.gl.flash(900, .7); T.gl.shock(col, { size: 14, ms: 900 }); }
+  else { fx.ring(col, r, { size: 4, ms: 800, flat: true }); fx.wave(col, r); }
 }
 // „Letzte!“ wie im Original groß: Ruf springt in der Tischmitte auf und fliegt zum Rufer, dort Funken und Ring
 export function callFx(p) {
   const r = seatRect(p), mid = fx.rectOf($("#discard"));
   snd(p === ME ? "callme" : "last", { p }); fx.pulse(seatEl(p), 1.25);   // dein Ruf: Tippen auf „Letzte!“ (einmal; Standard wie „Letzte!“)
   fx.stamp(`<b>Letzte!</b>`, mid || r, { cls: "call", size: p === ME ? 190 : 150, spin: 20, to: r, ms: 1150 });
-  setTimeout(() => { if (!T) return; fx.burst(r, "#ffc23d", 18, 1.6); fx.burst(r, "#ff4d5e", 10, 1.2); fx.ring("#ffd34d", r, { size: 2.4, ms: 600 }); }, fx.dur(700));
+  setTimeout(() => { if (!T) return; fx.burst(r, "#ffc23d", 12, 1.5); fx.ring("#ffd34d", r, { size: 2.4, ms: 600 }); }, fx.dur(700));
 }
 // Platz kurz grau und durchgestrichen (wurde übersprungen)
 export function block(p, ms = 1200) { const el = seatEl(p); if (!el) return; el.classList.add("blocked"); setTimeout(() => el.classList.remove("blocked"), fx.dur(ms)); }

@@ -39,23 +39,48 @@ function canvasTex(canvas, renderer) {
 // Unbewegliche Teile (Raum, Möbel, Tisch, Sessel) zu wenigen Stücken je Material zusammenfassen: gleiches Bild,
 // aber statt ~300 Einzelteilen nur ein paar Dutzend Zeichenaufrufe je Bild – das entlastet schwache Geräte stark.
 // Teile mit mehreren Materialien, gespiegelte Teile oder solche mit eigener Zeichenreihenfolge bleiben einzeln.
+// Materialien, die sich nur in der Farbe unterscheiden (Bücher, Blumen, Polster …), landen im selben Topf: die Farbe wandert
+// in die Eckpunkte (vertexColors) – ein Zeichenaufruf statt einem je Farbe (71 → 38 unbewegliche Teile in der Stube)
+// (Vergleich über die Eigenschaften selbst – material.toJSON() würde jede Textur als PNG kodieren: ~0,7 s)
+const SIG_SKIP = new Set(["uuid", "name", "color", "id", "version", "userData", "_listeners", "type"]);
+const matSig = m => {
+  if (m.vertexColors) return m.uuid;
+  let out = m.type;
+  for (const k of Object.keys(m)) {
+    if (SIG_SKIP.has(k)) continue;
+    const v = m[k];
+    if (v == null || typeof v === "number" || typeof v === "boolean" || typeof v === "string") out += `|${k}=${v}`;
+    else if (v.isColor) out += `|${k}=${v.getHexString()}`;
+    else if (v.isTexture) out += `|${k}=${v.uuid}`;
+    else if (typeof v.toArray === "function") out += `|${k}=${v.toArray().join(",")}`;
+    else if (typeof v !== "function") out += `|${k}=?${Object.prototype.toString.call(v)}`;
+  }
+  return out;
+};
 function bake(roots, into) {
   into.updateMatrixWorld(true);
-  const inv = new THREE.Matrix4().copy(into.matrixWorld).invert(), buckets = new Map(), m4 = new THREE.Matrix4();
+  const inv = new THREE.Matrix4().copy(into.matrixWorld).invert(), buckets = new Map(), m4 = new THREE.Matrix4(), sigs = new Map();
   for (const root of roots) {
     root.updateMatrixWorld(true);
     root.traverse(o => {
-      if (!o.isMesh || o.isInstancedMesh || Array.isArray(o.material) || !o.visible || o.renderOrder || o.matrixWorld.determinant() <= 0) return;
+      if (!o.isMesh || o.isInstancedMesh || Array.isArray(o.material) || !o.visible || o.renderOrder || o.matrixWorld.determinant() === 0) return;
       const g = o.geometry, names = Object.keys(g.attributes).sort();
       if (g.morphAttributes && Object.keys(g.morphAttributes).length) return;
       if (names.some(n => g.attributes[n].isInterleavedBufferAttribute)) return;
-      const k = `${o.material.uuid}|${o.castShadow}|${o.receiveShadow}|${names.join(",")}`;
+      if (g.attributes.color) return;                                // hat schon eigene Eckfarben: so lassen
+      const sig = sigs.get(o.material) ?? sigs.set(o.material, matSig(o.material)).get(o.material);
+      const k = `${sig}|${o.castShadow}|${o.receiveShadow}|${names.join(",")}`;
       (buckets.get(k) || buckets.set(k, []).get(k)).push(o);
     });
   }
   for (const list of buckets.values()) {
     if (list.length < 2) continue;
-    const geos = list.map(o => { const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone(); g.applyMatrix4(m4.multiplyMatrices(inv, o.matrixWorld)); return g; });
+    const multi = list.some(o => o.material !== list[0].material);    // verschiedene Farben → Eckfarben
+    const geos = list.map(o => { const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone(); g.applyMatrix4(m4.multiplyMatrices(inv, o.matrixWorld));
+      // gespiegelt (negative Skalierung): Umlaufsinn der Dreiecke umdrehen, sonst zeigten die Flächen nach innen
+      if (m4.determinant() < 0) for (const a of Object.values(g.attributes)) { const k = a.itemSize, arr = a.array; for (let t = 0; t < a.count; t += 3) for (let j = 0; j < k; j++) { const x = arr[(t + 1) * k + j]; arr[(t + 1) * k + j] = arr[(t + 2) * k + j]; arr[(t + 2) * k + j] = x; } }
+      if (multi) { const c = o.material.color || new THREE.Color(1, 1, 1), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; } g.setAttribute("color", new THREE.BufferAttribute(a, 3)); }
+      return g; });
     const merged = new THREE.BufferGeometry();
     for (const name of Object.keys(geos[0].attributes)) {
       const a0 = geos[0].attributes[name], size = a0.itemSize, arr = new Float32Array(geos.reduce((n, g) => n + g.attributes[name].count * size, 0));
@@ -63,7 +88,9 @@ function bake(roots, into) {
       merged.setAttribute(name, new THREE.BufferAttribute(arr, size, a0.normalized));
     }
     merged.computeBoundingSphere();
-    const m = new THREE.Mesh(merged, list[0].material); m.castShadow = list[0].castShadow; m.receiveShadow = list[0].receiveShadow; into.add(m);
+    let mat = list[0].material;
+    if (multi) { mat = mat.clone(); mat.vertexColors = true; mat.color?.setRGB(1, 1, 1); }
+    const m = new THREE.Mesh(merged, mat); m.castShadow = list[0].castShadow; m.receiveShadow = list[0].receiveShadow; into.add(m);
     for (const o of list) o.parent?.remove(o);
     geos.forEach(g => g.dispose());
   }
@@ -116,9 +143,18 @@ async function cardTex(key, svg, renderer) {
   if (!texCache.has(key)) texCache.set(key, faceCanvas(svg).then(c => { const t = canvasTex(c, renderer); renderer.initTexture(t); return t; }));
   return texCache.get(key);
 }
-// Vorrat anlegen, solange nichts läuft (Lobby): je Karte ein Bild, dazwischen Leerlauf abwarten. Bereits gespeicherte kosten fast nichts.
+// Hintergrundarbeit im Menü (Kartenbilder, Tisch vorbauen) nur, wenn gerade niemand tippt: seit 1,2 s keine Eingabe und
+// der Browser im Leerlauf. Vorher wurde ein Schritt spätestens nach 1,5–2 s erzwungen – mitten ins Tippen (Menü ruckelte).
+let lastInput = 0;
+if (typeof window !== "undefined") for (const t of ["pointerdown", "keydown", "wheel", "touchstart"]) addEventListener(t, () => { lastInput = performance.now(); }, { capture: true, passive: true });
+const quiet = (hurry = () => false) => new Promise(res => {
+  const ric = window.requestIdleCallback || (f => setTimeout(f, 50));
+  const step = () => { if (hurry()) return res(); const wait = lastInput + 1200 - performance.now(); if (wait > 0) return setTimeout(step, wait + 20); ric(() => (performance.now() - lastInput < 1200 && !hurry() ? step() : res())); };
+  step();
+});
+// Vorrat anlegen, solange nichts läuft (Lobby): je Karte ein Bild, dazwischen Ruhe abwarten. Bereits gespeicherte kosten fast nichts.
 export async function warmFaces(cards, busy = () => false) {
-  const seen = new Set(), idle = () => new Promise(r => (window.requestIdleCallback || (f => setTimeout(f, 200)))(r, { timeout: 2000 }));
+  const seen = new Set(), idle = () => quiet(busy);
   for (const c of cards) {
     const svg = cardSvg(c), k = hashStr(svg); if (seen.has(k)) continue; seen.add(k);
     await idle(); if (busy()) return false;
@@ -339,8 +375,9 @@ function emblem(canvas, theme) {
 // ---------- Szene ----------
 // Plätze der Mitspieler mit Winkel (0 = gegenüber, negativ = links, positiv = rechts)
 export const SEAT_ANGLE = { top: 0, left: -60, right: 60, "top-left": -28, "top-right": 28 };
-// Reihe je Platz etwas versetzt (oben rechts neben dem Bild, seitlich nach vorn)
-const SEAT_SHIFT = { top: 2.0, left: -1.2, right: 1.2, "top-left": 0.8, "top-right": 0.8 };
+// Reihe je Platz etwas versetzt (seitlich nach vorn). Gegenüber steht der Fächer mittig hinter dem Spielerbild – wie gehaltene
+// Karten; vorher stand er rechts daneben wie eine Wand (Nutzer: „gegenüber mit komischer Hand“)
+const SEAT_SHIFT = { top: 0, left: -1.2, right: 1.2, "top-left": 0, "top-right": 0 };
 const FLOOR = -4.8;                               // Boden liegt eine Tischhöhe tiefer
 
 // Szene zwischen zwei Partien aufheben statt wegwerfen: Neubau kostet Texturen, Geometrie und vor allem das Übersetzen
@@ -365,14 +402,16 @@ export async function prebuildScene(opts = {}) {
   const key = sceneKey(opts);
   if (building || parked?.key === key) return false;
   // zwischen den großen Schritten im Leerlauf weitermachen: Antippen in der Lobby bleibt flüssig
-  const pause = () => new Promise(r => hurry ? setTimeout(r, 0) : (window.requestIdleCallback || (f => setTimeout(f, 30)))(() => r(), { timeout: 1500 }));
+  const pause = () => hurry ? new Promise(r => setTimeout(r, 0)) : quiet(() => hurry);
   building = (async () => { const S = await buildScene(document.createElement("div"), { ...opts, pause }); S._key = key; S.dispose(); })();
   try { await building; return true; } finally { building = null; }
 }
 async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlow = null, onResize = null, pause = () => new Promise(r => setTimeout(r, 0)) } = {}) {
   const L = LOOK[theme] || LOOK.wiese;
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
-  renderer.debug.checkShaderErrors = false;           // Fehlerprüfung würde auf jedes Programm warten (Sekunden beim Start)
+  renderer.debug.checkShaderErrors = false;
+  window.__fkInfo = renderer.info;                    // für Ruckel-Messungen (tools/lagtest.mjs): Zeichenaufrufe, Grafikprogramme
+  const DEBUG = (() => { try { return !!localStorage.getItem("fk:gldebug"); } catch { return false; } })();           // Fehlerprüfung würde auf jedes Programm warten (Sekunden beim Start)
   // Höchstens 2-fache Auflösung (Handys haben oft 3×: kaum sichtbar schärfer, aber über doppelt so viele Bildpunkte).
   // Fest 1,5 am Handy machte die Karten in der Tischmitte sichtbar unscharf; zu langsame Geräte senken selbst ab (watch).
   const COARSE = !!window.matchMedia?.("(pointer: coarse)").matches;
@@ -389,6 +428,9 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
   // höchstens etwa zehnmal pro Sekunde – sonst kostet jede Karte ein langes Bild
   let shadowDue = false, shadowAt = 0;
   const reshadow = () => { shadowDue = true; };
+  // Lichter, die nur Unbewegliches beschatten (Fensterlicht der Stube: Sessel, Regal, Lampe): ihr Schattenbild wird nur neu
+  // gerechnet, wenn sich daran etwas ändert (Sessel kommen/gehen) – nicht nach jeder Karte (halbiert die Schattenarbeit)
+  const fixedShadows = [], refixShadows = () => { for (const l of fixedShadows) l.shadow.needsUpdate = true; reshadow(); };
   host.appendChild(renderer.domElement);
   renderer.domElement.style.cssText = "position:absolute;inset:0;width:100%;height:100%;display:block";
 
@@ -422,6 +464,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
     const win = new THREE.DirectionalLight(0xd2e2ff, .35); win.position.set(-18, 13, 4); win.target.position.set(2, FLOOR, -7);
     win.castShadow = true; win.shadow.mapSize.set(SM, SM); Object.assign(win.shadow.camera, { left: -26, right: 26, top: 22, bottom: -22, near: 1, far: 70 });
     win.shadow.bias = -.0008; win.shadow.normalBias = .02; win.shadow.radius = 6 * SR; win.shadow.blurSamples = SB(12); scene.add(win, win.target);
+    win.shadow.autoUpdate = false; win.shadow.needsUpdate = true; fixedShadows.push(win);
   }
 
   // Boden mit Teppich bzw. Rasen
@@ -941,7 +984,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
       g = new THREE.Group(); scene.add(g); groups.seats.set(id, g);
       // Sessel steht hinter dem Platz, seitlich etwas weiter hinten (im Bild oben in den Ecken)
       const side = Math.abs(angle) > 40, a = angle * Math.PI / 180 * (side ? .97 : 1), ch = chairProto().clone(), cr = R + (side ? 3.9 : 4.2);
-      ch.position.set(Math.sin(a) * cr, FLOOR, -Math.cos(a) * cr); ch.rotation.y = -a; ch.scale.setScalar(1.0); ch.updateMatrix(); scene.add(ch); groups.chairs.set(id, ch);
+      ch.position.set(Math.sin(a) * cr, FLOOR, -Math.cos(a) * cr); ch.rotation.y = -a; ch.scale.setScalar(1.0); ch.updateMatrix(); scene.add(ch); groups.chairs.set(id, ch); refixShadows();
     }
     const a = angle * Math.PI / 180, rad = RS * (Math.abs(angle) > 40 ? 0.84 : 0.7);
     g.position.set(Math.sin(a) * rad, 0, -Math.cos(a) * rad);
@@ -1091,15 +1134,20 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
   let ro = new ResizeObserver(resize); ro.observe(host); resize();
 
   // Leistung beobachten: ruckelt es (langsames Gerät), erst die Auflösung senken, dann aufgeben (onSlow → flacher Tisch)
-  let last = performance.now(), frames = 0, acc = 0, stage = 0, idleN = 0;
+  // Bewertet wird der MEDIAN von 90 Bildzeiten, erst ab 4 s nach dem Start: einzelne Hänger (Austeilen, Programme übersetzen,
+  // Effekte) senkten sonst die Auflösung dauerhaft auf 1 – die Karten wurden unscharf, obwohl das Gerät schnell genug war.
+  // Eine geringere Auflösung hilft nur, wenn die Grafik selbst zu langsam ist; das zeigt sich als durchgehend langsame Bilder.
+  const PR0 = renderer.getPixelRatio();
+  let last = performance.now(), stage = 0, idleN = 0, bad = 0, watchFrom = performance.now() + 4000; const times = [];
   function watch(ms) {
-    if (!onSlow || stage > 1 || ++frames <= 30) return;
-    acc += ms;
-    if (frames < 120) return;
-    const avg = acc / 90; frames = 30; acc = 0;
-    // unter ~45 Bildern/s: Auflösung stufenweise senken (2 → 1,5 → 1), bevor es sichtbar ruckelt
-    if (stage === 0 && avg > 22 && renderer.getPixelRatio() > 1) { renderer.setPixelRatio(Math.max(1, renderer.getPixelRatio() - .5)); resize(); reshadow(); if (renderer.getPixelRatio() <= 1) stage = 1; return; }
-    if (avg > 66) { stage = 2; renderer.setAnimationLoop(null); finishAll(); setTimeout(onSlow, 0); }
+    if (!onSlow || stage > 1 || performance.now() < watchFrom) return;
+    times.push(ms); if (times.length < 90) return;
+    const med = times.sort((a, b) => a - b)[45]; times.length = 0;
+    // erst wenn zwei Fenster hintereinander (≈3 s) langsam sind – ein einzelner Effekt-Moment zählt nicht
+    bad = med > 22 ? bad + 1 : 0; if (bad < 2) return; bad = 0;
+    // unter ~45 Bildern/s im Mittel: Auflösung stufenweise senken (2 → 1,5 → 1)
+    if (stage === 0 && med > 22 && renderer.getPixelRatio() > 1) { renderer.setPixelRatio(Math.max(1, renderer.getPixelRatio() - .5)); resize(); reshadow(); if (renderer.getPixelRatio() <= 1) stage = 1; watchFrom = performance.now() + 2000; return; }
+    if (med > 50) { stage = 2; renderer.setAnimationLoop(null); finishAll(); setTimeout(onSlow, 0); }
   }
   await pause();
   // Raum, Möbel und Tisch: unbeweglich – zusammenfassen (Lichter, Karten, Ring, Zeiger und Tönung bleiben beweglich)
@@ -1146,12 +1194,13 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
     if (!moving) { if (++idleN < (COARSE ? 3 : 2)) return; idleN = 0; }
     renderer.render(scene, camera);
   };
+  if (DEBUG) window.__fkScene = { scene, renderer, camera };      // nur für Messungen (localStorage fk:gldebug)
   renderer.setAnimationLoop(loop);
 
   // Platz eines Mitspielers (für Avatar und Fluganimationen) und Bildschirmpunkt eines Szenenpunkts
-  // Avatar sitzt hinter seiner Kartenreihe: seitlich weiter außen, gegenüber links neben der Reihe
+  // Avatar sitzt hinter seiner Kartenreihe: seitlich weiter außen, gegenüber mittig vor dem Fächer (die Karten schauen dahinter hervor)
   const seatPoint = (id, up = 0.9) => { const ang = SEAT_ANGLE[id] ?? 0, a = ang * Math.PI / 180, side = Math.abs(ang) > 40, r = RS * (side ? 1.24 : 0.8);
-    return new THREE.Vector3(Math.sin(a) * r - (side ? 0 : 1.3), up, -Math.cos(a) * r); };
+    return new THREE.Vector3(Math.sin(a) * r, up, -Math.cos(a) * r); };
   function project(v) { const p = v.clone().project(camera), r = cRect(); return { x: r.left + (p.x + 1) / 2 * r.width, y: r.top + (1 - p.y) / 2 * r.height }; }
 
   // Bildschirm-Rechteck einer Gruppe (Ziehstapel) bzw. der obersten Ablagekarte; w = Breite in der Kartenmitte (für Flüge)
@@ -1175,7 +1224,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
       renderer.setAnimationLoop(null); finishAll(); ro.disconnect(); renderer.domElement.remove();
       if (hard || stage > 1) { renderer.dispose(); return; }
       for (const g of groups.seats.values()) { g.traverse(o => o.isInstancedMesh && o.dispose()); scene.remove(g); }
-      groups.seats.clear(); for (const ch of groups.chairs.values()) scene.remove(ch); groups.chairs.clear(); fans.clear();
+      groups.seats.clear(); for (const ch of groups.chairs.values()) scene.remove(ch); groups.chairs.clear(); fans.clear(); refixShadows();
       groups.discard.clear(); spreadG.clear(); drawGlow = false; setTurn("me");
       if (shake) { camera.position.copy(camBase); shake = null; }
       if (parked) parked.S._destroy();
@@ -1184,7 +1233,9 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
     _destroy() { renderer.dispose(); },
     _revive(h, o = {}) {
       host = h; onSlow = o.onSlow ?? null; onResize = o.onResize ?? null;
-      halted = false; frames = 0; acc = 0; idleN = 0;
+      halted = false; idleN = 0; bad = 0; times.length = 0; watchFrom = performance.now() + 4000;
+      // neue Partie: wieder mit voller Auflösung beginnen (eine Absenkung aus der letzten Partie galt nur dort)
+      if (renderer.getPixelRatio() !== PR0) renderer.setPixelRatio(PR0); stage = 0;
       host.appendChild(renderer.domElement);
       ro = new ResizeObserver(resize); ro.observe(host); resize(); reshadow();
       last = performance.now(); clockAt = performance.now();

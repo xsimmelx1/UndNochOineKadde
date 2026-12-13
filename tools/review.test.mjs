@@ -21,7 +21,7 @@ test("Ziehgründe vollständig = gezogene Karten; Endhände stimmen", () => {
     const r = reviewGame(cfg, sd, s.log);
     for (let p = 0; p < r.n; p++) {
       assert.equal(r.end[p], s.hands[p].length, k);
-      assert.ok(r.forced[p] + r.caught[p] + r.challenge[p] + r.rage[p] <= s.stats[p].drawn, k);
+      assert.ok(r.forced[p] + r.caught[p] + r.challenge[p] <= s.stats[p].drawn, k);
       assert.ok(r.start[p] >= 0 && r.start[p] <= (s.initial.hands[p].length));
     }
     assert.ok(!r.opp.includes(0)); if (cfg.teams) assert.equal(r.opp.length, 2);

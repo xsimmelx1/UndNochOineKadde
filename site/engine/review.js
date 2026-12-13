@@ -3,13 +3,13 @@
 import { newGame, apply, playable, team } from "./game.js";
 import { stageOf } from "./bots.js";
 
-const OWN = new Set(["caught", "challenge", "rage"]);   // selbst verursacht (wer zieht, war schuld); alles außer turn/countdown sonst: von Gegnern aufgezwungen
+const OWN = new Set(["caught", "challenge"]);   // selbst verursacht (wer zieht, war schuld); alles außer turn/countdown sonst: von Gegnern aufgezwungen
 // Ergebnis je Sitz: start = Sonder-/Jokerkarten im Startblatt, forced = von Gegnern aufgezwungene Karten,
 // caught/challenge = eigene Strafkarten, drewWithPlay = Züge „ziehen“, obwohl eine Karte gepasst hätte, end = Karten am Ende
 export function reviewGame(cfg, seed, log) {
   const { s } = newGame({ ...cfg, snap: false }, seed);
   const n = s.hands.length, z = () => Array(n).fill(0);
-  const r = { n, start: z(), forced: z(), caught: z(), challenge: z(), rage: z(), drewWithPlay: z(), turns: z(), end: z() };
+  const r = { n, start: z(), forced: z(), caught: z(), challenge: z(), drewWithPlay: z(), turns: z(), end: z() };
   for (const a of log) {
     const mine = a.t === "draw" && s.cur === a.p && !s.pend && !s.finished;
     if (mine && playable(s, a.p).length) r.drewWithPlay[a.p]++;

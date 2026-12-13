@@ -3,7 +3,7 @@ import * as fx from "./fx.js";
 import { play as snd } from "./sound.js";
 import { ME, EMOTE_CD, EMOJI, BOT_SAY, REPLY, T } from "./table.js";
 import { $ } from "./tableview.js";
-import { seatEl, seatRect, cardRectAt, faceHtml } from "./tablegl.js";
+import { seatEl, seatRect } from "./tablegl.js";
 // ---------- Sprüche ----------
 export function toggleEmotes(force) {
   const el = $("#emotes"), btn = $("#tSay"); if (!el) return;
@@ -35,37 +35,6 @@ export function say(p, text) {
   fx.bubble(text, new DOMRect(r.left, r.top - r.height * 0.75, r.width, r.height), "say", 2200);
 }
 // Bot-Spruch: nur wenn eingeschaltet, mit Wahrscheinlichkeit und eigener Abklingzeit
-// Wutmodus: sehr schneller Wurf, deutlich am Stapel vorbei und genau auf ein Gesicht gezielt → Ziel-Platz, sonst null
-export function rageTarget(d, e) {
-  const s = T.s;
-  if (s.cfg.rage === false || s.cur !== ME || s.pend || T.busy || T.paused || s.finished) return null;
-  const [ox, oy, ot] = d.pts[0], mx = e.clientX - ox, my = e.clientY - oy, v = Math.hypot(mx, my) / Math.max(8, e.timeStamp - ot);
-  if (v < (window.__rageV || 1.5) || Math.hypot(e.clientX - d.x, e.clientY - d.y) < 110) return null;   // __rageV: nur für Tests (langsamer Testbrowser)
-  const dir = Math.atan2(my, mx), off = r => { const a = Math.atan2(r.top + r.height / 2 - e.clientY, r.left + r.width / 2 - e.clientX) - dir; return Math.abs(Math.atan2(Math.sin(a), Math.cos(a))); };
-  const pile = fx.rectOf($("#discard")); if (pile && off(pile) < .35) return null;          // Richtung Stapel: normaler Wurf
-  let best = null, bestOff = .4;
-  for (let q = 0; q < T.n; q++) { if (q === ME || s.out[q]) continue; const r = seatRect(q); if (!r) continue; const o = off(r); if (o < bestOff) { best = q; bestOff = o; } }
-  return best;
-}
-// Wurf ins Gesicht: Karte fliegt wirbelnd zum Ziel, prallt ab und kommt zurück; Ziel erschrickt, Werfer bekommt 2 Strafkarten
-export async function rageFx(e) {
-  const t = T, ce = e.p === ME ? t.handEls.get(e.id) : null;
-  const src = e.p === ME ? (t.rageFrom || fx.rectOf(ce)) : cardRectAt(seatRect(e.p), 0.5); t.rageFrom = null;
-  const tr = seatRect(e.q); if (!src || !tr) return;
-  const w = src.width * .85, h = src.height * .85, face = { left: tr.left + tr.width / 2 - w / 2, top: tr.top + tr.height / 2 - h / 2, width: w, height: h };
-  if (ce) ce.style.visibility = "hidden";
-  if (e.p !== ME) botSay(e.p, BOT_SAY.rage, .8);
-  snd("rage", { p: e.p });
-  await fx.fly(faceHtml(e.id), src, face, { ms: fx.pace(330), rot: 720, arc: -20, pop: 1.25 });
-  if (T !== t) return;
-  snd("boom", { p: e.q, sub: "rage" }); fx.burst(tr, "#ff5a3d", 16, 1.6); fx.ring("#ff8a3d", tr, { size: 2.2, ms: 480 }); fx.shake(seatEl(e.q)); react(e.q, "ouch", 2000);
-  fx.bubble("Autsch!", tr, "red", 1200); if (e.q === ME) fx.edgeFlash("#ff4a1a", 700, .85); else botSay(e.q, BOT_SAY.ragehit, .6);
-  const back = ce && ce.isConnected ? fx.rectOf(ce) : cardRectAt(seatRect(e.p), 0.5);
-  await fx.fly(faceHtml(e.id), face, back, { ms: fx.pace(420), rot: -540, arc: -70, pop: 1.1 });
-  if (ce) ce.style.visibility = "";
-  if (T !== t) return;
-  fx.bubble("Wurf! +2 Strafe", seatRect(e.p), "red", 1400);
-}
 // Gesicht reagiert kurz: "ouch" (Schreck) oder "joy" (Freude)
 export function react(p, kind, ms = 1700) {
   const el = seatEl(p); if (!el) return;

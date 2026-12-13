@@ -32,7 +32,7 @@ export function eventFor(e, s, p) {
     case "draw": if (!sees(s, p, e.p)) out.ids = hide(e.ids || []); break;
     case "canplay": if (!sees(s, p, e.p)) delete out.id; break;
     case "give": out.given = e.given.map(g => ({ to: g.to, id: sees(s, p, e.p) || sees(s, p, g.to) ? g.id : null })); break;
-    default: break;                                   // play, start, clear, rage, offer, pick, end … sind offen sichtbar
+    default: break;                                   // play, start, clear, offer, pick, end … sind offen sichtbar
   }
   return out;
 }
@@ -52,7 +52,7 @@ export function seatView(s, p) {
     pend: pendFor(s.pend, p), offer: s.pend?.type === "pick" ? [...s.offer] : [],
     lastOpen: s.lastOpen ? { p: s.lastOpen.p } : null, armed: !!s.armed[p], out: [...s.out], outOrder: [...(s.outOrder || [])],
     trick: s.trick, fuses: s.fuses.map(f => f.left), countdown: s.countdown ? s.countdown.left : null,
-    miss: [...s.miss], anger: s.anger?.[p] || null,
+    miss: [...s.miss],
     finished: s.finished, winner: s.winner, ranking: s.ranking ? [...s.ranking] : null, endReason: s.endReason, winTeam: s.winTeam ?? null,
     stats: s.finished ? s.stats.map(x => ({ ...x })) : [{ ...s.stats[p] }],
     legal: s.finished ? [] : legal(s, p),

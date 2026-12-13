@@ -40,8 +40,10 @@ test("Keine Karten-ID landet bei jemandem, der sie nicht sehen darf (alle Modi, 
     const { s, ev: ev0 } = newGame({ ...cfg, snap: true }, sd);
     const check = (ev, before) => {
       for (let p = 0; p < n; p++) {
-        const ok = new Set([...s.hands[p], ...partnerHands(s, p), ...s.discard, ...s.offer, ...(before ? [...before.hands[p], ...before.partner[p], ...before.offer] : []), ...(s.finished ? s.cards.map(c => c.id) : [])]);
-        for (const e of ev) if (e.e === "rage") ok.add(e.id);                 // geworfene Karte ist für alle sichtbar
+        // before.discard: was vor dem Zug offen auf der Ablage lag, darf im Ereignis stehen – auch wenn im selben Zug neu gemischt wurde
+        const ok = new Set([...s.hands[p], ...partnerHands(s, p), ...s.discard, ...s.offer, ...(before ? [...before.hands[p], ...before.partner[p], ...before.offer, ...before.discard] : []), ...(s.finished ? s.cards.map(c => c.id) : [])]);
+        // die Ablage liegt offen: was ein Ereignis als Ablage zeigt (snap.top), ist öffentlich – auch wenn es danach neu gemischt wurde
+        for (const e of ev) for (const id of e.snap?.top || []) ok.add(id);
         const red = eventsFor(ev, s, p);
         for (const id of ids(red)) assert.ok(ok.has(id), `${k} ${n}sp: Sitz ${p} sieht fremde Karte ${id} in ${JSON.stringify(red.find(e => ids(e).includes(id))).slice(0, 300)}`);
         const v = seatView(s, p);
@@ -55,7 +57,7 @@ test("Keine Karten-ID landet bei jemandem, der sie nicht sehen darf (alle Modi, 
     };
     check(ev0, null);
     for (const a of done.log) {
-      const before = { hands: s.hands.map(h => [...h]), partner: s.hands.map((_, p) => partnerHands(s, p)), offer: [...s.offer] };
+      const before = { hands: s.hands.map(h => [...h]), partner: s.hands.map((_, p) => partnerHands(s, p)), offer: [...s.offer], discard: [...s.discard] };
       check(apply(s, a), before);
     }
     assert.equal(s.finished, done.finished); games++;

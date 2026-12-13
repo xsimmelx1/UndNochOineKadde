@@ -7,7 +7,7 @@
 // Ablauf: createRoom(...) → room.initial (Austeilen) · room.act(p, aktion, now) · room.tick(now) · room.nextAt()
 // Jede Antwort ist die Liste der Ereignisse; was ein Sitz davon sehen darf, liefert room.outFor(ev, p) (net.js).
 import { newGame, apply, legal, view, team, playable, snapshot } from "./game.js";
-import { decide, wantsCall, wantsCatch, wantsJump, wantsRage, stageOf } from "./bots.js";
+import { decide, wantsCall, wantsCatch, wantsJump, stageOf } from "./bots.js";
 import { makeRng } from "./rng.js";
 import { seatView, eventsFor } from "./net.js";
 
@@ -21,10 +21,6 @@ export function sanitize(s, p, a) {
   if (!a || typeof a !== "object" || typeof a.t !== "string" || !INT(p) || p < 0 || p >= s.hands.length) return null;
   if (a.t === "resign") return s.finished ? null : { t: "resign", p };
   if (s.finished || s.out[p]) return null;
-  if (a.t === "rage") {
-    if (s.cfg.rage === false || s.cur !== p || s.pend || !INT(a.q) || a.q === p || a.q < 0 || a.q >= s.hands.length || s.out[a.q] || !s.hands[p].includes(a.id)) return null;
-    return { t: "rage", p, q: a.q, id: a.id };
-  }
   const L = legal(s, p);
   switch (a.t) {
     case "play": case "jump": case "pick": {
@@ -130,8 +126,7 @@ export function createRoom({ cfg, seed, botSeed = seed, now = 0, turnTime = 0, t
     let v = view(s, p);
     if (v.hand.length === 2 && v.legal.some(a => a.t === "call") && wantsCall(v, rng, lv)) run({ t: "call", p }, now);   // still: erst beim Legen sichtbar (wie am Tisch)
     v = view(s, p);
-    const rage = s.cfg.rage === false ? null : wantsRage(v, rng, lv);
-    ev.push(...run(rage ? { ...rage, p } : { ...decide(v, rng, lv), p }, now));
+    ev.push(...run({ ...decide(v, rng, lv), p }, now));
     return ev;
   }
   function autoMove(p, now) {                                        // wie am Tisch: ruft nicht, prüft kein +4, behält Gezogenes

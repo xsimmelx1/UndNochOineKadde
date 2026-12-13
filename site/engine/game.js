@@ -19,7 +19,7 @@ export function newGame(cfg, seedHex) {
     pend: null, stack: null, trick: 0, fuses: [], armed: Array(n).fill(false), lastOpen: null,
     turn: 0, countdown: null, finished: false, winner: -1, ranking: null, endReason: "",
     log: [], stats: Array.from({ length: n }, () => ({ played: 0, specials: 0, drawn: 0, caught: 0, catches: 0, challengesWon: 0, challengesLost: 0, stackMax: 0, maxHand: 0, maxDraw: 0, calls: 0 })),
-    initial: null, snap: !!cfg.snap, anger: Array(n).fill(null), lastBy: -1,
+    initial: null, snap: !!cfg.snap,
     // Öffentliches Gedächtnis (je Sitz Bitmaske der Farben): wer bei Farbe X ziehen musste, hat X vermutlich nicht.
     // Das sieht jeder am Tisch – starke Bots dürfen es sich merken. Unsicher wird es durch Strafkarten und Tausch.
     miss: Array(n).fill(0),
@@ -59,10 +59,10 @@ function startDraftRound(s, ev, round) {
 }
 
 // ---------- Hilfen ----------
-export const TOP_N = 40;
+export const TOP_N = 6;                                            // so viele Ablagekarten zeigt der Tisch (ui PILE_N); 0.31–0.34: 40
 // Mit cfg.snap trägt jedes Ereignis den sichtbaren Tischzustand danach – die Oberfläche spielt Schritt für Schritt ab
 export function snapshot(s) {
-  // top: die obersten (bis zu 40) Karten der Ablage – der Tisch zeigt sie als wachsenden Haufen; discardN: alle gelegten
+  // top: die obersten Karten der Ablage (TOP_N); discardN: alle gelegten
   return { hands: s.hands.map(h => [...h]), top: s.discard.slice(-TOP_N), discardN: s.discard.length, color: s.color, dir: s.dir, cur: s.cur, drawN: s.draw.length,
     stack: s.stack ? s.stack.amount : 0, out: [...s.out], trick: s.trick, fuses: s.fuses.map(f => f.left), countdown: s.countdown ? s.countdown.left : null };
 }
@@ -102,9 +102,6 @@ function drawCards(s, ev, p, n, why) {
   s.stats[p].maxHand = Math.max(s.stats[p].maxHand, s.hands[p].length);
   ev.push({ e: "draw", p, ids, why });
   if (why !== "turn" && ids.length) s.miss[p] = 0;               // neue Karten unbekannter Farbe
-  // Wut (Wutmodus): wer auf einen Schlag 4+ Strafkarten bekommt, ist sauer auf den, der zuletzt gelegt hat
-  // cfg.rage === false: Wutmodus aus (gibt es nur in Eskalation); fehlt das Feld (alte Partien), gilt er wie früher
-  if (s.cfg.rage !== false && ids.length >= 4 && why !== "turn" && why !== "rage" && s.lastBy !== p) s.anger[p] = { n: ids.length, from: s.lastBy };
   if (s.lastOpen && s.lastOpen.p === p && s.hands[p].length !== 1) s.lastOpen = null;
   checkKnockout(s, ev, p);
   // Wie im Original: Reicht der Stapel auch nach dem Mischen nicht, endet die Partie sofort (Wertung nach Handpunkten).
@@ -271,8 +268,6 @@ export function apply(s, a) {
   // Ruf-Fenster schließt, sobald jemand anderes einen (erlaubten) Spielzug macht – abgelehnte Eingaben ändern nichts
   if (s.lastOpen && ["play", "draw", "keep", "challenge", "jump", "pick"].includes(a.t) && p !== s.lastOpen.p
     && legal(s, p).some(x => x.t === a.t && (x.id === undefined || x.id === a.id))) s.lastOpen = null;
-  const calm = ["play", "draw", "keep"].includes(a.t) && s.cur === p && !s.pend && s.anger?.[p];
-  if (calm) s.anger[p] = null;                                      // eigener Zug ohne Wurf: Wut verraucht
   switch (a.t) {
     case "call": {
       if (!canCall(s, p)) break;
@@ -311,18 +306,6 @@ export function apply(s, a) {
       break;
     }
     case "play": playCard(s, ev, p, a); break;
-    case "rage": {
-      // Wutmodus: Karte einem Mitspieler ins Gesicht geworfen – sie prallt ab und kommt zurück, dafür 2 Strafkarten.
-      // Nur am eigenen Zug ohne offene Entscheidung; der Zug geht danach normal weiter
-      const q = a.q;
-      if (s.cfg.rage === false || s.cur !== p || s.pend || s.out[p] || !s.hands[p].length) break;
-      if (!Number.isInteger(q) || q === p || q < 0 || q >= s.hands.length || s.out[q]) break;
-      const id = s.hands[p].includes(a.id) ? a.id : s.hands[p][0];
-      s.anger[p] = null; s.stats[p].rages = (s.stats[p].rages || 0) + 1;
-      ev.push({ e: "rage", p, q, id });
-      drawCards(s, ev, p, 2, "rage");
-      break;
-    }
     case "timeup": {
       // Partie-Uhr abgelaufen (Oberfläche): alle Hände aufdecken, nach Handpunkten werten – wird mitprotokolliert wie jeder Zug
       if (!s.cfg.matchTime) break;
@@ -466,7 +449,7 @@ function playCard(s, ev, p, a) {
   removeFromHand(s, p, a.id);
   s.discard.push(a.id);
   s.pend = null;
-  s.stats[p].played++; if (c.k !== "n") s.stats[p].specials++; s.lastBy = p;
+  s.stats[p].played++; if (c.k !== "n") s.stats[p].specials++;
   if (!isWild(c)) s.miss[p] &= ~(1 << c.c);                      // hatte diese Farbe also doch
   ev.push({ e: "play", p, id: a.id, auto: !!a.auto });
 
@@ -615,7 +598,7 @@ export function view(s, p) {
     pend: s.pend && s.pend.p === p ? s.pend : null, rules: R(s), teams: s.cfg.teams || null,
     team: q => team(s, q), next: (k = 1) => nextSeat(s, p, k), lastOpen: s.lastOpen ? { p: s.lastOpen.p } : null,
     offer: s.pend?.type === "pick" ? s.offer.map(id => s.cards[id]) : [], legal: legal(s, p),
-    canPlay: c => canPlay(s, p, c), drawLeft: s.draw.length, trick: s.trick, anger: s.anger?.[p] || null, miss: [...s.miss],
+    canPlay: c => canPlay(s, p, c), drawLeft: s.draw.length, trick: s.trick, miss: [...s.miss],
     // Teams: die Karten des Partners liegen offen – für beide Teams gleich
     partner: s.cfg.teams ? s.hands.map((_, q) => q).filter(q => q !== p && team(s, q) === team(s, p)).map(q => ({ p: q, hand: handCards(s, q) }))[0] || null : null,
   };

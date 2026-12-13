@@ -5,9 +5,9 @@ import { COLOR_NAMES, isWild, cardLabel, cardPoints } from "../engine/cards.js";
 import { BACK_SVG, PAL, shapeSvg, LOGO_SVG } from "./cardart.js";
 import * as fx from "./fx.js";
 import { faceSvg } from "./avatar.js";
-import { ME, HAND_K, THEMES, LAND, BOT_ICON, POS, kindOrder, discPose, PILE_N, PHRASES, EMOJI, GEAR_ICON, SMILE_ICON, T, act, tapCard, tapDraw, menu } from "./table.js";
+import { ME, HAND_K, THEMES, LAND, BOT_ICON, POS, kindOrder, discPose, PILE_N, PHRASES, EMOJI, GEAR_ICON, SMILE_ICON, T, tapCard, tapDraw, menu } from "./table.js";
 import { glWanted, initGl, syncGl, keyActivate, esc, isPartner, seatRect, cardW, faceHtml } from "./tablegl.js";
-import { toggleEmotes, sendEmote, say, rageTarget } from "./tablechat.js";
+import { toggleEmotes, sendEmote, say } from "./tablechat.js";
 // ---------- DOM ----------
 export const $ = sel => document.querySelector(sel);
 export function seatPos(p) { return POS[T.n][(p - ME + T.n) % T.n]; }    // eigener Platz immer vorne, die anderen reihum
@@ -83,11 +83,6 @@ export function buildDom() {
     const st = uiState(), fits = st.play.has(d.id) && !T.busy && !T.paused && !isWild(T.s.cards[d.id]);
     const thrown = e.type === "pointerup" && (dy < -cardW() * 1.1 || (vy < -.45 && dy < -24));
     T.swipeAt = performance.now();
-    const q = e.type === "pointerup" ? rageTarget(d, e) : null;
-    if (q != null) {                                         // Wutmodus: Wurf ins Gesicht statt auf den Stapel
-      T.rageFrom = fx.rectOf(d.el); d.el.classList.remove("held"); d.el.style.visibility = "hidden"; d.el.style.translate = d.el.style.rotate = "";
-      return act({ t: "rage", p: ME, q, id: d.id });
-    }
     if (thrown && fits) { d.el.classList.remove("held"); tapCard(d.id, true);
       setTimeout(() => { if (d.el.isConnected && d.el.style.visibility !== "hidden") settle(d.el); }, 1500); return; }
     settle(d.el);

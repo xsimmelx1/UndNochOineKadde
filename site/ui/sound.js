@@ -147,13 +147,12 @@ export const SOUNDS = [
   ["color", "Farbe gewählt", "nach Joker oder Farbwahl", [["0", "Rot"], ["1", "Gelb"], ["2", "Grün"], ["3", "Blau"]]],
   ["hit", "Strafkarten", "+2, +4 … muss gezogen werden; ungerade Zahlen zählen zur nächsthöheren Stufe", [["2", "+2", { n: 2 }], ["4", "+4", { n: 4 }], ["6", "+6", { n: 6 }], ["8", "+8", { n: 8 }],
     ["10", "+10", { n: 10 }], ["12", "+12 und mehr", { n: 12 }], ["stack", "gestapelt – der Stapel wächst"], ["punch", "Konter – Stapel prallt zurück"], ["me", "trifft dich", { p: 0 }]]],
-  ["boom", "Wucht", "harte Treffer", [["last", "allerletzte Karte"], ["pop", "Zündschnur platzt"], ["rage", "Wutwurf trifft"], ["time", "Zeit um"], ["deck", "Stapel leer"]]],
+  ["boom", "Wucht", "harte Treffer", [["last", "allerletzte Karte"], ["pop", "Zündschnur platzt"], ["time", "Zeit um"], ["deck", "Stapel leer"]]],
   ["last", "„Letzte!“", "ein Mitspieler ruft die letzte Karte"], ["callme", "Du rufst „Letzte!“", "dein Ruf (Standard: wie „Letzte!“)"],
   ["caught", "Erwischt", "Ruf vergessen und erwischt", [["me", "du wirst erwischt", { p: 0 }]]],
   ["challenge", "+4 geprüft", "Ergebnis der Prüfung (Standard: Erwischt-Klang, wenn es für dich gut ausgeht, sonst Strafkarten)", [["ok", "Bluff aufgeflogen", { good: true }], ["fail", "war erlaubt – Prüfer zieht", { good: false }]]],
   ["trick", "Falle schnappt zu", "Standard: still"], ["bonus", "Nochmal dran", "Farbdruck: Standard still"],
   ["swap", "Hände tauschen", "Handtausch, Halbteiler, Hände weiter (Standard: wie Mischen)", [["swap", "Handtausch"], ["give", "Halbteiler verteilt"], ["rotate", "alle Hände weiter"]]],
-  ["rage", "Wutwurf", "Karte wird geworfen (Standard: Austeilen + Richtung)"],
   ["out", "Raus!", "jemand scheidet aus – Standard: still"],
   ["say", "Spruch / Emoji", "am Tisch – Standard: still", [["me", "dein Spruch"]]],
   ["clock", "Uhr-Ticken", "letzte Sekunden", [["turn", "deine Zugzeit"], ["match", "Partie-Uhr (letzte 10 s)"]]],
@@ -253,7 +252,7 @@ export function preview(k, mode, o = {}) {
 const bare = o => ({ ...o, sub: undefined });
 const ALIAS = {
   lift: (c, o) => resolve(c, "deal", bare(o)), minute: (c, o) => resolve(c, "reverse", bare(o)), swap: (c, o) => resolve(c, "shuffle", bare(o)),
-  rage: (c, o) => { resolve(c, "deal", bare(o)); resolve(c, "reverse", bare(o)); }, callme: (c, o) => resolve(c, "last", bare(o)),
+  callme: (c, o) => resolve(c, "last", bare(o)),
   challenge: (c, o) => resolve(c, o.good ? "caught" : "hit", bare(o)),
 };
 // eingebauter Klang (bzw. der des Bezugs-Geräuschs)

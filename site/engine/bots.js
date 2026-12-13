@@ -7,15 +7,15 @@ import { cardPoints, drawValue, isWild } from "./cards.js";
 //  mem   wie gut sich der Bot merkt, wer bei welcher Farbe ziehen musste (öffentlich, das sieht jeder Mensch auch)
 //  dump  wirft teure Karten ab, wenn jemand fast fertig ist · hold4  hebt +4 zur Abwehr auf · smart  wählt Farbe/Startkarten überlegt
 //  act   Gewicht farbiger Aktionskarten
-//  call/catch/jump/challenge  Wahrscheinlichkeit für „Letzte!“-Ruf, Erwischen, Reinwerfen, +4-Prüfung · rage  Wutwurf · keep  behält gezogene Karte
+//  call/catch/jump/challenge  Wahrscheinlichkeit für „Letzte!“-Ruf, Erwischen, Reinwerfen, +4-Prüfung · keep  behält gezogene Karte
 export const STAGES = {
-  1: { act: 4, name: "Anfänger", rand: 1, noise: 2, danger: 7, mem: 0, dump: 0, hold4: 0, smart: 0, keep: .3, call: .6, catch: .3, jump: .2, challenge: .08, rage: .25 },
-  2: { act: 4, name: "Locker", rand: .6, noise: 3, danger: 7, mem: 0, dump: 0, hold4: 0, smart: 0, keep: .2, call: .68, catch: .4, jump: .3, challenge: .12, rage: .23 },
-  3: { act: 4, name: "Solide", rand: .3, noise: 2.5, danger: 7, mem: 0, dump: 0, hold4: 0, smart: 1, keep: .1, call: .77, catch: .5, jump: .4, challenge: .16, rage: .2 },
-  4: { act: 4, name: "Mittel", rand: 0, noise: 2, danger: 7, mem: 0, dump: 0, hold4: 0, smart: 1, keep: 0, call: .85, catch: .6, jump: .5, challenge: .2, rage: .18 },
-  5: { act: 6, name: "Geübt", rand: 0, noise: 1.2, danger: 10, mem: .5, dump: .5, hold4: 0, smart: 1, keep: 0, call: .9, catch: .7, jump: .62, challenge: .23, rage: .15 },
-  6: { act: 7, name: "Stark", rand: 0, noise: .8, danger: 12, mem: .8, dump: .8, hold4: 1, smart: 1, keep: 0, call: .95, catch: .8, jump: .75, challenge: .27, rage: .12 },
-  7: { act: 8, name: "Profi", rand: 0, noise: .5, danger: 14, mem: 1, dump: 1, hold4: 1, smart: 1, keep: 0, call: .98, catch: .9, jump: .85, challenge: .3, rage: .1 },
+  1: { act: 4, name: "Anfänger", rand: 1, noise: 2, danger: 7, mem: 0, dump: 0, hold4: 0, smart: 0, keep: .3, call: .6, catch: .3, jump: .2, challenge: .08 },
+  2: { act: 4, name: "Locker", rand: .6, noise: 3, danger: 7, mem: 0, dump: 0, hold4: 0, smart: 0, keep: .2, call: .68, catch: .4, jump: .3, challenge: .12 },
+  3: { act: 4, name: "Solide", rand: .3, noise: 2.5, danger: 7, mem: 0, dump: 0, hold4: 0, smart: 1, keep: .1, call: .77, catch: .5, jump: .4, challenge: .16 },
+  4: { act: 4, name: "Mittel", rand: 0, noise: 2, danger: 7, mem: 0, dump: 0, hold4: 0, smart: 1, keep: 0, call: .85, catch: .6, jump: .5, challenge: .2 },
+  5: { act: 6, name: "Geübt", rand: 0, noise: 1.2, danger: 10, mem: .5, dump: .5, hold4: 0, smart: 1, keep: 0, call: .9, catch: .7, jump: .62, challenge: .23 },
+  6: { act: 7, name: "Stark", rand: 0, noise: .8, danger: 12, mem: .8, dump: .8, hold4: 1, smart: 1, keep: 0, call: .95, catch: .8, jump: .75, challenge: .27 },
+  7: { act: 8, name: "Profi", rand: 0, noise: .5, danger: 14, mem: 1, dump: 1, hold4: 1, smart: 1, keep: 0, call: .98, catch: .9, jump: .85, challenge: .3 },
 };
 // alte Namen (gespeicherte Partien, Turnier, Tests): leicht = 1, mittel = 4, stark = 7
 const ALIAS = { leicht: 1, mittel: 4, stark: 7 };
@@ -123,18 +123,5 @@ export const wantsCatch = (v, rng, level) => rng.float() < prof(level).catch;
 export function wantsJump(v, rng, level) {
   const j = v.legal.find(a => a.t === "jump");
   return j && rng.float() < prof(level).jump ? { t: "jump", id: j.id } : null;
-}
-// Wutmodus: wer gerade RICHTIG viele Strafkarten auf einmal kassiert hat (ab 8), wirft an seinem nächsten Zug manchmal
-// eine Karte nach dem Verursacher (kostet ihn selbst 2 Karten – aus Wut, nicht aus Taktik; schwächere Bots sind hitzköpfiger).
-// Selten: 8–11 Karten halbe Neigung, ab 12 volle (+10 %). Kleinere Strafen (die Engine merkt sich ab 4) lassen Bots kalt.
-export const RAGE_MIN = 8;
-export function wantsRage(v, rng, level) {
-  if (!v.anger || v.anger.n < RAGE_MIN || v.pend || v.cur !== v.me || !v.hand.length) return null;
-  const p = v.anger.n >= 12 ? prof(level).rage + .1 : prof(level).rage * .5;
-  if (rng.float() >= p) return null;
-  const others = v.counts.map((_, q) => q).filter(q => q !== v.me && !v.out[q]);
-  if (!others.length) return null;
-  const q = others.includes(v.anger.from) ? v.anger.from : others[Math.floor(rng.float() * others.length)];
-  return { t: "rage", q, id: v.hand[Math.floor(rng.float() * v.hand.length)].id };
 }
 export { cardPoints };

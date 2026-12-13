@@ -63,7 +63,9 @@ export function topbar(mode = "app") {
 }
 export function bindGo(root) { root.querySelectorAll("[data-go]").forEach(b => b.onclick = () => go(b.dataset.go)); }
 export const pl = (n, one, many) => `${fmt(n)} ${n === 1 ? one : many}`;
-export function screen(html, cls = "") { const s = $("#screen"); s.className = cls; s.innerHTML = html; s.scrollTop = 0; if (!cls) pageLayout(s); bindGo(s); return s; }
+// Scrollposition VOR dem Austausch zurücksetzen: danach gesetzt, erzwang sie ein sofortiges Layout der neuen Seite – und
+// pageLayout() verschob gleich darauf alles wieder (zweites Layout)
+export function screen(html, cls = "") { const s = $("#screen"); s.scrollTop = 0; s.className = cls; s.innerHTML = html; if (!cls) pageLayout(s); bindGo(s); return s; }
 // Einheitlicher Aufbau aller Unterseiten: „Zurück“ + Titel in einer Kopfzeile; jeder Abschnitt (ab h3 bzw. weiterem h2)
 // in einer Papier-Karte. Elemente werden nur umgehängt (nicht neu erzeugt) – Verweise und Ereignisse bleiben gültig.
 export function pageLayout(s) {

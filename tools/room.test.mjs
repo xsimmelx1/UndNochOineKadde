@@ -34,7 +34,7 @@ test("Nur Bots: jede Partie läuft im Raum bis zum Ende, Zeitpunkte steigen, Nac
     const end = runRoom(room, { start: 1000 });
     assert.ok(room.state.finished, `${k} ${g}: beendet`);
     assert.ok(end >= 1000 + ROOM_TIMES.intro, "nichts vor der Startanzeige");
-    assert.ok(!room.state.log.some(a => a.t === "rage") || cfg.rage !== false, `${k}: Wutwurf nur in Eskalation`);
+    assert.ok(!room.state.log.some(a => a.t === "rage"), `${k}: kein Wutwurf (Wutmodus entfernt)`);
     replays(cfg, sd, room);
   }
 });

@@ -511,56 +511,20 @@ test("Partie-Uhr: Nachspielen mit timeup im Log ergibt dieselbe Wertung", () => 
   assert.equal(r.finished, true); assert.deepEqual(r.ranking, s.ranking);
 });
 
-test("Wutmodus: Wurf ins Gesicht – Karte bleibt, 2 Strafkarten, Zug geht weiter; fremder Zug/eigenes Gesicht wirkungslos; mit cfg.rage === false aus", async () => {
+test("Wutmodus ist entfernt: Wurf-Aktion wirkungslos, keine Wut im Zustand, Bots werfen nie – auch in Eskalation", async () => {
   const s = setup({ hands: [[N(0, 1), N(1, 2)], [N(3, 3)], [N(2, 2)], [N(3, 4)]], top: N(0, 5) });
-  const id = s.hands[0][1];
-  const ev = apply(s, { t: "rage", p: 0, q: 2, id });
-  assert.ok(ev.some(x => x.e === "rage" && x.q === 2 && x.id === id));
-  assert.equal(s.hands[0].length, 4); assert.ok(s.hands[0].includes(id)); assert.equal(s.cur, 0); assert.equal(s.pend, null);
-  apply(s, { t: "rage", p: 1, q: 0, id: s.hands[1][0] });                 // nicht am Zug
-  assert.equal(s.hands[1].length, 1);
-  apply(s, { t: "rage", p: 0, q: 0, id });                                 // auf sich selbst
-  assert.equal(s.hands[0].length, 4);
-  const t = setup({ hands: [[N(0, 1)], [N(3, 3)], [N(2, 2)], [N(3, 4)]], top: N(0, 5) });
-  apply(t, { t: "rage", p: 0, q: 1, id: t.hands[0][0] });                  // altes cfg ohne Feld: gilt wie früher (Nachspielen alter Partien)
-  assert.equal(t.hands[0].length, 3);
-  const u = setup({ hands: [[N(0, 1)], [N(3, 3)], [N(2, 2)], [N(3, 4)]], top: N(0, 5) }); u.cfg = { ...u.cfg, rage: false };
-  apply(u, { t: "rage", p: 0, q: 1, id: u.hands[0][0] });                  // außerhalb Eskalation: wirkungslos
-  assert.equal(u.hands[0].length, 1);
-});
-
-test("Wutmodus nur in Eskalation: buildConfig setzt cfg.rage, ohne Wut keine Wutwürfe der Bots", async () => {
+  const before = JSON.stringify(s.hands);
+  const ev = apply(s, { t: "rage", p: 0, q: 2, id: s.hands[0][1] });
+  assert.ok(!ev.some(x => x.e === "rage" || x.e === "draw"), "kein Wurf, keine Strafkarten");
+  assert.equal(JSON.stringify(s.hands), before); assert.equal(s.cur, 0);
+  assert.ok(!("anger" in s) && !("lastBy" in s));
   const { buildConfig, MODES } = await import("../site/engine/modes.js");
-  for (const k of Object.keys(MODES)) assert.equal(buildConfig(k).rage, k === "eskalation", k);
+  for (const k of Object.keys(MODES)) assert.ok(!("rage" in buildConfig(k)), k);
   const { playOut } = await import("../site/engine/runner.js");
-  let rages = 0;
-  for (let g = 0; g < 40; g++) {
-    const cfg = buildConfig("doppel", { players: [0, 1, 2, 3].map(p => ({ name: "B" + p, bot: "1" })) });
-    const { s } = playOut(cfg, String(g).padStart(64, "a"));
-    rages += s.log.filter(a => a.t === "rage").length; assert.ok(s.anger.every(x => x === null));
+  for (let g = 0; g < 30; g++) {
+    const { s } = playOut(buildConfig("eskalation", { players: [0, 1, 2, 3].map(p => ({ name: "B" + p, bot: "1" })) }), String(g).padStart(64, "c"));
+    assert.ok(!s.log.some(a => a.t === "rage"), "Bots werfen nicht");
   }
-  assert.equal(rages, 0);
-  let esk = 0;
-  for (let g = 0; g < 40; g++) { const { s } = playOut(buildConfig("eskalation", { players: [0, 1, 2, 3].map(p => ({ name: "B" + p, bot: "1" })) }), String(g).padStart(64, "b")); esk += s.log.filter(a => a.t === "rage").length; }
-  assert.ok(esk > 0, "in Eskalation werfen wütende Bots weiter");
-});
-
-test("Wutmodus: wer 4+ Karten kassiert, ist sauer auf den Leger – Bot wirft erst bei vielen Karten manchmal, Wut verraucht nach dem Zug", async () => {
-  const { wantsRage } = await import("../site/engine/bots.js");
-  const { view } = await import("../site/engine/game.js");
-  const s = setup({ hands: [[K("w4"), N(0, 1)], [N(3, 3), N(3, 6)], [N(2, 2)], [N(3, 4)]], top: N(0, 5) });
-  apply(s, { t: "play", p: 0, id: s.hands[0][0], color: 3 });
-  apply(s, { t: "draw", p: 1 });                                         // Spieler 1 nimmt die 4 (statt zu prüfen) und setzt aus
-  assert.equal(s.cur, 2);
-  assert.deepEqual(s.anger[1], { n: 4, from: 0 });
-  s.cur = 1; s.pend = null;                                                // Spieler 1 ist wieder dran
-  const always = { float: () => 0 };
-  assert.equal(wantsRage(view(s, 1), always, "mittel"), null, "4 Karten: Bot bleibt ruhig (Wurf erst ab 8)");
-  s.anger[1] = { n: 8, from: 0 };                                          // so, als wären es 8 gewesen
-  assert.deepEqual(wantsRage(view(s, 1), always, "mittel").q, 0);
-  assert.equal(wantsRage(view(s, 1), { float: () => .99 }, "mittel"), null);
-  apply(s, { t: "draw", p: 1 });
-  assert.equal(s.anger[1], null);
 });
 
 test("Öffentliches Gedächtnis: wer bei einer Farbe zieht, ist dafür markiert – bis er sie legt, Strafkarten bekommt oder tauscht", async () => {
@@ -597,17 +561,6 @@ test("Bot-Stufen: alte Namen bleiben gültig, Stufe 1 = alt „leicht“, 4 = �
   const ks = Object.keys(STAGES).map(Number);
   assert.deepEqual(ks, [1, 2, 3, 4, 5, 6, 7]);
   for (let k = 2; k <= 7; k++) for (const f of ["call", "catch", "jump", "challenge"]) assert.ok(STAGES[k][f] >= STAGES[k - 1][f], `${f} steigt mit der Stufe`);
-  for (let k = 2; k <= 7; k++) assert.ok(STAGES[k].rand <= STAGES[k - 1].rand && STAGES[k].rage <= STAGES[k - 1].rage);
+  for (let k = 2; k <= 7; k++) assert.ok(STAGES[k].rand <= STAGES[k - 1].rand);
 });
 
-test("Wutwurf der Bots: erst ab 8 Strafkarten auf einmal, 8–11 halb so oft, ab 12 wie früher (+10 %)", async () => {
-  const { wantsRage, RAGE_MIN } = await import("../site/engine/bots.js");
-  assert.equal(RAGE_MIN, 8);
-  const v = n => ({ anger: { n, from: 2 }, pend: null, cur: 0, me: 0, hand: [{ id: 5 }, { id: 9 }], counts: [2, 7, 7, 7], out: [false, false, false, false] });
-  const rng = x => ({ float: () => x });
-  for (const n of [4, 5, 7]) assert.equal(wantsRage(v(n), rng(0), "mittel"), null, `${n} Karten: nie`);
-  assert.equal(wantsRage(v(8), rng(.08), "mittel")?.q, 2, "8 Karten, Mittel (0,18 → 0,09): Wurf auf den Verursacher");
-  assert.equal(wantsRage(v(8), rng(.1), "mittel"), null, "8 Karten: nur halbe Neigung");
-  assert.equal(wantsRage(v(12), rng(.27), "mittel")?.t, "rage", "12 Karten: volle Neigung + 10 %");
-  assert.equal(wantsRage(v(12), rng(.29), "mittel"), null);
-});

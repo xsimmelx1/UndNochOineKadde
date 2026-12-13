@@ -396,7 +396,7 @@ export default {
   "· gesichert: {0}": "· secured: {0}", "Im Halbfinale raus": "Out in the semi-final", "Neues Turnier": "New tournament", "{0} spielen": "Play {0}", "den Gegner": "the opponent",
   "Kein Ton erkannt.": "No sound detected.", "Kein Mikrofon gefunden.": "No microphone found.", "(spielt nur {0} s)": "(plays only {0} s)", "eigene Datei: {0} · {1}": "own file: {0} · {1}",
   "Andere Datei": "Other file", "{0} angepasst": "{0} customised", "{0} eigene": "{0} own", "{0} aus": "{0} off", "Import fehlgeschlagen:": "Import failed:", "Import fehlgeschlagen: {0}": "Import failed: {0}",
-  "Wutwurf trifft": "Rage throw hits", "Speichern abgebrochen (Speicher voll?)": "Saving cancelled (storage full?)", "{0} zieht {1}": "{0} draws {1}", "· Partner": "· partner",
+  "Speichern abgebrochen (Speicher voll?)": "Saving cancelled (storage full?)", "{0} zieht {1}": "{0} draws {1}", "· Partner": "· partner",
   "Falle gestellt": "Trap set", "Countdown {0}": "Countdown {0}", "UNOK – UndNochOineKadde": "UNOK – UndNochOineKadde", "Kopiert.": "Copied.",
   "Raus aus Raum {0}": "Left room {0}", "Spieler gefunden": "Players found", "Partie läuft schon": "Game already running",
 };

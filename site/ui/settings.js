@@ -9,7 +9,7 @@ import { MIC, P, $, esc, topbar, screen, backLink, save, fsReq, fsApp, enterFs, 
 import { go } from "./app.js";
 import { locale, t, LANGS, setLang } from "./i18n.js";
 // ---------- Klänge anpassen ----------
-export const SFX_HIDDEN = new Set(["rage", "boom.rage"]);                 // Wutwurf: Überraschung in Eskalation, hier nicht aufgeführt
+export const SFX_HIDDEN = new Set();                                      // Klänge, die auf der Klänge-Seite nicht aufgeführt werden
 export const sfxOpen = new Set();
 // Gruppen der Klänge-Seite (was nicht genannt ist, landet unter „Weitere“)
 export const SFX_CATS = [["Karten legen & ziehen", ["card", "deal", "draw", "lift", "shuffle", "tick", "square"]],
@@ -153,7 +153,7 @@ export function settings() {
     <input type="file" id="file" accept="application/json,.json" hidden>
     <h3>Über UNOK</h3><p><b>Datenschutz:</b> UNOK sammelt keine Daten, hat keine Werbung und kein Tracking. Es gibt kein Konto. Der Spielstand bleibt im Speicher dieses Browsers bzw. dieser App.</p>
     <p><b>Lizenzen:</b> Eigener Code und eigene Grafik. Schrift „Fredoka“ unter SIL Open Font License 1.1. Klänge: Aufnahmen von Kenney (kenney.nl) unter CC0; die übrigen Soundpakete erzeugt UNOK selbst.</p><p><button class="btn ghost small" data-lic>Lizenztexte anzeigen</button></p>
-    <p class="note">UNOK – UndNochOineKadde · Version 0.34.1</p>`);
+    <p class="note">UNOK – UndNochOineKadde · Version 0.35.0</p>`);
   s.querySelector("[data-lic]").onclick = async () => {
     let txt = "";
     for (const f of ["assets/LIZENZEN.txt", "assets/fonts/OFL.txt"]) { try { txt += (await (await fetch(f)).text()) + "\n\n"; } catch { /* offline ohne Cache */ } }

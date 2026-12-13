@@ -8,7 +8,7 @@ import { faceSvg } from "./avatar.js";
 import { ME, ICON, SEAT_DEG, above, dropIn, DROP, fadeOut, liftOut, discPose, BOT_SAY, T, syncLink, full, challengeShow, renderOffer } from "./table.js";
 import { $, seatPos, renderSnap, sortHand } from "./tableview.js";
 import { syncGl, discTarget, esc, isPartner, seatEl, seatRect, cardSub, hitStep, slam, callFx, block, cardRectAt, faceHtml } from "./tablegl.js";
-import { toggleEmotes, rageFx, react, botSay } from "./tablechat.js";
+import { toggleEmotes, react, botSay } from "./tablechat.js";
 import { locale, t } from "./i18n.js";
 // ---------- Animation je Ereignis ----------
 // Vor dem Austeilen: alle Mitspieler kurz vorstellen (Bots offen markiert); Tippen überspringt
@@ -28,9 +28,9 @@ export function landFx(id, i = 0, sn = null) {
   if (!T) return;                                                 // Tisch wurde während des Flugs geschlossen
   const D = $("#discard"), c = T.s.cards[id];
   const col = isWild(c) ? "#ffffff" : (PAL[c.c] || PAL[0]).b, action = c.k !== "n", plus = drawValue(c), total = plus ? (sn?.stack || 0) + plus : 0;
-  // Aktionskarten: Druckwelle über den Tisch und Funken
-  if (action) fx.burst(fx.rectOf(D), col, 10 + Math.min(10, total), 1.3 + Math.min(.8, total * .06));
-  if (T.gl) { T.gl.ripple(col, { ...discPose(id), i }); if (action) T.gl.shock(col, { size: plus ? Math.min(13, 6 + total) : 7 }); return; }
+  // Aktionskarten: ein paar Funken; Druckwelle über den Tisch nur bei Ziehkarten (+2/+4) – weniger Effekte, flüssiger
+  if (action) fx.burst(fx.rectOf(D), col, 8, 1.3 + Math.min(.6, total * .05));
+  if (T.gl) { T.gl.ripple(col, { ...discPose(id), i }); if (plus) T.gl.shock(col, { size: Math.min(12, 6 + total) }); return; }
   fx.ring(col, fx.rectOf(D), { flat: true, size: action ? 2.8 : 1.9 });
   if (action) fx.wave(col, fx.rectOf(D));
   fx.pulse(D, action ? 1.14 : 1.07);
@@ -43,6 +43,7 @@ export function shuffleFx(ms) {
   return fx.riffle(P, ms);
 }
 export async function animate(e) {
+  window.__fkEv = e.e;                                             // für Ruckel-Messungen (tools/lagtest.mjs): welches Ereignis läuft
   const sn = e.snap, D = $("#discard"), P = $("#drawpile");
   const dr = () => fx.rectOf(D), pr = () => T?.gl ? T.gl.drawRect() : fx.rectOf(P.querySelector(".c"));   // 3D: Karte startet in Stapelgröße
   const handTarget = () => { const r = fx.rectOf($("#hand")); return r && cardRectAt(new DOMRect(r.left + r.width / 2 - 1, r.top + r.height / 2 - 1, 2, 2), 1.22); };
@@ -172,8 +173,8 @@ export async function animate(e) {
     }
     case "color": snd("color", { sub: String(e.color) });
       fx.stamp(`<div class="wheel" style="background:conic-gradient(${PAL.slice(0, 4).map((c, i) => `${c.b} ${i * 25}% ${(i + 1) * 25}%`).join(",")})"></div><b>${COLOR_NAMES[e.color]}!</b>`, dr(), { color: PAL[e.color].b, size: 140, spin: 540, ms: 1100 });
-      await fx.wait(300); if (!T) return; fx.wave(PAL[e.color].b, dr()); renderSnap(sn); fx.pulse($(".colorring"), 1.12); fx.burst(dr(), PAL[e.color].b, 22, 1.8);
-      T.gl?.shock(PAL[e.color].b, { size: 12, ms: 800 }); T.gl?.shock(PAL[e.color].b, { size: 7, ms: 700, delay: 140 }); fx.edgeFlash(PAL[e.color].b, 800, .45);
+      // (früher zusätzlich Riesenwelle, zwei Druckwellen, Randleuchten und 22 Funken – zusammen mit +4 viel zu viel)
+      await fx.wait(300); if (!T) return; renderSnap(sn); fx.pulse($(".colorring"), 1.12); fx.burst(dr(), PAL[e.color].b, 10, 1.5);
       await fx.wait(220); break;
     case "reverse": {
       snd("reverse"); renderSnap(sn);                               // Pfeile klappen in die neue Richtung um
@@ -182,7 +183,7 @@ export async function animate(e) {
       if (T.gl) T.gl.whirl(fx.dur(950));
       else if (dir && !matchMedia("(prefers-reduced-motion: reduce)").matches) dir.animate([{ opacity: 0.45, rotate: "0deg" }, { opacity: 1, offset: .3 }, { opacity: 0.45, rotate: `${sn.dir < 0 ? -360 : 360}deg` }], { duration: fx.dur(950), easing: "cubic-bezier(.2,.7,.3,1)" });
       fx.stamp(ICON.rev + "<b>Richtung!</b>", dr(), { color: col, size: 150, spin: 360, ms: 1050 });
-      fx.burst(dr(), col, 20, 2.2); setTimeout(() => fx.burst(dr(), "#fff", 12, 1.4), fx.dur(220));
+      fx.burst(dr(), col, 12, 2);
       await fx.wait(480); break;
     }
     case "skip": snd("skip", { p: e.p, sub: [e.n === 2 ? "2" : null, e.p === ME ? "me" : null] });
@@ -194,14 +195,13 @@ export async function animate(e) {
       // Feuerball „+n“ fliegt zum Platz und schlägt dort ein: Tisch bebt (je mehr Karten, desto stärker), Funken, Ring
       const big = e.n >= 4;
       const k = Math.min(e.n, 5), pen = Array.from({ length: k }, (_, i) => `<i style="--r:${((i - (k - 1) / 2) * 14).toFixed(1)}deg">${BACK_SVG}</i>`).join("");
-      fx.stamp(`<div class="pen">${pen}</div><span class="num">+${e.n}</span>`, dr(), { cls: "hot", size: big ? 200 : 170, to: seatRect(e.p), ms: 1000 }); T.gl?.shock("#ff7a1a", { size: big ? 9 : 6, ms: 520 });
+      fx.stamp(`<div class="pen">${pen}</div><span class="num">+${e.n}</span>`, dr(), { cls: "hot", size: big ? 200 : 170, to: seatRect(e.p), ms: 1000 });
       await fx.wait(620); if (!T) return;
-      fx.burst(seatRect(e.p), "#ff8a1a", big ? 22 : 16, big ? 1.9 : 1.5); fx.ring("#ffb52e", seatRect(e.p), { size: big ? 3 : 2.4, ms: 560 });
+      fx.burst(seatRect(e.p), "#ff8a1a", big ? 12 : 9, big ? 1.8 : 1.5); fx.ring("#ffb52e", seatRect(e.p), { size: big ? 3 : 2.4, ms: 560 });
       if (e.p === ME) fx.edgeFlash("#ff4a1a", big ? 900 : 700, big ? 1 : .75);
       fx.shake(seatEl(e.p)); react(e.p, "ouch", big ? 2200 : 1500); if (big) botSay(e.p, BOT_SAY.hit); break; }
     case "stack": renderSnap(sn); snd("hit", { sub: "stack" }); fx.pulse($("#stackbadge"), 1.3); await fx.wait(200); break;
     case "trick": snd("trick", { p: e.p }); fx.bubble(`Falle! +${e.extra}`, seatRect(e.p), "red"); await fx.wait(300); break;
-    case "rage": await rageFx(e); break;
     case "trickset": fx.bubble("Falle gestellt", dr(), "gold"); await fx.wait(250); break;
     case "fuse": fx.bubble("Zündschnur brennt", dr(), "gold"); await fx.wait(250); break;
     case "pop": snd("boom", { p: e.p, sub: "pop" }); fx.shake(seatEl(e.p)); react(e.p, "ouch", 2000); fx.burst(seatRect(e.p), "#ff6b3d", 18, 1.6); fx.bubble(`Bumm! +${2 * e.n}`, seatRect(e.p), "red", 1300); await fx.wait(450); break;

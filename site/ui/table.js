@@ -1,6 +1,7 @@
 // Der Spieltisch: verbindet Engine, Bots, Animationen und Eingaben. Sitz 0 ist immer der Mensch.
 // Teile: tableview.js (DOM, Zwischenstand), tablegl.js (3D-Anbindung), tablechat.js (Sprüche, Uhr), tableanim.js (Ereignis-Animationen).
 import { levelName } from "../engine/bots.js";
+import { TOP_N } from "../engine/game.js";
 import { localLink } from "../engine/link.js";
 import { createClient } from "../engine/client.js";
 import { COLOR_NAMES, isWild, cardLabel } from "../engine/cards.js";
@@ -54,7 +55,7 @@ export function liftOut(el) {
 }
 // Lage einer Karte auf der Ablage: eng um die Mitte, leicht zum Spieler hin, der sie gelegt hat (fest je Karte).
 // Nutzerwunsch: der Stapel bleibt klein – kein mit jeder Karte auseinanderdriftender Haufen mehr (war 0.31–0.34).
-export const PILE_N = 6;                                           // so viele Karten zeigt die Ablage höchstens
+export const PILE_N = TOP_N;                                       // so viele Karten zeigt die Ablage höchstens (= was der Server schickt)
 export function discPose(id) {
   const from = T?.discFrom.get(id), j1 = (((id * 53) % 23) - 11) / 11, j2 = (((id * 29) % 17) - 8) / 8, j3 = (((id * 37) % 49) - 24) / 24;
   if (from == null) return { ox: j1 * .06, oy: j2 * .05, rot: j3 * 20 };
@@ -69,7 +70,7 @@ export const PHRASES = ["Gut gespielt!", "Glück gehabt!", "Schnell!", "Danke!",
 export const EMOJI = ["😀", "😂", "😮", "😢", "😡", "👍", "🔥", "🙏"];
 export const BOT_SAY = {
   hit: ["Autsch!", "Na warte!", "Ernsthaft?", "😡", "😢"], caught: ["Mist!", "Oh nein!", "😮", "Vergessen…"],
-  catcher: ["Erwischt!", "Hab dich!", "😂"], rage: ["DA!", "Nimm das!", "😤", "Grrr!", "Verdient!"], ragehit: ["Hey!", "Aua!", "Spinnst du?", "😠"], win: ["Gut gespielt!", "Gewonnen!", "🔥", "😀"], challenged: ["Ertappt…", "😮", "Uff!"],
+  catcher: ["Erwischt!", "Hab dich!", "😂"], win: ["Gut gespielt!", "Gewonnen!", "🔥", "😀"], challenged: ["Ertappt…", "😮", "Uff!"],
 };
 export const REPLY = { "Gut gespielt!": ["Danke!", "👍", "Du auch!"], "Danke!": ["👍", "Gern!"], "Glück gehabt!": ["Können!", "😂", "Abwarten!"],
   "Schnell!": ["Ich denk noch!", "🙏", "Ja ja…"], "Gleich hab ich dich!": ["Abwarten!", "😂", "Träum weiter!"] };
