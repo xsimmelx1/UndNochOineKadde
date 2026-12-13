@@ -718,9 +718,10 @@ body[data-theme="nacht"] .wheel-x { background: #241a5c; }
   .seat.pos-left, .seat.pos-right { top: 26%; width: auto; min-width: 0; }
   .seat.pos-left { left: calc(3% + env(safe-area-inset-left, 0px)); } .seat.pos-right { right: calc(3% + env(safe-area-inset-right, 0px)); }
   /* gegenüber: Bild mittig, die Karten als Fächer dahinter (schauen links/rechts hervor) – vorher Bild links, Fächer rechts daneben */
-  .seat.pos-top { left: 50%; transform: translateX(-50%); grid-template-columns: auto; grid-template-areas: "av" "nm" "bd"; }
-  .seat.pos-top .avatar { z-index: 1; }
-  .seat.pos-top .fan { position: absolute; left: 50%; top: 4px; translate: -50% 0; margin: 0; z-index: 0; }   /* außerhalb des Rasters: Name bleibt direkt unter dem Bild */
+  /* gegenüber: Bild mittig, der Kartenfächer liegt davor (unter dem Namen) – wie bei den Nachbarn vor ihnen auf dem Tisch */
+  .seat.pos-top { left: 50%; transform: translateX(-50%); grid-template-columns: auto; grid-template-areas: "av" "nm" "fan" "bd"; }
+  .seat.pos-top .avatar, .seat.pos-top .nm { z-index: 1; }
+  .seat.pos-top .fan { grid-area: fan; align-self: start; justify-self: center; margin: -6px 0 calc(var(--ch) * -.24); scale: .58; transform-origin: 50% 0; z-index: 0; }   /* klein: Platz bis zum Ablagestapel */
   .seat.pos-left:not(.partner) .fan, .seat.pos-right:not(.partner) .fan { position: absolute; width: calc(var(--cw) * .9); height: calc(var(--ch) * .9); margin: 0; transform: none; }
 
   .seat.pos-left:not(.partner) .fan i, .seat.pos-right:not(.partner) .fan i { left: 0; top: 0; margin: 0; width: 100%; height: 100%; transform-origin: 50% 50%; border-radius: 6px; }

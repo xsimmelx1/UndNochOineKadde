@@ -986,7 +986,9 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
       const side = Math.abs(angle) > 40, a = angle * Math.PI / 180 * (side ? .97 : 1), ch = chairProto().clone(), cr = R + (side ? 3.9 : 4.2);
       ch.position.set(Math.sin(a) * cr, FLOOR, -Math.cos(a) * cr); ch.rotation.y = -a; ch.scale.setScalar(1.0); ch.updateMatrix(); scene.add(ch); groups.chairs.set(id, ch); refixShadows();
     }
-    const a = angle * Math.PI / 180, rad = RS * (Math.abs(angle) > 40 ? 0.84 : 0.7);
+    // gegenüber: Fächer weit vorn auf dem Tisch, das Bild dahinter – so verdeckt das Bild die Karten nicht (vorher standen sie
+    // hinter dem Kopf und nur zwei Zipfel schauten hervor; Nutzer: „sieht immer noch Mist aus“)
+    const a = angle * Math.PI / 180, rad = RS * (Math.abs(angle) > 40 ? 0.84 : id === "top" ? 0.3 : 0.7);
     g.position.set(Math.sin(a) * rad, 0, -Math.cos(a) * rad);
     // Blickrichtung: seitliche Spieler schauen quer über den Tisch (nicht zur Kamera), ihre Karten erscheinen schmal
     g.rotation.y = -a * (Math.abs(angle) > 40 ? 1.3 : 1);
@@ -995,7 +997,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
     const old = hand?.children[0]?.isInstancedMesh ? hand.children[0] : null, y0 = hand ? hand.position.y : 0;
     const oldMats = old ? Array.from({ length: old.count }, (_, i) => { const m = new THREE.Matrix4(); old.getMatrixAt(i, m); return m; }) : [];
     if (!hand) { hand = new THREE.Group(); g.add(hand); }
-    hand.rotation.set(HAND_TILT(isSide), -s * 2.5 * Math.PI / 180, 0); hand.position.set(SEAT_SHIFT[id] ?? 0, 0, 0); hand.scale.setScalar(isSide ? 1.5 : 1.45);
+    hand.rotation.set(HAND_TILT(isSide, id), -s * 2.5 * Math.PI / 180, 0); hand.position.set(SEAT_SHIFT[id] ?? 0, 0, 0); hand.scale.setScalar(isSide ? 1.5 : 1.45);
     if (old) { hand.remove(old); old.dispose(); }                  // Puffer des alten Fächers freigeben
     const { mats } = fanLocal(id, angle, n), show = mats.length, prev = fans.get(id);
     fans.set(id, { n: show, angle, pend: prev?.pend || 0 });
@@ -1029,7 +1031,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
     }
   }
   // Neigung der gehaltenen Hand (nach hinten gekippt; seitlich fast aufrecht)
-  function HAND_TILT(isSide) { return isSide ? -0.08 : -0.42; }
+  function HAND_TILT(isSide, id) { return isSide ? -0.08 : id === "top" ? -1.0 : -0.42; }   // gegenüber flacher: wirkt wie in der Hand gehalten
   // Lage jeder Karte eines Fächers mit n Karten (höchstens 12), bezogen auf die Hand-Gruppe des Platzes
   function fanLocal(id, angle, n) {
     // Gehaltener Fächer: Karten auf einem räumlichen Halbkreis (Enden näher am Spieler), in der Kartenebene leicht aufgefächert.
@@ -1043,7 +1045,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
     // eine Kartendicke weiter außen = obenauf. So schneiden sich die Karten nirgends.
     const dPhi = (isSide ? Math.min(4.2, 25 / Math.max(1, show - 1)) : Math.min(8, 52 / Math.max(1, show - 1))) * Math.PI / 180;
     const rho = step / dPhi, GAP = Math.max(0.028, CW * .5 * Math.sin(dPhi) + .012),   // stärker gedreht → weiter auseinander (sonst schneiden sich Nachbarn)
-      mats = [], tanT = Math.tan(HAND_TILT(isSide));
+      mats = [], tanT = Math.tan(HAND_TILT(isSide, id));
     for (let i = 0; i < show; i++) {
       const k = i - (show - 1) / 2, phi = k * dPhi, r = rho + (i - (show - 1) / 2) * GAP;
       const pivot = new THREE.Group(), z = Math.cos(phi) * r - rho;
@@ -1199,7 +1201,8 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
 
   // Platz eines Mitspielers (für Avatar und Fluganimationen) und Bildschirmpunkt eines Szenenpunkts
   // Avatar sitzt hinter seiner Kartenreihe: seitlich weiter außen, gegenüber mittig vor dem Fächer (die Karten schauen dahinter hervor)
-  const seatPoint = (id, up = 0.9) => { const ang = SEAT_ANGLE[id] ?? 0, a = ang * Math.PI / 180, side = Math.abs(ang) > 40, r = RS * (side ? 1.24 : 0.8);
+  const seatPoint = (id, up = 0.9) => { if (id === "top") up = 1.35;            // gegenüber etwas höher: über dem Fächer
+    const ang = SEAT_ANGLE[id] ?? 0, a = ang * Math.PI / 180, side = Math.abs(ang) > 40, r = RS * (side ? 1.24 : id === "top" ? 0.82 : 0.8);
     return new THREE.Vector3(Math.sin(a) * r, up, -Math.cos(a) * r); };
   function project(v) { const p = v.clone().project(camera), r = cRect(); return { x: r.left + (p.x + 1) / 2 * r.width, y: r.top + (1 - p.y) / 2 * r.height }; }
 

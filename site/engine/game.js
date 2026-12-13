@@ -309,6 +309,13 @@ export function apply(s, a) {
     case "timeup": {
       // Partie-Uhr abgelaufen (Oberfläche): alle Hände aufdecken, nach Handpunkten werten – wird mitprotokolliert wie jeder Zug
       if (!s.cfg.matchTime) break;
+      // Wer noch Karten ziehen müsste (offener +2/+4-Stapel – auch ein +4, das noch geprüft werden könnte), zieht sie vor der
+      // Wertung: sie zählen mit (Nutzerwunsch). Prüfen geht nach Zeitablauf nicht mehr.
+      if (s.stack?.amount > 0) {
+        const v = s.pend?.type === "stack" ? s.pend.p : s.cur, amount = s.stack.amount;
+        s.stack = null; s.pend = null;
+        drawCards(s, ev, v, amount, "stack");
+      }
       finish(s, ev, -1, "time");
       break;
     }

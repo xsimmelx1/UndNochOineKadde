@@ -493,6 +493,19 @@ test("Partie-Uhr: Zeitablauf wertet nach Handpunkten, nur mit matchTime", () => 
   assert.deepEqual(s.ranking, [2, 1, 3, 0]);             // 3 / 18 / 20 / 50 Punkte
 });
 
+test("Partie-Uhr: offener Zieh-Stapel wird vor der Wertung gezogen und zählt mit", () => {
+  // Sitz 0 legt +2 auf Sitz 1 (der nur 1 Punkt hätte) – dann läuft die Zeit ab, bevor Sitz 1 zieht
+  const s = setup({ rules: { stack2: true }, hands: [[K("d2", 0), N(1, 3)], [N(0, 1)], [N(2, 4), N(2, 5)], [N(3, 6), N(3, 7)]], top: N(0, 5) });
+  s.cfg = { ...s.cfg, matchTime: 180 };
+  apply(s, { t: "play", p: 0, id: s.hands[0][0] });
+  assert.equal(s.stack?.amount, 2); assert.equal(s.cur, 1);
+  const before = s.hands[1].length, ev = apply(s, { t: "timeup" });
+  assert.equal(s.finished, true); assert.equal(s.endReason, "time");
+  assert.equal(s.hands[1].length, before + 2, "die 2 Strafkarten liegen auf der Hand");
+  assert.ok(ev.some(e => e.e === "draw" && e.p === 1 && e.ids.length === 2) && ev.at(-1).e === "end", "erst ziehen, dann Wertung");
+  assert.equal(s.stack, null);
+});
+
 test("Partie-Uhr im Team: das bessere Teammitglied entscheidet", () => {
   const s = setup({ teams: "gegenueber", hands: [[K("w")], [N(0, 9), N(1, 9)], [N(0, 1)], [K("skip", 0)]], top: N(0, 5) });
   s.cfg = { ...s.cfg, matchTime: 180 };
