@@ -5,7 +5,7 @@ import { cardSvg, BACK_SVG, PAL } from "./cardart.js";
 import * as fx from "./fx.js";
 import { play as snd } from "./sound.js";
 import { faceSvg } from "./avatar.js";
-import { ME, ICON, SEAT_DEG, above, dropIn, DROP, fadeOut, liftOut, discPose, absOf, BOT_SAY, T, syncLink, full, challengeShow, renderOffer } from "./table.js";
+import { ME, ICON, SEAT_DEG, above, dropIn, DROP, fadeOut, liftOut, discPose, BOT_SAY, T, syncLink, full, challengeShow, renderOffer } from "./table.js";
 import { $, seatPos, renderSnap, sortHand } from "./tableview.js";
 import { syncGl, discTarget, esc, isPartner, seatEl, seatRect, cardSub, hitStep, slam, callFx, block, cardRectAt, faceHtml } from "./tablegl.js";
 import { toggleEmotes, rageFx, react, botSay } from "./tablechat.js";
@@ -30,7 +30,7 @@ export function landFx(id, i = 0, sn = null) {
   const col = isWild(c) ? "#ffffff" : (PAL[c.c] || PAL[0]).b, action = c.k !== "n", plus = drawValue(c), total = plus ? (sn?.stack || 0) + plus : 0;
   // Aktionskarten: Druckwelle über den Tisch und Funken
   if (action) fx.burst(fx.rectOf(D), col, 10 + Math.min(10, total), 1.3 + Math.min(.8, total * .06));
-  if (T.gl) { T.gl.ripple(col, { ...discPose(id, sn ? absOf(sn, id) : 0), i }); if (action) T.gl.shock(col, { size: plus ? Math.min(13, 6 + total) : 7 }); return; }
+  if (T.gl) { T.gl.ripple(col, { ...discPose(id), i }); if (action) T.gl.shock(col, { size: plus ? Math.min(13, 6 + total) : 7 }); return; }
   fx.ring(col, fx.rectOf(D), { flat: true, size: action ? 2.8 : 1.9 });
   if (action) fx.wave(col, fx.rectOf(D));
   fx.pulse(D, action ? 1.14 : 1.07);
@@ -89,7 +89,7 @@ export async function animate(e) {
       break;
     }
     case "start":
-      if (T.gl) await T.gl.fly({ pile: true }, { disc: { ...discPose(e.card, absOf(sn, e.card)), i: Math.max(0, sn.top.lastIndexOf(e.card)) } }, T.s.cards[e.card], fx.dur(460), { keep: true });
+      if (T.gl) await T.gl.fly({ pile: true }, { disc: { ...discPose(e.card), i: Math.max(0, sn.top.lastIndexOf(e.card)) } }, T.s.cards[e.card], fx.dur(460), { keep: true });
       else await fx.fly(BACK_SVG, pr(), discTarget(e.card), { ms: 420, rot: discPose(e.card).rot, flipTo: faceHtml(e.card), lay: fx.TILT });
       snd("card", cardSub(e.card)); if (T) { T.dealing = false; T.clockOn = !!T.cfg.matchTime; syncLink(); } break;
     case "play": case "jump": {
@@ -106,13 +106,13 @@ export async function animate(e) {
       const last = !sn.hands[e.p].length, heavy = last ? 1 : drawValue(T.s.cards[e.id]) >= 4 ? .7 : 0;
       const ms = (el ? 330 : 370) * (last ? 1.6 : heavy ? 1.35 : 1);   // schwere Karten: holen aus, hängen kurz, fallen dann
       // Ton und Aufprall dann, wenn die Karte sichtbar aufsetzt – nicht erst, wenn der Flug ganz ausgeglitten ist
-      let landed = false; const impact = () => { if (landed || !T) return; landed = true; if (last) slam(e.id, at, e.p, absOf(sn, e.id)); else { snd("card", cardSub(e.id, e.p)); landFx(e.id, at, sn); } };
+      let landed = false; const impact = () => { if (landed || !T) return; landed = true; if (last) slam(e.id, at, e.p); else { snd("card", cardSub(e.id, e.p)); landFx(e.id, at, sn); } };
       if (S) {
         // 3D-Tisch: die Karte fliegt in der Szene aus der Hand bzw. dem Fächer genau an ihren späteren Platz auf der Ablage
         const fan = e.p !== ME && T.glSeat[e.p] > 0, pos = seatPos(e.p);
         if (fan) { const show = Math.min(sn.hands[e.p].length, 12); T.glSeat[e.p] = show; S.setSeat(pos, T.glAngle[pos] ?? 0, show); }
         let src = from; if (el) { await liftOut(el); if (!T) return; src = fx.rectOf(el); }
-        await S.fly(el ? { rect: src } : fan ? { seat: pos } : pel ? { rect: from } : { rect: from, back: true }, { disc: { ...discPose(e.id, absOf(sn, e.id)), i: at } }, T.s.cards[e.id], fx.dur(ms), { keep: true, lift: last ? (el ? 1.15 : 1.6) : 1, heavy, onHit: impact, onStart: () => { fadeOut(el); leave(); } });
+        await S.fly(el ? { rect: src } : fan ? { seat: pos } : pel ? { rect: from } : { rect: from, back: true }, { disc: { ...discPose(e.id), i: at } }, T.s.cards[e.id], fx.dur(ms), { keep: true, lift: last ? (el ? 1.15 : 1.6) : 1, heavy, onHit: impact, onStart: () => { fadeOut(el); leave(); } });
       }
       // eigene Karte: kommt groß zur Kamera und klappt dann flach auf den Stapel
       else { setTimeout(impact, fx.dur(ms * .72));                   // flacher Tisch: Karte setzt bei gut 70 % der Flugzeit auf

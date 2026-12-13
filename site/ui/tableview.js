@@ -5,7 +5,7 @@ import { COLOR_NAMES, isWild, cardLabel, cardPoints } from "../engine/cards.js";
 import { BACK_SVG, PAL, shapeSvg, LOGO_SVG } from "./cardart.js";
 import * as fx from "./fx.js";
 import { faceSvg } from "./avatar.js";
-import { ME, HAND_K, THEMES, LAND, BOT_ICON, POS, kindOrder, discPose, PHRASES, EMOJI, GEAR_ICON, SMILE_ICON, T, act, tapCard, tapDraw, menu } from "./table.js";
+import { ME, HAND_K, THEMES, LAND, BOT_ICON, POS, kindOrder, discPose, PILE_N, PHRASES, EMOJI, GEAR_ICON, SMILE_ICON, T, act, tapCard, tapDraw, menu } from "./table.js";
 import { glWanted, initGl, syncGl, keyActivate, esc, isPartner, seatRect, cardW, faceHtml } from "./tablegl.js";
 import { toggleEmotes, sendEmote, say, rageTarget } from "./tablechat.js";
 // ---------- DOM ----------
@@ -151,7 +151,7 @@ export function renderSnap(sn) {
   // Ablage: die obersten Karten leicht verdreht
   // Ablage, Farbschild und Extras nur bei echter Änderung neu bauen: jedes Neusetzen (große SVGs) kostet eine Stilberechnung
   // der ganzen Seite, die die folgenden Messungen (Hand, 3D-Anker) sonst sofort erzwingen – das waren die Hänger nach jedem Zug
-  const d = $("#discard"), top6 = sn.top.slice(-6), dk = top6.join(",");          // flacher Tisch: nur die obersten 6
+  const d = $("#discard"), top6 = sn.top.slice(-PILE_N), dk = top6.join(",");          // flacher Tisch: nur die obersten 6
   if (d.dataset.k !== dk) d.dataset.k = dk, d.innerHTML = top6.map((id, i) => { const last = i === top6.length - 1, { ox, oy, rot } = discPose(id);
     return `<div class="c" style="transform:translate(${(ox * 100).toFixed(1)}%,${(oy * 100).toFixed(1)}%) rotate(${rot.toFixed(1)}deg)${last ? "" : ";filter:brightness(.88)"}">${faceHtml(id)}</div>`; }).join("");
   const dp = $("#drawpile"); dp.querySelector(".n").textContent = sn.drawN;

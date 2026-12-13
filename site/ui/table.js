@@ -52,19 +52,17 @@ export function liftOut(el) {
   const up = -el.getBoundingClientRect().height * LIFT;
   return el.animate([{ transform: "translateY(0)" }, { transform: `translateY(${up}px)` }], { duration: fx.dur(90), easing: "ease-out", composite: "add", fill: "forwards" }).finished.catch(() => { });
 }
-// k: wievielte gelegte Karte (absolut) – je größer der Haufen, desto weiter landen die Karten auseinander und desto
-// wilder liegen sie verdreht (der Haufen driftet auseinander). Ohne k: wie früher eng (flacher Tisch).
-export function discPose(id, k = 0) {
-  const from = T?.discFrom.get(id), j1 = (((id * 53) % 23) - 11) / 11, j2 = (((id * 29) % 17) - 8) / 8, j3 = (((id * 37) % 49) - 24) / 24, j4 = (((id * 61 + k * 7) % 31) - 15) / 15;
-  const f = 1 + Math.min(2.4, Math.sqrt(k) * .34), wild = Math.min(50, Math.sqrt(k) * 7) * j4;
-  if (from == null) return { ox: j1 * .06 * f, oy: j2 * .05 * f, rot: j3 * 20 + wild };
+// Lage einer Karte auf der Ablage: eng um die Mitte, leicht zum Spieler hin, der sie gelegt hat (fest je Karte).
+// Nutzerwunsch: der Stapel bleibt klein – kein mit jeder Karte auseinanderdriftender Haufen mehr (war 0.31–0.34).
+export const PILE_N = 6;                                           // so viele Karten zeigt die Ablage höchstens
+export function discPose(id) {
+  const from = T?.discFrom.get(id), j1 = (((id * 53) % 23) - 11) / 11, j2 = (((id * 29) % 17) - 8) / 8, j3 = (((id * 37) % 49) - 24) / 24;
+  if (from == null) return { ox: j1 * .06, oy: j2 * .05, rot: j3 * 20 };
   const a = from * Math.PI / 180;
   let w = from - 180; while (w > 180) w -= 360; while (w <= -180) w += 360;   // Drehung, mit der die Karte genau zum Spieler zeigen würde
   if (w === -180) w = j3 < 0 ? -180 : 180;
-  return { ox: (Math.sin(a) * .11 + j1 * .04) * f, oy: (-Math.cos(a) * .08 + j2 * .03) * f, rot: Math.max(-34, Math.min(34, w * .22)) + j3 * 9 + wild };
+  return { ox: Math.sin(a) * .11 + j1 * .04, oy: -Math.cos(a) * .08 + j2 * .03, rot: Math.max(-34, Math.min(34, w * .22)) + j3 * 9 };
 }
-// absolute Nummer einer Karte auf der Ablage (sn.top sind nur die obersten)
-export const absOf = (sn, id) => (sn.discardN ?? sn.top.length) - sn.top.length + Math.max(0, sn.top.lastIndexOf(id));
 // Sprüche & Emojis am Tisch (wie im Original mit 10 s Abklingzeit). Bots reagieren gelegentlich – reine Zierde, ohne Einfluss aufs Spiel.
 export const EMOTE_CD = 10000;
 export const PHRASES = ["Gut gespielt!", "Glück gehabt!", "Schnell!", "Danke!", "Uff!", "Haha!", "Oh nein!", "Gleich hab ich dich!"];

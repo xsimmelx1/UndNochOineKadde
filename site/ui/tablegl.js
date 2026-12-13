@@ -4,7 +4,7 @@ import { isWild, buildDeck } from "../engine/cards.js";
 import { cardSvg, PAL } from "./cardart.js";
 import * as fx from "./fx.js";
 import { play as snd } from "./sound.js";
-import { ME, THEMES, LAND, discPose, absOf, T } from "./table.js";
+import { ME, THEMES, LAND, discPose, PILE_N, T } from "./table.js";
 import { $, seatPos, themeOf, renderSnap, uiState } from "./tableview.js";
 // ---------- 3D-Tisch (three.js) ----------
 // Tisch, Ablage, Ziehstapel, Mitspieler-Karten, Richtungsring und Zeiger zeichnet die Szene. Die HTML-Elemente bleiben
@@ -73,10 +73,10 @@ export function syncGl(sn) {
     const show = isPartner(p) || sn.out[p] || el?.classList.contains("revealed") ? 0 : Math.min(sn.hands[p].length, 12);
     if (T.glSeat[p] !== show) { T.glSeat[p] = show; S.setSeat(pos, T.glAngle[pos] ?? 0, show); }
   }
-  const key = sn.top.join(",");
+  const top = sn.top.slice(-PILE_N), key = top.join(",");        // nur die obersten Karten – der Stapel wächst nicht weiter
   if (key !== T.glTop) {
     T.glTop = key;
-    S.setDiscard(sn.top.map(id => ({ card: s.cards[id], ...discPose(id, absOf(sn, id)) })));
+    S.setDiscard(top.map(id => ({ card: s.cards[id], ...discPose(id) })));
   }
   if (T.glDraw !== sn.drawN) { T.glDraw = sn.drawN; S.setDraw(sn.drawN); }
   S.setRing(sn.top.length > 0);
@@ -120,14 +120,14 @@ export const seatRect = p => fx.rectOf(seatEl(p));
 // Unterklänge fürs Legen: Kartenart, dann „eigene Karte“; Strafkarten nach Stufe (+2 … +12 und mehr)
 export const cardSub = (id, p) => ({ p, sub: [T?.s.cards[id]?.k, p === ME ? "me" : null] });
 export const hitStep = n => String(n <= 2 ? 2 : n <= 4 ? 4 : n <= 6 ? 6 : n <= 8 ? 8 : n <= 10 ? 10 : 12);
-export function slam(id, i, p, k = 0) {
+export function slam(id, i, p) {
   const c = T.s.cards[id], col = isWild(c) ? "#ffc23d" : (PAL[c.c] || PAL[0]).b, r = fx.rectOf($("#discard"));
   T.slammed = true; snd("boom", { p, sub: "last" }); snd("card", cardSub(id, p));
   if (T.gl) T.gl.quake(.16, 850); else fx.quake($(".table"), 9, 650);   // allerletzte Karte: der Tisch bebt
   fx.pulse(seatEl(p), 1.2);
   fx.burst(r, col, 28, 2.6); fx.burst(r, "#ffc23d", 20, 1.8); fx.ring(col, r, { size: 4, ms: 800, flat: true }); fx.wave(col, r); fx.edgeFlash("#ffd34d", 900, .7);
   if (r) fx.confetti({ n: 90, x: r.left + r.width / 2, y: r.top + r.height / 2 });
-  if (T.gl) { T.gl.ripple(col, { ...discPose(id, k), i }); T.gl.flash(900, .7); T.gl.shock(col, { size: 14, ms: 900 }); T.gl.shock("#ffc23d", { size: 10, ms: 800, delay: 120 }); T.gl.shock("#ffffff", { size: 6, ms: 650, delay: 240 }); }
+  if (T.gl) { T.gl.ripple(col, { ...discPose(id), i }); T.gl.flash(900, .7); T.gl.shock(col, { size: 14, ms: 900 }); T.gl.shock("#ffc23d", { size: 10, ms: 800, delay: 120 }); T.gl.shock("#ffffff", { size: 6, ms: 650, delay: 240 }); }
 }
 // „Letzte!“ wie im Original groß: Ruf springt in der Tischmitte auf und fliegt zum Rufer, dort Funken und Ring
 export function callFx(p) {
