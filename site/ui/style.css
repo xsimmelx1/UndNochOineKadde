@@ -1311,6 +1311,7 @@ p.ok { color: #3ad06a; } p.bad { color: #ff6b6b; }
   #screen.lobbyscr:has(.lb2) { display: flex; flex-direction: column; }
   .lobby.lb2 { flex: 1; min-height: 100%; }
   .lb2 .mode { width: min(46vw, 230px); }
+  .lb2 .modes { padding-top: 16px; }                     /* gewählte Karte ist angehoben – oben nicht abschneiden */
   .lb2 .tiles { margin-top: auto; }
 }
 .playbox .play { color: #fff; text-shadow: 0 2px 0 #0b6b3f, 0 0 2px #0b6b3f; }
@@ -1342,6 +1343,43 @@ p.ok { color: #3ad06a; } p.bad { color: #ff6b6b; }
 @media (orientation: landscape) and (max-height: 380px) {
   .lb2:has(> .resume) .pb-head { display: none; }
   .lb2:has(> .resume) .playbox .play { min-height: 40px; padding: 8px; margin-top: 4px; }
+}
+/* Modus-Namen passen sich der Kartenbreite an (Container-Einheit) – vorher wurden sie auf flachen Handys abgeschnitten */
+.lb2 .mode { container-type: inline-size; }
+.lb2 .mode b { font-size: clamp(11px, 13.5cqi, 21px); white-space: nowrap; max-width: 100%; }
+.lb2 .mode b.long { font-size: clamp(10px, 10.5cqi, 16px); white-space: normal; }
+/* quer: Kartenreihe läuft rechts weich aus statt hart abgeschnitten – zeigt zugleich, dass man wischen kann */
+@media (orientation: landscape) {
+  .lb2 .modes { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 34px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 34px), transparent); }
+}
+/* 0.41.1 Handy quer (Nutzer: „gequetscht“): Kopfzeile, Leiste und Geschenk-Spalte schlanker – die Höhe geht an Karten und Spielen-Box */
+@media (orientation: landscape) and (max-height: 430px) {
+  body:not(.tablemode) #topbar { min-height: 0; padding-top: calc(5px + var(--safe-t)); padding-bottom: 3px; }
+  body:not(.tablemode) #topbar .icon-btn { width: 36px; height: 36px; }
+  body:not(.tablemode) #topbar .mechip .avatar { width: 30px; height: 30px; }
+  .lobby.lb2 { gap: 6px 14px; padding-top: 6px; }
+  /* Geschenke: schmale Spalte, Abzeichen dürfen überstehen (nicht mehr abgeschnitten) */
+  .lb2 .gifts { width: 66px; gap: 10px; overflow: visible; padding-top: 4px; }
+  .lb2 .gift { padding: 7px 2px 6px; border-radius: 14px; }
+  .lb2 .gift svg { width: 20px; height: 20px; } .lb2 .gift b { font-size: 10.5px; }
+  .lb2 .gift .dot, .lb2 .gift .cnt { top: -8px; right: -8px; font-size: 10px; padding: 2px 5px; }
+  /* Leiste: Symbol und Beschriftung nebeneinander – halb so hoch */
+  .lobby .tiles { padding: 4px 10px; }
+  .lobby .tile { flex-direction: row; gap: 7px; font-size: 12.5px; }
+  .lobby .tile svg { width: 30px; height: 30px; padding: 5px; }
+  .lb2 .modes { padding: 8px 26px 8px 10px; }               /* links Platz für die vergrößerte gewählte Karte */
+  .lb2 .mode { max-height: none; height: 92%; }
+}
+@media (orientation: landscape) and (max-height: 340px) {
+  .lb2 .gift b { display: none; }                         /* nur Symbol (Name steht im aria-label) */
+  .lb2 .gifts { width: 46px; gap: 12px; }
+  .lb2 .gift { padding: 9px 2px; }
+  .lb2 .pb-head { display: none; }                       /* gewählte Spielart ist auf der Karte markiert */
+  .lb2 .playbox { padding: 8px 10px; gap: 6px; }
+  .lb2 .playbox .play { min-height: 40px; font-size: 19px; padding: 6px; }
+  .lb2 .stake { padding: 3px 2px; } .lb2 .stake b { font-size: 15px; }
+  .lb2 .pb-alt .btn { min-height: 30px; }
+  .lobby .tile svg { width: 26px; height: 26px; padding: 4px; }
 }
 /* Sofortige Rückmeldung beim Antippen im Menü (Kacheln, Einsatz, Geschenke, Kopfzeile): der Druck ist sichtbar, bevor die
    nächste Seite steht – vorher reagierten diese Flächen erst mit dem Seitenwechsel und wirkten träge */
