@@ -235,6 +235,6 @@ export function confetti({ n = 140, x = innerWidth / 2, y = innerHeight * 0.35, 
 }
 
 export function toast(text, ms = 2600) {
-  const el = document.createElement("div"); el.className = "toast"; el.textContent = text;
+  const el = document.createElement("div"); el.className = "toast"; el.setAttribute("role", "status"); el.textContent = text;
   document.body.appendChild(el); setTimeout(() => el.remove(), ms);
 }

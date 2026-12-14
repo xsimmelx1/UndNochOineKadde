@@ -9,6 +9,10 @@ import { PUZZLES } from "../engine/puzzle.js";
 import { newQuests, questOf, QUEST_SLOTS } from "../engine/quests.js";
 import { COSMETICS, LOOK_DEFAULT, FACES, SHOP_IDS } from "../engine/cosmetics.js";
 import { PACK_KEYS } from "./soundpacks.js";
+// Einzelne Schlüssel lesen/schreiben – nie werfen (Speicher gesperrt, z. B. „alle Cookies blockieren“, oder voll)
+export const lsGet = k => { try { return localStorage.getItem(k); } catch { return null; } };
+export const lsSet = (k, v) => { try { localStorage.setItem(k, v); return true; } catch { return false; } };
+export const lsDel = k => { try { localStorage.removeItem(k); } catch { /* egal */ } };
 import { curLang } from "./i18n.js";
 
 const KEY = "fk:profil";

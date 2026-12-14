@@ -15,6 +15,7 @@ export const QUICK_HOUSE = { stack: true };
 import { QUICK_STAKES, QUICK_MODES } from "../site/engine/economy.js";
 import { randomHex } from "../site/engine/rng.js";
 import { MIN_PROTOCOL } from "./hub.js";
+import { PROTOCOL } from "../site/engine/remote.js";
 
 // wait: höchstens so lange auf Menschen warten (Nutzer: „will nicht ewig warten“ – vorher 15 s); „now“ startet sofort
 export const QUICK = { size: 4, wait: 5e3, modes: QUICK_MODES, maxConns: 300, idle: 10e3 };
@@ -50,10 +51,13 @@ export function createMatcher(env) {
 
   return {
     async message(c, m) {
+      // eine Suche braucht nur wenige Nachrichten (find, now, cancel) – Dauerfeuer kostet nur Anfragen
+      if ((c.msgs = (c.msgs || 0) + 1) > 12) { c.meta = {}; return c.close(4008, "zu viele Nachrichten"); }
       if (!m || typeof m !== "object") return;
       if (m.t === "find") {
         if (c.meta?.key || c.meta?.forming || c.meta?.matched) return;          // sucht schon
         if (!(+m.v >= MIN_PROTOCOL)) { c.send({ t: "err", why: "Update" }); return c.close(4006, "App zu alt"); }
+        if (+m.v > PROTOCOL) { c.send({ t: "err", why: "Server-Update" }); return c.close(4006, "Server zu alt"); }
         if (!QUICK.modes.includes(m.mode) || !QUICK_STAKES.includes(+m.m)) { c.send({ t: "err", why: "Auswahl" }); return c.close(4005, "Auswahl"); }
         const key = `${m.mode}:${+m.m}`;
         c.meta = { key, mode: m.mode, m: +m.m, at: env.now() };

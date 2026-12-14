@@ -4,7 +4,7 @@ export const DAILY_DECK = { mode: "tagesdeck", stages: ["3", "4", "5"], matchTim
 // Tagespunkte: Sieg = 100 + Handpunkte der Gegner (klassische Wertung), sonst nach Platz
 export const DAILY_POINTS = { win: 100, place: [null, 40, 20, 0] };
 
-export const dayKey = (date = new Date()) => date.toISOString().slice(0, 10);          // UTC, wie Tagesregeln/Tagesbonus
+export const dayKey = (date = new Date()) => date.toISOString().slice(0, 10);          // UTC, wie Tagesregeln (der Tagesbonus zählt dagegen nach lokalem Kalendertag)
 export const dailyFair = key => ({ serverSeed: "UNOK-Tagesdeck:" + key, playerSeed: "tagesdeck", gameNo: 0 });
 // Namen fest aus dem Datum (gleich für alle), drei verschiedene
 export function dailyNames(key, pool) {

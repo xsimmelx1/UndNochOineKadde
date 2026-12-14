@@ -1,5 +1,6 @@
 // Der Spieltisch: verbindet Engine, Bots, Animationen und Eingaben. Sitz 0 ist immer der Mensch.
 // Teile: tableview.js (DOM, Zwischenstand), tablegl.js (3D-Anbindung), tablechat.js (Sprüche, Uhr), tableanim.js (Ereignis-Animationen).
+import { lsGet } from "./store.js";
 import { levelName } from "../engine/bots.js";
 import { TOP_N } from "../engine/game.js";
 import { localLink } from "../engine/link.js";
@@ -16,7 +17,6 @@ import { say, blinkLoop, finalMinute, startClock } from "./tablechat.js";
 import { intro, animate } from "./tableanim.js";
 
 export let ME = 0;                                                // eigener Platz (offline immer 0, online der vom Server)
-export const BOT_NAMES = ["Ada", "Bo", "Cem", "Dana", "Emil", "Fia", "Gus", "Hanna", "Ivo", "Juna", "Kai", "Lio"];
 export const HAND_K = 1.4;                                        // eigene Karten im Verhältnis zur Ablage-Grundgröße (CSS: .hand .c)
 export const THEMES = ["stube", "wiese", "arena", "nacht"];
 export const LAND = window.matchMedia?.("(orientation: landscape)");
@@ -76,7 +76,6 @@ export const REPLY = { "Gut gespielt!": ["Danke!", "👍", "Du auch!"], "Danke!"
   "Schnell!": ["Ich denk noch!", "🙏", "Ja ja…"], "Gleich hab ich dich!": ["Abwarten!", "😂", "Träum weiter!"] };
 export const GEAR_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#ffc531" stroke="#7a4a00" stroke-width="1.3" stroke-linejoin="round" d="M10.3 2h3.4l.5 2.6 1.6.7 2.2-1.5 2.4 2.4-1.5 2.2.7 1.6 2.6.5v3.4l-2.6.5-.7 1.6 1.5 2.2-2.4 2.4-2.2-1.5-1.6.7-.5 2.6h-3.4l-.5-2.6-1.6-.7-2.2 1.5-2.4-2.4 1.5-2.2-.7-1.6L2 13.7v-3.4l2.6-.5.7-1.6-1.5-2.2 2.4-2.4 2.2 1.5 1.6-.7z"/><circle cx="12" cy="12" r="3.6" fill="#fff6d6" stroke="#7a4a00" stroke-width="1.3"/></svg>`;
 export const SMILE_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#fff" stroke="#9aa7c4" stroke-width="1.4"/><circle cx="8.6" cy="10" r="1.4" fill="#4a5470"/><circle cx="15.4" cy="10" r="1.4" fill="#4a5470"/><path d="M7.5 14q4.5 4.5 9 0" fill="none" stroke="#4a5470" stroke-width="1.6" stroke-linecap="round"/></svg>`;
-export const SAY_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9.5h8M8 12.5h5"/></svg>`;
 
 export let T = null;   // aktueller Tisch
 
@@ -103,7 +102,7 @@ export function startTable(opts) {
     paused: false, deferred: [], pendingAdvance: false, turnKey: null, turnLeft: 0, turnNew: false, autoplay: false, sayAt: {}, discFrom: new Map(),
     // neue Partie: Raumzeit steht beim Austeilen (Uhr erst ab der Startkarte, Ereignis „start“)
     dealing: !online && !restore, clockLeft: cfg.matchTime ? cfg.matchTime * 1000 : 0, clockOn: false, clockTimer: null };
-  if (localStorage.getItem("fk:test") === "1") window.__T = T;   // nur in Tests (Flag fk:test): Tischzustand erreichbar
+  if (lsGet("fk:test") === "1") window.__T = T;   // nur in Tests (Flag fk:test): Tischzustand erreichbar
   cl.view = link.view(); T.s = facade(cl.view); syncClock(cl.view);
   buildDom();
   if (cfg.matchTime) startClock();
@@ -409,10 +408,10 @@ export function challengeAsk(pd, key) {
 }
 // Ergebnis der Prüfung: großer Stempel, kurze Erklärung – wie im Original nur Ergebnis und Farbe, die Hand bleibt verdeckt
 export async function challengeShow(e) {
-  const tbl = $(".table"); if (!tbl) return;
-  const nm = p => p === ME ? "Du" : esc(T.opts.names[p]);
+  const tbl = $(".table"), t0 = T; if (!tbl) return;
+  const nm = p => p === ME ? "Du" : esc(t0.opts.names[p]);
   const had = p => p === ME ? "hattest" : "hatte", draws = (p, n) => p === ME ? `du ziehst ${n}` : `${nm(p)} zieht ${n}`;
-  if (e.off === ME) { fx.stamp(`<b>${nm(e.p)} prüft dein +4</b>`, fx.rectOf(tbl), { cls: "gold", size: 150, ms: 1100 }); await fx.wait(fx.pace(900)); if (!T) return; }
+  if (e.off === ME) { fx.stamp(`<b>${nm(e.p)} prüft dein +4</b>`, fx.rectOf(tbl), { cls: "gold", size: 150, ms: 1100 }); await fx.wait(fx.pace(900)); if (T !== t0) return; }
   const col = e.color >= 0 ? colorAdj(e.color) : "passende";
   const why = e.ok ? `${nm(e.off)} ${had(e.off)} eine ${col} Karte – ${draws(e.off, 4)}.` : `${nm(e.off)} ${had(e.off)} keine ${col} Karte – ${draws(e.p, 6)}.`;
   const el = document.createElement("div"); el.className = "verdict " + (e.ok ? "ok" : "bad");
@@ -474,7 +473,7 @@ export function menu() {
   const out = T.s.out[ME];
   hold("menu", true);
   const who = T.opts.names.map((nm, p) => p === ME ? null : `${esc(nm)} (${isPartner(p) ? "Partner · " : ""}${T.opts.levels[p] ? "Bot · " + esc(levelName(T.opts.levels[p])) : "online"})`).filter(Boolean).join(", ");
-  const sh = modal.open(`<h2>${T.online ? "Menü" : "Pause"}</h2><p class="hint-s">${esc(T.opts.title)} · ${esc(T.opts.sub)}<br>Mitspieler: ${who}${T.online ? "<br>Online läuft die Partie weiter, auch während dieses Menü offen ist." : ""}</p><div class="stack">
+  const sh = modal.open(`<h2>${T.online ? "Menü" : "Pause"}</h2><p class="hint-s"><span>${esc(T.opts.title)}</span> · <span>${esc(T.opts.sub)}</span><br>Mitspieler: ${who}${T.online ? "<br>Online läuft die Partie weiter, auch während dieses Menü offen ist." : ""}</p><div class="stack">
     <button class="btn wide" data-m="on">Weiterspielen</button>
     <div class="row"><button class="btn ghost" style="flex:1" data-m="rules">Regeln</button><button class="btn ghost" style="flex:1" data-m="fair">Fairness</button></div>
     <button class="btn red wide" data-m="resign">${T.online ? "Partie verlassen" : out ? "Partie beenden (dein Platz bleibt)" : "Aufgeben"}</button></div>`, { center: true, onclose: () => hold("menu", false) });

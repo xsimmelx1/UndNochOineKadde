@@ -1,4 +1,5 @@
 // Spieltisch: Anbindung an den 3D-Tisch (scene3d.js) und Kartenmaße.
+import { lsGet } from "./store.js";
 import { team } from "../engine/game.js";
 import { isWild, buildDeck } from "../engine/cards.js";
 import { cardSvg, PAL } from "./cardart.js";
@@ -37,7 +38,7 @@ function probeGpu() {
 }
 export function glWanted() {
   try {
-    const want = localStorage.getItem("fk:gl");
+    const want = lsGet("fk:gl");
     if (want === "0") return false;
     const name = probeGpu(); if (name == null) return false;
     // reine Software-Grafik (kein Grafikchip) wäre zu langsam für die Szene
@@ -50,10 +51,10 @@ export async function initGl() {
   try {
     const m = await import("./scene3d.js");
     if (T !== t) return;
-    const S = await m.createScene($(".stage3d"), { theme: themeOf(), mat: T.opts.look?.mat || "none", onSlow: localStorage.getItem("fk:gl") === "1" ? null : () => dropGl(t), onResize: () => requestAnimationFrame(placeGl) });   // erzwungen (Test): nie zurückfallen
+    const S = await m.createScene($(".stage3d"), { theme: themeOf(), mat: T.opts.look?.mat || "none", onSlow: lsGet("fk:gl") === "1" ? null : () => dropGl(t), onResize: () => requestAnimationFrame(placeGl) });   // erzwungen (Test): nie zurückfallen
     if (T !== t) { S.dispose(); return; }
     t.gl = S; t.glAngle = m.SEAT_ANGLE; t.glSeat = {}; t.glTop = null; t.glDraw = null;
-    if (localStorage.getItem("fk:gl") === "1") window.__glS = S;   // nur im erzwungenen 3D-Testbetrieb: Szene für Messungen erreichbar
+    if (lsGet("fk:gl") === "1") window.__glS = S;   // nur im erzwungenen 3D-Testbetrieb: Szene für Messungen erreichbar
     if (t.lastSnap) syncGl(t.lastSnap);
     tbl.classList.add("glready");
     const mine = new Set(t.s.hands[ME]);                             // Kartenbilder vorladen, eigene Hand zuerst

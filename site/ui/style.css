@@ -86,17 +86,6 @@ small, .muted { color: var(--ink3); }
 .tiles .tile { font-size: 11.5px; padding: 10px 2px 8px; }
 /* Rätsel-Karte in der Spielauswahl */
 .pzmode .pzq { position: absolute; left: 50%; top: 46%; translate: -50% -50%; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; font: 700 30px/1 inherit; color: #1667a8; background: #fff; box-shadow: 0 3px 0 rgba(0,0,0,.25); }
-/* Hochformat: Spielauswahl wie quer als wischbare Kartenreihe (große Karten, die nächste lugt hervor) */
-@media (orientation: portrait) {
-  .lobby .modes { display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; padding: 4px 16px 12px; margin: 0 -16px; scrollbar-width: none; overscroll-behavior-x: contain; }
-  .lobby .modes::-webkit-scrollbar { display: none; }
-  .lobby .mode { flex: 0 0 auto; width: min(44vw, 210px); aspect-ratio: 2 / 3; min-height: 0; padding: 0 12px 12px; scroll-snap-align: center; }
-  .lobby .mode b { font-size: 19px; }
-  .lobby .mode .art { left: 0; right: 0; top: 8%; width: auto; height: 52%; }
-  .lobby .mode .art .mini { width: 34%; height: auto; aspect-ratio: 2 / 3; top: 10% !important; }
-  .lobby .mode .art .mini:nth-child(1) { right: auto !important; left: 46%; transform: rotate(12deg) !important; }
-  .lobby .mode .art .mini:nth-child(2) { right: auto !important; left: 20%; transform: rotate(-12deg) !important; }
-}
 .tile { padding: 12px 4px 10px; border-radius: 16px; background: var(--panel); border: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--ink2); }
 .tile svg { width: 26px; height: 26px; }
 .note { font-size: 13px; color: var(--ink3); margin-top: 14px; text-align: center; }
@@ -249,7 +238,7 @@ body.tablemode #modal, .table.gl .intro, .table.gl .verdict, .table.gl .offerbox
 @property --tc { syntax: "<color>"; inherits: true; initial-value: #3ad06a; }
 /* Zugzeit: statt festem Goldschein leuchtet der Rahmen selbst und läuft mit der Zeit ab (grün → gelb → rot) –
    der Schein sitzt nur auf dem Rest-Bogen (Leuchten am Elternelement, Bogen-Maske am ::before, sonst schnitte die Maske den Schein ab) */
-.table.timed .seat.turn:not(.out) .ring { border: none; box-shadow: none; background: none; animation: tdrain var(--turn-s, 10s) linear forwards;
+.table.timed .seat.turn:not(.out) .ring { border: none; box-shadow: none; background: none; animation: tdrain var(--turn-s, 10s) steps(100) forwards;   /* Stufen statt jedes Bild: Verlauf+Maske+Schein neu malen kostete am Handy */
   filter: drop-shadow(0 0 7px var(--tc)); }
 .table.timed .seat.turn:not(.out) .ring::before { content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 5px; background: conic-gradient(var(--tc) calc(var(--t) * 1%), rgba(255,255,255,.14) 0);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
@@ -504,18 +493,7 @@ button.pill { color: inherit; font: inherit; font-weight: 700; cursor: pointer; 
   #screen.lobbyscr { overflow: hidden; padding: 0; }
   .lobby { height: 100%; display: grid; grid-template-columns: clamp(150px, 20vw, 200px) 1fr; grid-template-rows: auto minmax(0, 1fr) auto;
     grid-template-areas: "resume resume" "gifts modes" "nav nav"; gap: 8px 12px; padding: 2px max(14px, env(safe-area-inset-right, 0px)) calc(8px + var(--safe-b)) max(14px, env(safe-area-inset-left, 0px)); }
-  .lobby > .resume { grid-area: resume; margin: 0 !important; padding: 8px 14px; }
-  .lobby > .note { display: none; }
-  .lobby .gifts { grid-area: gifts; grid-template-columns: 1fr; align-content: start; margin: 0; gap: 8px; }
-  .lobby .gift { padding: 10px; }
-  .lobby .gift small { font-size: 12px; }
-  .lobby .modes { grid-area: modes; display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; padding: 4px 4px 8px; margin: -4px -4px 0; scrollbar-width: thin; }
-  .lobby .mode { flex: 0 0 auto; width: clamp(148px, 21vw, 220px); height: 100%; min-height: 0; padding: 0 14px 14px; scroll-snap-align: start; justify-content: flex-end; }
-  .lobby .mode b { font-size: 19px; }
-  .lobby .mode .art { left: 0; right: 0; top: 8%; width: auto; height: 52%; }
-  .lobby .mode .art .mini { width: 31%; height: auto; aspect-ratio: 2 / 3; top: 10% !important; }
-  .lobby .mode .art .mini:nth-child(1) { right: auto !important; left: 46%; transform: rotate(12deg) !important; }
-  .lobby .mode .art .mini:nth-child(2) { right: auto !important; left: 22%; transform: rotate(-12deg) !important; }
+  .lobby > .resume { margin: 0 !important; }
   .lobby .tiles { grid-area: nav; grid-template-columns: repeat(6, 1fr); margin: 0; }
   .lobby .tile { justify-content: center; }
 
@@ -681,7 +659,7 @@ body[data-theme="nacht"] .wheel-x { background: #241a5c; }
 .emotes { top: auto; right: auto; left: calc(12px + env(safe-area-inset-left, 0px)); bottom: calc(var(--ch) * 1.3 + 136px + var(--safe-b)); background: linear-gradient(var(--sheet1), var(--sheet2)); border: 2px solid rgba(255,255,255,.6); }
 /* Zugzeit: Ring um das eigene Bild, Sekunden als kleine Plakette */
 .me-info .timer { position: absolute; left: -8px; right: -8px; top: -8px; bottom: -8px; width: auto; height: auto; z-index: -1; border-radius: 30%; background: none; }
-.me-info .timer::before { filter: drop-shadow(0 0 7px var(--tc, var(--gold))); inset: 0; border-radius: 30%; padding: 5px; background: conic-gradient(var(--tc, var(--gold)) calc(var(--t) * 1%), rgba(255,255,255,.14) 0); transition: --t .2s linear, --tc .4s;
+.me-info .timer::before { filter: drop-shadow(0 0 7px var(--tc, var(--gold))); inset: 0; border-radius: 30%; padding: 5px; background: conic-gradient(var(--tc, var(--gold)) calc(var(--t) * 1%), rgba(255,255,255,.14) 0); transition: --tc .4s;   /* --t setzt das Programm 5× je Sekunde – ohne Übergang (sonst Dauer-Neuzeichnen) */
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
 .me-info .timer span { position: absolute; min-width: 24px; height: 24px; padding: 0 4px; border-radius: 99px; display: grid; place-items: center; font-size: 12px; font-weight: 700; color: #fff; background: var(--outline); border: 2px solid var(--gold); }
 
@@ -799,22 +777,13 @@ body[data-theme="nacht"] .wheel-x { background: #241a5c; }
   .lobby .tile svg { width: 34px; height: 34px; padding: 6px; border-radius: 50%; background: radial-gradient(circle at 40% 28%, #8fd0ff, #2f86ea 58%, #1a56b8); border: 2px solid #fff; box-shadow: 0 2px 0 rgba(0,0,0,.25); }
   body[data-theme="nacht"] .lobby .tile svg { background: radial-gradient(circle at 40% 28%, #9d86ff, #5a3fe0 60%, #3a2699); }
 }
-/* Lobby mit „Partie läuft“-Leiste: Geschenke-Spalte kompakter, nie über die Symbolleiste */
+/* Lobby quer: Geschenke-Spalte scrollt bei Bedarf, nie über die Symbolleiste */
 @media (orientation: landscape) {
   .lobby .gifts { min-height: 0; overflow-y: auto; scrollbar-width: none; }
-  .lobby:has(> .resume:not([hidden])) .gift { padding: 7px 10px; gap: 0; }
-  .lobby:has(> .resume:not([hidden])) .gift svg { width: 20px; height: 20px; }
-  .lobby:has(> .resume:not([hidden])) .gift b { font-size: 15px; }
-  .lobby:has(> .resume:not([hidden])) .gift small { font-size: 11px; line-height: 1.2; }
 }
 /* Farbrad-Abbrechen ohne transform zentrieren: die Drück-Animation (scale) überschrieb translate, der Knopf sprang weg und der Klick ging daneben */
 .wheel-x, .colors.wheel .wheel-x { left: 35%; top: 35%; transform: none; }
 .wheel-x:active { transform: scale(.94); }
-/* Tablet quer: Modus-Karten nicht überlang strecken, Kartenproportion behalten */
-@media (orientation: landscape) {
-  .lobby .modes { align-items: center; }
-  .lobby .mode { max-height: calc(clamp(148px, 21vw, 220px) * 1.6); }
-}
 
 /* ---------- v0.8 Dynamik: kräftiger Richtungsring, Zeiger auf den Spieler am Zug, unordentliche Ablage, glühende Zieh-Zahl ---------- */
 .fxspark { position: fixed; z-index: 46; pointer-events: none; width: 16px; height: 4px; margin-top: -2px; border-radius: 2px; transform-origin: 0 50%; }
@@ -1301,7 +1270,7 @@ p.ok { color: #3ad06a; } p.bad { color: #ff6b6b; }
 .lobby.lb2 { display: flex; flex-direction: column; gap: 12px; }
 .lb2 > .resume { display: flex; flex-direction: column; align-items: flex-start; gap: 0; width: 100%; padding: 8px 14px; border-color: rgba(255,194,61,.6); text-align: left; }
 .lb2 > .resume b { font-size: 16px; } .lb2 > .resume small { font-size: 12px; color: var(--ink2); }
-.lb2 .modes { display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; padding: 8px 16px 10px; margin: 0 -16px; scrollbar-width: none; }
+.lb2 .modes { display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; padding: 8px 16px 10px; margin: 0 -16px; scrollbar-width: none; overscroll-behavior-x: contain; }
 .lb2 .modes::-webkit-scrollbar { display: none; }
 .lb2 .mode { flex: 0 0 auto; width: min(40vw, 190px); aspect-ratio: 2 / 3; min-height: 0; padding: 0 12px 14px; scroll-snap-align: center; justify-content: flex-end; transition: transform .18s, box-shadow .18s, border-color .18s; }
 .lb2 .mode b { font-size: 19px; }

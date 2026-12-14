@@ -129,14 +129,14 @@ export function settings() {
     <h3>Du</h3><button class="btn ghost" data-go="sammlung" style="width:100%;margin-bottom:10px">Gesicht, Rahmen, Kartenrücken, Spielmatte …</button><label class="field">Dein Name<input id="nm" maxlength="16" value="${esc(P.name)}"></label>
     <h4 class="opt">Sprache</h4><div class="seg" data-seg="lang">${LANGS.map(([v, l]) => `<button class="${st.lang === v ? "sel" : ""}" data-v="${v}" ${v === "auto" ? "" : 'translate="no"'}>${l}</button>`).join("")}</div>
     <h3>Ton & Anzeige</h3><div class="toggles">
-      <button class="tg ${st.sound ? "on" : ""}" data-k="sound"><div><b>Ton</b><small>Klänge beim Legen, Ziehen, Gewinnen</small></div><span class="sw"></span></button>
+      <button class="tg ${st.sound ? "on" : ""}" aria-pressed="${!!st.sound}" data-k="sound"><div><b>Ton</b><small>Klänge beim Legen, Ziehen, Gewinnen</small></div><span class="sw"></span></button>
     </div>
     <h4 class="opt">Soundpaket</h4><div class="seg packs" data-seg="soundPack">${PACKS.map(([v, l, d]) => `<button class="${st.soundPack === v ? "sel" : ""}" data-v="${v}">${l}<small>${d}</small></button>`).join("")}</div>
     <div class="toggles">
       <button class="tg" data-go="klaenge"><div><b>Klänge anpassen</b><small>Jedes Geräusch einzeln: eigene Datei, Lautstärke oder aus</small></div><span class="more">›</span></button>
-      <button class="tg ${st.autoDraw ? "on" : ""}" data-k="autoDraw"><div><b>Automatisch ziehen</b><small>Kannst du nichts legen, zieht das Spiel für dich. Aus: du tippst selbst auf den Stapel</small></div><span class="sw"></span></button>
-      <button class="tg ${st.chat ? "on" : ""}" data-k="chat"><div><b>Sprüche der Bots</b><small>Bots kommentieren das Spiel und antworten auf deine Sprüche</small></div><span class="sw"></span></button>
-      ${fsReq && !fsApp() ? `<button class="tg ${st.fullscreen ? "on" : ""}" data-k="fullscreen"><div><b>Vollbild</b><small>Im Handy-Browser ohne Adress- und Statusleiste, quer festgehalten</small></div><span class="sw"></span></button>` : ""}
+      <button class="tg ${st.autoDraw ? "on" : ""}" aria-pressed="${!!st.autoDraw}" data-k="autoDraw"><div><b>Automatisch ziehen</b><small>Kannst du nichts legen, zieht das Spiel für dich. Aus: du tippst selbst auf den Stapel</small></div><span class="sw"></span></button>
+      <button class="tg ${st.chat ? "on" : ""}" aria-pressed="${!!st.chat}" data-k="chat"><div><b>Sprüche der Bots</b><small>Bots kommentieren das Spiel und antworten auf deine Sprüche</small></div><span class="sw"></span></button>
+      ${fsReq && !fsApp() ? `<button class="tg ${st.fullscreen ? "on" : ""}" aria-pressed="${!!st.fullscreen}" data-k="fullscreen"><div><b>Vollbild</b><small>Im Handy-Browser ohne Adress- und Statusleiste, quer festgehalten</small></div><span class="sw"></span></button>` : ""}
     </div>
     ${!fsReq && !fsApp() && !navigator.standalone ? `<p class="hint-s">Vollbild auf dem iPhone: in Safari „Teilen“ → „Zum Home-Bildschirm“, dann startet UNOK ohne Browserleiste.</p>` : ""}
     <h3>Tisch</h3><h4 class="opt">Kulisse</h4><div class="seg" data-seg="theme">${[["stube", "Wohnzimmer"], ["wiese", "Wiese"], ["arena", "Arena"], ["nacht", "Nacht"]].map(([v, l]) => `<button class="${st.theme === v ? "sel" : ""}" data-v="${v}">${l}</button>`).join("")}</div>
@@ -153,16 +153,16 @@ export function settings() {
     <input type="file" id="file" accept="application/json,.json" hidden>
     <h3>Über UNOK</h3><p><b>Datenschutz:</b> UNOK sammelt keine Daten, hat keine Werbung und kein Tracking. Es gibt kein Konto. Der Spielstand bleibt im Speicher dieses Browsers bzw. dieser App.</p>
     <p><b>Lizenzen:</b> Eigener Code und eigene Grafik. Schrift „Fredoka“ unter SIL Open Font License 1.1. Klänge: Aufnahmen von Kenney (kenney.nl) unter CC0; die übrigen Soundpakete erzeugt UNOK selbst.</p><p><button class="btn ghost small" data-lic>Lizenztexte anzeigen</button></p>
-    <p class="note">UNOK – UndNochOineKadde · Version 0.40.0</p>`);
+    <p class="note">UNOK – UndNochOineKadde · Version 0.41.0</p>`);
   s.querySelector("[data-lic]").onclick = async () => {
     let txt = "";
     for (const f of ["assets/LIZENZEN.txt", "assets/fonts/OFL.txt"]) { try { txt += (await (await fetch(f)).text()) + "\n\n"; } catch { /* offline ohne Cache */ } }
     modal.open(`<h2>Lizenzen</h2><pre translate="no" style="white-space:pre-wrap;font-size:12px;max-height:60vh;overflow:auto">${esc(txt.trim() || "Lizenztexte gerade nicht ladbar.")}</pre><button class="btn wide" data-ok>Schließen</button>`, { center: true })
       .querySelector("[data-ok]").onclick = () => modal.close();
   };
-  s.querySelector("#nm").oninput = e => { P.name = e.target.value.trim().slice(0, 16) || store.randomName(); save(); };
+  s.querySelector("#nm").oninput = e => { P.name = e.target.value.trim().slice(0, 16) || store.randomName(); save(); topbar(); };
   s.querySelector("#ps").onchange = e => { st.playerSeed = e.target.value.trim(); save(); };
-  s.querySelectorAll("[data-k]").forEach(b => b.onclick = () => { const k = b.dataset.k; st[k] = !st[k]; b.classList.toggle("on", st[k]); setSound(st.sound); save(); if (k === "fullscreen") st.fullscreen ? enterFs() : exitFs(); if (st.sound) snd("click"); });
+  s.querySelectorAll("[data-k]").forEach(b => b.onclick = () => { const k = b.dataset.k; st[k] = !st[k]; b.classList.toggle("on", st[k]); b.setAttribute("aria-pressed", String(st[k])); setSound(st.sound); save(); if (k === "fullscreen") st.fullscreen ? enterFs() : exitFs(); if (st.sound) snd("click"); });
   s.querySelectorAll("[data-seg]").forEach(seg => seg.querySelectorAll("[data-v]").forEach(b => b.onclick = () => {
     const k = seg.dataset.seg, v = k === "turnTime" || k === "matchTime" ? +b.dataset.v : b.dataset.v; st[k] = v;
     seg.querySelectorAll("[data-v]").forEach(x => x.classList.toggle("sel", x === b));

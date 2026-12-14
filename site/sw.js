@@ -1,6 +1,6 @@
 // Offline-Betrieb: Netz zuerst (damit Updates sofort ankommen), Cache als Rückfall ohne Verbindung.
 // Beim Installieren wird alles frisch vom Server geholt (nicht aus dem HTTP-Cache), damit kein alter Stand eingefroren wird.
-const V = "fk-0.40.0";
+const V = "fk-0.41.0";
 const FACES = "fk-faces-2";                    // gespeicherte Kartenbilder (wie in ui/scene3d.js)
 // three.js liegt in einem eigenen Cache, der nur mit einer neuen three.js-Version wechselt – sonst lüde jedes
 // App-Update die Bibliothek neu. Neue three.js-Version → Namen ändern.
@@ -21,6 +21,8 @@ self.addEventListener("install", e => {
 self.addEventListener("activate", e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== V && k !== FACES && k !== THREE_C).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
+// Seiten, die aus dem Cache geladen wurden (langsames Netz/offline): ihre Dateien auch aus dem Cache – ein Stand je Seite
+const fromCache = new Set();
 self.addEventListener("fetch", e => {
   if (e.request.method !== "GET" || new URL(e.request.url).origin !== location.origin) return;
   // three.js: aus dem eigenen Cache (ändert sich nur mit dem Cache-Namen)
@@ -33,18 +35,31 @@ self.addEventListener("fetch", e => {
     return;
   }
   e.respondWith((async () => {
-    // Netz zuerst – aber bei sehr langsamer Verbindung nach 4 s auf den Cache ausweichen (falls vorhanden)
-    // Fehlerantwort (z. B. 404/503 während eines Pages-Deploys): lieber die gespeicherte Datei als eine kaputte App
+    // Netz zuerst – bei sehr langsamer Verbindung nach 4 s auf den Cache ausweichen (falls vorhanden).
+    // Fehlerantwort (z. B. 404/503 während eines Pages-Deploys): lieber die gespeicherte Datei als eine kaputte App.
+    // Programmteile nie einzeln mischen: kam die Seite aus dem Cache, kommen auch ihre Skripte daher; sonst warten sie
+    // länger aufs Netz (alt und neu gemischt hieße: fehlender Export → weißer Bildschirm).
+    const nav = e.request.mode === "navigate", script = e.request.destination === "script";
+    const cached = () => caches.match(e.request, { ignoreSearch: true });
+    if (!nav && fromCache.has(e.clientId)) { const hit = await cached(); if (hit) return hit; }
     const net = fetch(e.request, { cache: "no-cache" }).then(async res => {
       if (res.ok) { const c = await caches.open(V); c.put(e.request, res.clone()); return res; }
-      return (await caches.match(e.request, { ignoreSearch: true })) || res;
+      const hit = await cached(); if (hit && nav && e.resultingClientId) fromCache.add(e.resultingClientId);
+      return hit || res;
     });
     net.catch(() => {});
     try {
-      const slow = new Promise(r => setTimeout(r, 4000)).then(async () => (await caches.match(e.request, { ignoreSearch: true })) || net);
+      // Skripte einer frischen Seite: länger aufs Netz warten (10 s), erst dann Cache – und ab da die ganze Seite aus dem Cache
+      const slow = new Promise(r => setTimeout(r, script ? 10000 : 4000)).then(async () => {
+        const hit = await cached(); if (!hit) return net;
+        if (nav && e.resultingClientId) fromCache.add(e.resultingClientId);
+        if (script && e.clientId) fromCache.add(e.clientId);
+        return hit;
+      });
       return await Promise.race([net, slow]);
     } catch {
-      return (await caches.match(e.request, { ignoreSearch: true })) || (e.request.mode === "navigate" ? caches.match("index.html") : Response.error());
+      if (nav && e.resultingClientId) fromCache.add(e.resultingClientId);
+      return (await cached()) || (nav ? caches.match("index.html") : Response.error());
     }
   })());
 });

@@ -313,8 +313,13 @@ export function apply(s, a) {
       if (!s.cfg.matchTime) break;
       // Wer noch Karten ziehen müsste (offener +2/+4-Stapel – auch ein +4, das noch geprüft werden könnte), zieht sie vor der
       // Wertung: sie zählen mit (Nutzerwunsch). Prüfen geht nach Zeitablauf nicht mehr.
-      if (s.stack?.amount > 0) {
-        const v = s.pend?.type === "stack" ? s.pend.p : s.cur, amount = s.stack.amount;
+      // Karte liegt schon, nur die Farbe fehlt noch: ihre Wirkung zählt (Konter → Stapel prallt zum Leger zurück;
+      // +4 → der Nächste zieht samt Stapel) – sonst zöge der, der sich gerade gewehrt hat
+      const top = s.pend?.type === "color" ? s.cards[s.pend.id] : null;
+      let v = s.pend?.type === "stack" ? s.pend.p : s.cur, amount = s.stack?.amount || 0;
+      if (top?.k === "punch") { if (s.stack && s.stack.from !== s.pend.p) v = s.stack.from; }
+      else if (top && drawValue(top)) { if (top.k === "wr4" || top.k === "wr6") s.dir *= -1; v = nextSeat(s, s.pend.p); amount += drawValue(top); }
+      if (amount > 0) {
         s.stack = null; s.pend = null;
         drawCards(s, ev, v, amount, "stack");
       }
@@ -478,7 +483,7 @@ function playCard(s, ev, p, a) {
     s.stack = null;
     return finish(s, ev, p, "empty");
   }
-  if (s.hands[p].length === 1) { if (pd?.type === "drawn") s.armed[p] = true; openLast(s, ev, p); }   // gezogene Karte gelegt: Ruf automatisch (Original)
+  if (s.hands[p].length === 1) { if (pd?.type === "drawn" || a.auto) s.armed[p] = true; openLast(s, ev, p); }   // gezogene Karte gelegt (auch per Zwang): Ruf automatisch (Original)
 
   if (isWild(c)) {
     if (a.color >= 0 && a.color < 4) { s.color = a.color; ev.push({ e: "color", p, color: a.color }); return afterWild(s, ev, p, c, a, w4legal, colorBefore); }

@@ -92,6 +92,9 @@ export function createRoom({ cfg, seed, botSeed = seed, now = 0, turnTime = 0, t
           if (!isBot(q) || q === owner || s.out[q] || (cfg.teams && team(s, q) === team(s, owner))) continue;
           keep(`catch:${id}:${q}`, () => (wantsCatch(view(s, q), rng, levels[q]) ? { kind: "catch", p: q, at: R.loAt + catchDelay(levels[q], rng.float()) } : null));
         }
+        // Bot ohne Gelegenheit zum Ruf vorher (Räumer, halbes Abgeben, Reinwerfen – nicht von 2 auf 1 im eigenen Zug):
+        // ruft nachträglich – etwas schneller als andere erwischen (sonst wäre er hier immer fällig; Menschen bleibt knapp 1 s)
+        if (isBot(owner)) keep(`call:${id}`, () => (R.loLate && wantsCall(view(s, owner), rng, levels[owner]) ? { kind: "act", a: { t: "call", p: owner }, at: R.loAt + 0.6 * catchDelay(levels[owner], rng.float()) } : null));
       } else {
         const p = actor(), tk = turnKey();
         if (cfg.rules?.jumpIn && !s.pend && !s.stack) keep(`jump:${s.log.length}`, () => {
@@ -114,19 +117,21 @@ export function createRoom({ cfg, seed, botSeed = seed, now = 0, turnTime = 0, t
     R.jobs = want;
   }
   // eine Aktion anwenden und Folgen nachhalten (Uhr startet mit der Startkarte, Ruf-Fenster öffnet sich)
-  function run(a, now) {
+  // chance: der Handelnde konnte vorher „Letzte!“ rufen (Bot-Zug mit 2 Karten) – sonst darf ein Bot nachträglich rufen
+  function run(a, now, chance = false) {
     const ev = apply(s, a);
     if (R.clockStart == null && s.discard.length) R.clockStart = Math.max(now, R.readyAt);
-    if (s.lastOpen && s.lastOpen !== R.lo) { R.loId++; R.loAt = Math.max(now, R.readyAt); }
+    if (s.lastOpen && s.lastOpen !== R.lo) { R.loId++; R.loAt = Math.max(now, R.readyAt); R.loLate = !chance; }
     R.lo = s.lastOpen;
     return ev;
   }
   function botMove(p, now) {
     const ev = [], lv = levels[p];
     let v = view(s, p);
-    if (v.hand.length === 2 && v.legal.some(a => a.t === "call") && wantsCall(v, rng, lv)) run({ t: "call", p }, now);   // still: erst beim Legen sichtbar (wie am Tisch)
+    const chance = v.hand.length === 2 && v.legal.some(a => a.t === "call");
+    if (chance && wantsCall(v, rng, lv)) run({ t: "call", p }, now);   // still: erst beim Legen sichtbar (wie am Tisch)
     v = view(s, p);
-    ev.push(...run({ ...decide(v, rng, lv), p }, now));
+    ev.push(...run({ ...decide(v, rng, lv), p }, now, chance));
     return ev;
   }
   function autoMove(p, now) {                                        // wie am Tisch: ruft nicht, prüft kein +4, behält Gezogenes

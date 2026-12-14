@@ -41,7 +41,7 @@ export function dayRulesText(d) {
   return x.join(", ");
 }
 export function weekIndex(date = new Date()) {
-  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  const d = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));   // UTC wie dayIndex: für alle gleich
   const day = d.getUTCDay() || 7; d.setUTCDate(d.getUTCDate() + 4 - day);
   const y0 = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
   const week = Math.ceil(((d - y0) / 86400000 + 1) / 7);

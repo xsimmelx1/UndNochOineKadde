@@ -178,3 +178,18 @@ test("Ziehen: standardmäßig selbst (kein Auto-Ziehen); mit autoDraw zieht der 
   }
   assert.fail("keine passende Lage gefunden");
 });
+
+test("„Letzte!“ nachträglich: Bots ohne Gelegenheit vorher (Räumer, Zwangsspiel) rufen auch noch im offenen Fenster", () => {
+  let opened = 0, late = 0;
+  for (let i = 0; i < 40; i++) {
+    const cfg = buildConfig("grund", { players: players([], 4, "7"), house: { force: true, clear: true } });
+    const room = createRoom({ cfg, seed: seed("spät" + i) });
+    let now = 0;
+    for (let k = 0; k < 20000 && !room.state.finished; k++) {
+      const t = room.nextAt(); if (!isFinite(t)) break; now = t;
+      for (const e of room.tick(now)) { if (e.e === "lastopen") opened++; if (e.e === "call" && !e.armed) late++; }
+    }
+    assert.ok(room.state.finished);
+  }
+  assert.ok(opened > 5, "Fenster öffnen sich"); assert.ok(late > opened / 3, `Profis rufen meist noch (${late} von ${opened})`);
+});

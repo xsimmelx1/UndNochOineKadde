@@ -48,7 +48,7 @@ function scoreCard(v, c, P) {
   const hits = drawValue(c) > 0 || ["skip", "dskip"].includes(c.k);
   if (hits && !nxOpp) s -= 14;                                   // Partner nicht treffen
   if (hits && danger) s += P.danger;
-  if (c.k === "clear" || c.k === "wclear") s += 3 * n[c.c >= 0 ? c.c : 0];
+  if (c.k === "clear" || c.k === "wclear") s += 3 * (c.c >= 0 ? n[c.c] : Math.max(...n));   // Joker-Räumer: räumt die Farbe, die der Bot am meisten hat
   if (c.k === "dclear") s += 2 * (n[c.c] + n[c.c2]);
   if (c.k === "swap") { const mine = v.hand.length; const min = Math.min(...v.counts.map((k, q) => isOpp(v, q) && !v.out[q] ? k : 99)); s += mine - 1 > min ? 10 : -20; }
   if (c.k === "half") s += v.hand.length >= 6 ? 8 : 0;

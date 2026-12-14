@@ -214,9 +214,10 @@ export function renderHand(ids) {
   const gap = n > 1 ? (fit < minGap ? minGap : Math.min(cw * 0.5, fit)) : 0;
   T.crowded = n > 1 && gap < cw * 0.3;                             // so schmal, dass man sich leicht vertippt: dann erst anheben
   const x0 = scroll ? 12 : (W - (cw + gap * (n - 1))) / 2;
+  const was = box.classList.contains("scroll");
   box.classList.toggle("scroll", scroll);
   box.querySelector(".hand-track").style.width = scroll ? `${Math.ceil(x0 * 2 + cw + gap * (n - 1))}px` : "";
-  if (!scroll) box.scrollLeft = 0;
+  if (was && !scroll) box.scrollLeft = 0;                          // nur beim Wechsel (scrollLeft setzen erzwingt sonst bei jedem Zug ein Layout)
   handEdges(); placeCall(box, scroll ? W : x0 + cw + gap * Math.max(0, n - 1));
   const st = uiState();
   if (T.sel != null && !st.play.has(T.sel)) T.sel = null;

@@ -590,3 +590,34 @@ test("Teams: den eigenen Partner nicht erwischen, Gegner schon", () => {
   apply(s, { t: "catch", p: 1 });
   assert.equal(s.hands[0].length, 3);
 });
+
+test("Zwangsspiel: gezogene Karte wird automatisch gelegt – „Letzte!“ gilt dann wie beim freiwilligen Legen als gerufen", () => {
+  const s = setup({ rules: { force: true }, hands: [[N(3, 5)], [N(1, 1), N(1, 2)], [N(1, 3), N(1, 4)], [N(1, 6), N(1, 8)]], top: N(0, 3) });
+  const red7 = find(s, N(0, 7), [...s.hands.flat(), ...s.discard]);
+  s.draw = s.draw.filter(id => id !== red7); s.draw.push(red7);           // oben auf dem Stapel: passt
+  apply(s, { t: "draw", p: 0 });
+  assert.equal(s.hands[0].length, 1); assert.equal(s.lastOpen, null);
+  assert.ok(!legal(s, 1).some(a => a.t === "catch"));
+});
+
+test("Partie-Uhr während der Farbwahl: Konter lässt den Stapel zum Leger zurückprallen, +4 auf den Stapel trifft den Nächsten", () => {
+  // Konter: Sitz 0 legt +2, Sitz 1 kontert (Farbe noch offen) – Zeit um: Sitz 0 zieht, nicht der Konterer
+  const a = setup({ deck: "doppel", extras: ["punch"], rules: { stack: true }, hands: [[K("d2", 0), N(0, 1)], [K("punch"), N(3, 3)], [N(2, 2)], [N(3, 4)]], top: N(0, 5) });
+  a.cfg = { ...a.cfg, matchTime: 180 };
+  apply(a, { t: "play", p: 0, id: a.hands[0][0] });
+  apply(a, { t: "play", p: 1, id: a.hands[1][0] });
+  assert.equal(a.pend?.type, "color");
+  const h0 = a.hands[0].length, h1 = a.hands[1].length;
+  apply(a, { t: "timeup" });
+  assert.equal(a.hands[0].length, h0 + 2); assert.equal(a.hands[1].length, h1);
+  // +4 auf +2 (Farbe noch offen): der Nächste zieht 6, der Leger nichts
+  const b = setup({ rules: { stack: true }, hands: [[K("d2", 0), N(0, 1)], [K("w4"), N(3, 3)], [N(2, 2)], [N(3, 4)]], top: N(0, 5) });
+  b.cfg = { ...b.cfg, matchTime: 180 };
+  apply(b, { t: "play", p: 0, id: b.hands[0][0] });
+  apply(b, { t: "play", p: 1, id: b.hands[1][0] });
+  assert.equal(b.pend?.type, "color");
+  const g1 = b.hands[1].length, g2 = b.hands[2].length;
+  apply(b, { t: "timeup" });
+  assert.equal(b.hands[1].length, g1); assert.equal(b.hands[2].length, g2 + 6);
+  assert.equal(b.finished, true);
+});

@@ -160,7 +160,8 @@ test("Unerlaubter Zug: reject, Protokoll unverändert; Spruch nur aus der Liste 
   const cs = await lobby(W, ["Anna", "Ben"]);
   await W.say(cs[0], { t: "start" });
   const n0 = (await W.store.get("room")).log.length;
-  await W.say(cs[1], { t: "act", a: { t: "play", id: 0 } });
+  const mine = last(cs[1], "ev").view.hands[1], notMine = [...Array(200).keys()].find(id => !mine.includes(id));   // nie eigene Karte (zufälliger Seed)
+  await W.say(cs[1], { t: "act", a: { t: "play", id: notMine } });
   await W.say(cs[1], { t: "act", a: { t: "lapse", p: 0 } });
   assert.equal(cs[1].inbox.filter(m => m.t === "reject").length, 2);
   assert.equal((await W.store.get("room")).log.length, n0);
@@ -200,6 +201,10 @@ test("Partie verlassen: Bot übernimmt (auch nach dem Schlafen), die anderen spi
   assert.equal((await W.store.get("room")).bots[1], "mittel");
   const back = W.connect("Ben"); await W.say(back, { t: "hello", name: "Ben", token: last(cs[1], "lobby").token });
   assert.equal(back.closed, true, "verlassener Platz ist nicht mehr seiner");
+  // wer kurz weg war, erfährt beim Wiederverbinden, dass der Platz jetzt ein Bot ist
+  const c2 = W.connect("Cleo"); await W.say(c2, { t: "hello", name: "Cleo", token: last(cs[2], "lobby").token });
+  assert.equal(last(c2, "start").levels[1], "mittel"); assert.equal(last(c2, "start").levels[0], null);
+  ps[2] = Object.assign(player(W, c2), { c: c2 });
   await play(W, [ps[0], ps[2]]);
   assert.equal(W.hub.phase, "done");
   const end = last(cs[0], "end");
@@ -317,6 +322,9 @@ test("Alte App (Protokoll zu alt) bekommt „Update“; Verbindungen ohne hello 
   const [a, b] = await lobby(W, ["Anna", "Ben"], { mode: "grund", n: 2 });
   const old = W.connect("Alt"); await W.hub.message(old, { t: "hello", name: "Alt" });
   assert.equal(old.code, 4006); assert.equal(last(old, "err").why, "Update");
+  // App neuer als der Server (Server noch nicht aktualisiert): klar abweisen statt nach alten Regeln spielen
+  const neu = W.connect("Neu"); await W.hub.message(neu, { t: "hello", v: PROTOCOL + 1, name: "Neu" });
+  assert.equal(neu.code, 4006); assert.equal(last(neu, "err").why, "Server-Update");
   await W.say(a, { t: "start" }); assert.equal(W.hub.phase, "play");
   const tokB = last(b, "start") && last(b, "lobby").token;
   await W.drop(b);
@@ -336,6 +344,11 @@ test("Dauerfeuer: Nachrichten-Eimer schließt die Verbindung; derselbe Seed wird
   const w0 = W.writes;
   for (let i = 0; i < 20; i++) await W.say(a, { t: "seed", seed: "0123456789abcdef" });
   assert.equal(W.writes, w0, "unveränderter Seed: kein Schreiben");
+  for (let i = 0; i < 6; i++) { W.t += 1000; await W.say(a, { t: "seed", seed: (i % 2 ? "0" : "f").repeat(16) }); }
+  assert.equal(W.writes, w0, "Seed steht fest: Wechseln schreibt nicht");
+  const tok = last(a, "lobby").token;
+  for (let i = 0; i < 6; i++) { W.t += 1000; await W.say(a, { t: "hello", name: "Anna", token: tok }); }
+  assert.equal(W.writes, w0, "wiederholtes hello in der Lobby: nur selten speichern");
   for (let i = 0; i < 60 && !a.closed; i++) await W.say(a, { t: "say", text: "Uff!" });
   assert.equal(a.code, 4008);
   // mit Pausen (normales Spiel) nie

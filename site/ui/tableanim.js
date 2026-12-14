@@ -49,6 +49,7 @@ function spinDir(sn) {
   if (dir && !matchMedia("(prefers-reduced-motion: reduce)").matches) dir.animate([{ opacity: 0.45, rotate: "0deg" }, { opacity: 1, offset: .3 }, { opacity: 0.45, rotate: `${sn.dir < 0 ? -360 : 360}deg` }], { duration: fx.dur(950), easing: "cubic-bezier(.2,.7,.3,1)" });
 }
 export async function animate(e) {
+  const t0 = T;                                                    // anderer Tisch inzwischen (zurück und neu begonnen): nicht weitermachen
   window.__fkEv = e.e;                                             // für Ruckel-Messungen (tools/lagtest.mjs): welches Ereignis läuft
   const sn = e.snap, D = $("#discard"), P = $("#drawpile");
   const dr = () => fx.rectOf(D), pr = () => T?.gl ? T.gl.drawRect() : fx.rectOf(P.querySelector(".c"));   // 3D: Karte startet in Stapelgröße
@@ -56,18 +57,18 @@ export async function animate(e) {
   const target = p => p === ME ? handTarget() : cardRectAt(seatRect(p), 0.5);
   // 3D-Tisch noch im Aufbau (z. B. gleich nach dem Fortsetzen): kurz warten, sonst liefe der Zug am flachen Tisch
   // und die fertige Szene zeigte danach den Stand von vorher (Austeilen wartet selbst, erst nach der Startanzeige)
-  if (e.e !== "deal" && T.glP && !T.gl) { await Promise.race([T.glP, new Promise(r => setTimeout(r, 4000))]); if (!T) return; }
+  if (e.e !== "deal" && T.glP && !T.gl) { await Promise.race([T.glP, new Promise(r => setTimeout(r, 4000))]); if (T !== t0) return; }
   switch (e.e) {
     case "deal": {
       T.dealing = true;                                             // Zwischenstand nennt Sitz 0 als „dran“ – das bist du: nicht leuchten lassen
       const empty = { ...sn, hands: sn.hands.map(() => []), top: [] };
       renderSnap(empty);
-      await intro(); if (!T) return;
+      await intro(); if (T !== t0) return;
       // 3D-Tisch noch im Aufbau: kurz darauf warten, damit Mischen und Austeilen schon in der Szene laufen
       if (T.glP && !T.gl) await Promise.race([T.glP, new Promise(r => setTimeout(r, 5000))]);
-      if (!T) return;
-      await shuffleFx(700); if (!T) return; await shuffleFx(560); if (!T) return; snd("square");
-      if (!T) return;
+      if (T !== t0) return;
+      await shuffleFx(700); if (T !== t0) return; await shuffleFx(560); if (T !== t0) return; snd("square");
+      if (T !== t0) return;
       const per = sn.hands[0].length, jobs = [], S = T.gl, got = Array(T.n).fill(0);
       // 3D-Tisch: eigene Hand schon auslegen, aber unsichtbar – jede Karte fliegt genau auf ihren Platz und erscheint dort
       if (S) { renderSnap({ ...empty, hands: empty.hands.map((h, i) => i === ME ? sn.hands[ME] : h) }); T.handEls.forEach(el => { el.style.visibility = "hidden"; }); }
@@ -118,14 +119,14 @@ export async function animate(e) {
         // 3D-Tisch: die Karte fliegt in der Szene aus der Hand bzw. dem Fächer genau an ihren späteren Platz auf der Ablage
         const fan = e.p !== ME && T.glSeat[e.p] > 0, pos = seatPos(e.p);
         if (fan) { const show = Math.min(sn.hands[e.p].length, 12); T.glSeat[e.p] = show; S.setSeat(pos, T.glAngle[pos] ?? 0, show); }
-        let src = from; if (el) { await liftOut(el); if (!T) return; src = fx.rectOf(el); }
+        let src = from; if (el) { await liftOut(el); if (T !== t0) return; src = fx.rectOf(el); }
         await S.fly(el ? { rect: src } : fan ? { seat: pos } : pel ? { rect: from } : { rect: from, back: true }, { disc: { ...discPose(e.id), i: at } }, T.s.cards[e.id], fx.dur(ms), { keep: true, lift: last ? (el ? 1.15 : 1.6) : 1, heavy, onHit: impact, onStart: () => { fadeOut(el); leave(); } });
       }
       // eigene Karte: kommt groß zur Kamera und klappt dann flach auf den Stapel
       else { setTimeout(impact, fx.dur(ms * .72));                   // flacher Tisch: Karte setzt bei gut 70 % der Flugzeit auf
         if (el || pel) { leave(); await fx.fly(faceHtml(e.id), from, discTarget(e.id), { ms, rot: discPose(e.id).rot, arc: last ? -110 : -46, pop: last ? 1.6 : 1.35, lay: fx.TILT }); }
         else await fx.fly(BACK_SVG, from, discTarget(e.id), { ms, rot: discPose(e.id).rot, rot0: -30, arc: last ? -120 : -60, flipTo: faceHtml(e.id), pop: last ? 1.5 : 1.25, lay: fx.TILT }); }
-      if (!T) return;
+      if (T !== t0) return;
       impact(); if (last) await fx.wait(420);
       break;
     }
@@ -135,12 +136,12 @@ export async function animate(e) {
       const S = T.gl, ids = e.ids.slice(0, 10), at = Math.max(0, sn.top.length - 1), pos = seatPos(e.p);
       const src = cardRectAt(seatRect(e.p), 0.5), fan = S && e.p !== ME && T.glSeat[e.p] > 0, els = ids.map(id => e.p === ME ? T.handEls.get(id) : null);
       await Promise.all(ids.map((id, i) => fx.wait(i * 90).then(() => {
-        if (!T) return; const el = els[i], from = el ? fx.rectOf(el) : src, hide = () => { if (el) el.style.visibility = "hidden"; };
+        if (T !== t0) return; const el = els[i], from = el ? fx.rectOf(el) : src, hide = () => { if (el) el.style.visibility = "hidden"; };
         if (S && T.gl === S) return S.fly(el ? { rect: from } : fan ? { seat: pos } : { rect: from, back: true }, { disc: { ...discPose(id), i: at } }, T.s.cards[id], fx.dur(340), { onStart: hide, onHit: () => T && snd("card", cardSub(id, e.p)) });
         hide(); setTimeout(() => T && snd("card", cardSub(id, e.p)), fx.dur(340 * .72));
         return fx.fly(faceHtml(id), from, discTarget(id), { ms: 340, rot: discPose(id).rot, lay: fx.TILT });
       })));
-      if (!T) return;
+      if (T !== t0) return;
       renderSnap(sn);
       fx.bubble(`${e.ids.length} Karte${e.ids.length > 1 ? "n" : ""} weg!`, dr(), "green");
       break;
@@ -163,7 +164,7 @@ export async function animate(e) {
         setTimeout(() => box?.classList.remove("room"), room + 40);
         try {
           await Promise.all(ids.map((id, i) => fx.wait(i * 60).then(() => {
-            if (!T) return; const el = els[i], r = el ? above(fx.rectOf(el), DROP) : to;
+            if (T !== t0) return; const el = els[i], r = el ? above(fx.rectOf(el), DROP) : to;
             if (S && T.gl === S) return S.fly({ pile: true }, { rect: r }, T.s.cards[id], fx.dur(FLY), { onLand: () => dropIn(el, DROP) });
             return fx.fly(BACK_SVG, pr(), r, { ms: FLY, arc: -25, flipTo: faceHtml(id) }).then(() => dropIn(el, DROP));
           })));
@@ -183,7 +184,7 @@ export async function animate(e) {
       snd("color", { sub: String(e.color) });
       fx.stamp(`<div class="wheel" style="background:conic-gradient(${PAL.slice(0, 4).map((c, i) => `${c.b} ${i * 25}% ${(i + 1) * 25}%`).join(",")})">${rev ? ICON.rev : ""}</div><b>${COLOR_NAMES[e.color]}!</b>${rev ? "<b>Richtung!</b>" : ""}`, dr(), { color: PAL[e.color].b, size: rev ? 150 : 140, spin: 540, ms: 1100 });
       // (früher zusätzlich Riesenwelle, zwei Druckwellen, Randleuchten und 22 Funken – zusammen mit +4 viel zu viel)
-      await fx.wait(300); if (!T) return;
+      await fx.wait(300); if (T !== t0) return;
       if (rev) { T.revShown = rev; snd("reverse"); renderSnap(rev.snap); spinDir(rev.snap); } else renderSnap(sn);
       fx.pulse($(".colorring"), 1.12); fx.burst(dr(), PAL[e.color].b, 10, 1.5);
       await fx.wait(220); break;
@@ -208,7 +209,7 @@ export async function animate(e) {
       const big = e.n >= 4;
       const k = Math.min(e.n, 5), pen = Array.from({ length: k }, (_, i) => `<i style="--r:${((i - (k - 1) / 2) * 14).toFixed(1)}deg">${BACK_SVG}</i>`).join("");
       fx.stamp(`<div class="pen">${pen}</div><span class="num">+${e.n}</span>`, dr(), { cls: "hot", size: big ? 200 : 170, to: seatRect(e.p), ms: 1000 });
-      await fx.wait(620); if (!T) return;
+      await fx.wait(620); if (T !== t0) return;
       fx.burst(seatRect(e.p), "#ff8a1a", big ? 12 : 9, big ? 1.8 : 1.5); fx.ring("#ffb52e", seatRect(e.p), { size: big ? 3 : 2.4, ms: 560 });
       if (e.p === ME) fx.edgeFlash("#ff4a1a", big ? 900 : 700, big ? 1 : .75);
       fx.shake(seatEl(e.p)); react(e.p, "ouch", big ? 2200 : 1500); if (big) botSay(e.p, BOT_SAY.hit); break; }
@@ -244,7 +245,7 @@ export async function animate(e) {
     }
     case "reshuffle":
       // 3D: Haufen wandert zum Stapel, Stapel ist wieder voll, dann wird gemischt
-      if (T.gl) { snd("shuffle"); await T.gl.gather(fx.dur(700)); if (!T) return; T.gl.setDraw(e.n); T.glDraw = e.n; T.glTop = null; }
+      if (T.gl) { snd("shuffle"); await T.gl.gather(fx.dur(700)); if (T !== t0) return; T.gl.setDraw(e.n); T.glDraw = e.n; T.glTop = null; }
       fx.bubble("Neu gemischt", pr(), "", 900); await shuffleFx(700); snd("square"); break;
     case "end": renderSnap(sn); toggleEmotes(false); if (e.ranking[0] >= 0) react(e.ranking[0], "joy", 6000); if (e.ranking[0] !== ME) botSay(e.ranking[0], BOT_SAY.win, 0.5); await reveal(e, sn); break;
   }
@@ -277,19 +278,20 @@ export function spreadRects(p, n) {
   return Array.from({ length: n }, (_, i) => new DOMRect(x + i * step, y, cw, ch));
 }
 export async function reveal(e, sn) {
+  const t0 = T;                                                    // anderer Tisch inzwischen (zurück und neu begonnen): nicht weitermachen
   const tbl = $(".table"); if (!tbl || e.reason === "resign") return;
   $("#autoplay").hidden = true; $("#timer").hidden = true; $("#mypts").hidden = true;
-  if (e.reason === "deck") { snd("boom", { sub: "deck" }); fx.stamp(`<b>Stapel leer!</b>`, fx.rectOf($("#discard")), { cls: "red", size: 150, ms: 1300 }); await fx.wait(700); if (!T) return; }
-  if (e.reason === "time") { snd("boom", { sub: "time" }); fx.stamp(`<span class="num">0:00</span><b>Zeit!</b>`, fx.rectOf($("#discard")), { cls: "red", size: 150, ms: 1300 }); await fx.wait(700); if (!T) return; }
+  if (e.reason === "deck") { snd("boom", { sub: "deck" }); fx.stamp(`<b>Stapel leer!</b>`, fx.rectOf($("#discard")), { cls: "red", size: 150, ms: 1300 }); await fx.wait(700); if (T !== t0) return; }
+  if (e.reason === "time") { snd("boom", { sub: "time" }); fx.stamp(`<span class="num">0:00</span><b>Zeit!</b>`, fx.rectOf($("#discard")), { cls: "red", size: 150, ms: 1300 }); await fx.wait(700); if (T !== t0) return; }
   // 3D-Tisch noch im Aufbau (Partie endet gleich nach dem Fortsetzen): kurz warten, damit die Hände in der Szene aufgedeckt werden
-  if (T.glP && !T.gl) { await Promise.race([T.glP, new Promise(r => setTimeout(r, 4000))]); if (!T) return; syncGl(sn); }
+  if (T.glP && !T.gl) { await Promise.race([T.glP, new Promise(r => setTimeout(r, 4000))]); if (T !== t0) return; syncGl(sn); }
   // Letzte Karte liegt: der Sieger leuchtet auf (im 3D-Tisch blitzt die ganze Szene kurz hell)
   const S = T.gl, w = e.winner;
   if (w >= 0) {
     const r = seatRect(w);
     if (w === ME) snd("win"); if (!T.slammed) S?.flash();
-    fx.stamp(`<b>${w === ME ? "Geschafft!" : "Fertig!"}</b>`, r, { cls: "gold", size: 120, ms: 1100 }); fx.burst(r, "#ffc23d", 18, 1.3); fx.pulse(seatEl(w), 1.15);
-    await fx.wait(750); if (!T) return;
+    fx.stamp(`<b>${w === ME ? "Gewonnen!" : "Fertig!"}</b>`, r, { cls: "gold", size: 120, ms: 1100 }); fx.burst(r, "#ffc23d", 18, 1.3); fx.pulse(seatEl(w), 1.15);
+    await fx.wait(750); if (T !== t0) return;
   }
   // Danach Platz für Platz: die Hand liegt offen auf dem Tisch (3D: Karten fliegen aus dem Fächer vor den Spieler),
   // dann erscheinen Platz und Punkte und zählen hoch
@@ -313,11 +315,11 @@ export async function reveal(e, sn) {
       } else [...fan.children].forEach((c, i) => { if (ids[i] != null && c.dataset.id !== String(ids[i])) { c.dataset.id = ids[i]; c.innerHTML = faceHtml(ids[i]); fx.popIn(c); } });
       fan.setAttribute("role", "img"); fan.setAttribute("aria-label", `Karten von ${T.opts.names[p]}: ` + ids.map(id => cardLabel(T.s.cards[id])).join(", "));
     }
-    if (laid) await fx.wait(380); if (!T) return;
+    if (laid) await fx.wait(380); if (T !== t0) return;
     b.style.visibility = ""; fx.popIn(b); fx.countUp(b.querySelector("span"), 0, e.points[p], 650);
-    await fx.wait(laid ? 260 : 180); if (!T) return;
+    await fx.wait(laid ? 260 : 180); if (T !== t0) return;
   }
-  await Promise.all(spreads); if (!T) return;
+  await Promise.all(spreads); if (T !== t0) return;
   syncGl(sn);
   chipRain(e);
   await Promise.race([new Promise(r => setTimeout(r, fx.pace(e.reason === "time" || e.reason === "deck" ? 2900 : 2200))), new Promise(r => { tbl.addEventListener("click", r, { once: true }); })]);
@@ -326,10 +328,11 @@ export async function reveal(e, sn) {
 // Chips fliegen genau so, wie abgerechnet wird: von jedem, der zahlt, anteilig zu jedem, der bekommt
 // (am Vierertisch auch zu Platz 2); an jedem Platz steht danach der Betrag. Ohne Einsatz fliegen keine Chips.
 export async function chipRain(e) {
+  const t0 = T;                                                    // anderer Tisch inzwischen (zurück und neu begonnen): nicht weitermachen
   let st = null; try { st = T.opts.payout?.(full()); } catch { st = null; }
   const g = st?.gain, shown = st?.delta;                          // Beträge wie auf der Ergebnisseite (nach Tischgebühr)
   if (!g || !shown?.some(x => x)) return;
-  await fx.wait(450); if (!T) return;
+  await fx.wait(450); if (T !== t0) return;
   if (!g.some(x => x)) { shown.forEach((v, p) => v && chipDelta(p, v)); return; }
   const payers = g.map((v, p) => v < 0 ? p : -1).filter(p => p >= 0), takers = g.map((v, p) => v > 0 ? p : -1).filter(p => p >= 0);
   const big = Math.max(...g.map(Math.abs)), got = takers.map(() => 0), want = takers.map(p => g[p]);
@@ -345,7 +348,7 @@ export async function chipRain(e) {
       jobs.push(fx.chip(from, to, { delay: k * 55 + p * 30 }).then(() => { const t = performance.now(); if (t - last > 90) { last = t; snd("chip", { sub: "end" }); } }));
     }
   }
-  await Promise.all(jobs); if (!T) return;
+  await Promise.all(jobs); if (T !== t0) return;
   for (const p of takers) { fx.pulse(seatEl(p), 1.12); fx.burst(seatRect(p), "#ffc23d", 14, 1.1); chipDelta(p, shown[p]); }
 }
 // Betrag am Platz: steigt kurz auf und bleibt dann stehen

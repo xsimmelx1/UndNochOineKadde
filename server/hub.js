@@ -27,12 +27,13 @@ import { createRoom } from "../site/engine/room.js";
 import { buildConfig, MODES, HOUSE_RULES, SPECIALS } from "../site/engine/modes.js";
 import { sha256Hex, randomHex } from "../site/engine/rng.js";
 import { QUICK_STAKES } from "../site/engine/economy.js";
+import { PROTOCOL } from "../site/engine/remote.js";
 
 export const LIMITS = { name: 16, lobbyIdle: 30 * 60e3, playIdle: 2 * 3600e3, doneKeep: 3 * 3600e3, quickJoin: 10e3,
   extraConns: 4, msgBurst: 40, msgPerSec: 8 };          // Verbindungen ohne Platz · Nachrichten je Verbindung (Eimer)
 // Älteste App-Version (PROTOCOL in site/engine/remote.js), die noch mitspielen darf – ältere bekommen „Update nötig“
 // statt falsch zu rechnen (Regeln und Abrechnung laufen auf jedem Gerät). Erhöhen, wenn sich Regeln/Protokoll ändern.
-export const MIN_PROTOCOL = 6;      // 3: +2 auf +2 immer (rules.stack2); 4: Wutmodus entfernt (Eskalation ohne Wutwurf); 5: Zeitablauf zieht offenen Stapel; 6: Partner nicht erwischen
+export const MIN_PROTOCOL = 7;      // 3: +2 auf +2 immer (rules.stack2); 4: Wutmodus entfernt (Eskalation ohne Wutwurf); 5: Zeitablauf zieht offenen Stapel; 6: Partner nicht erwischen; 7: Zwangsspiel ruft automatisch, Zeitablauf in der Farbwahl
 export { QUICK_STAKES };
 export const SAYINGS = ["Gut gespielt!", "Glück gehabt!", "Schnell!", "Danke!", "Uff!", "Haha!", "Oh nein!", "Gleich hab ich dich!", "😀", "😂", "😮", "😢", "😡", "👍", "🔥", "🙏"];
 const BOT_NAMES = ["Ada", "Bo", "Cem", "Dana"];
@@ -106,7 +107,7 @@ export async function createHub(env) {
   }
   const lobbyAll = () => { for (const c of live()) c.send(lobbyMsg(c)); };
   function startMsg(c) {
-    return { t: "start", cfg: H.cfg, names: H.cfg.players.map(p => p.name), levels: H.cfg.players.map(p => p.bot || null), you: c.meta.seat, commit: H.commit,
+    return { t: "start", cfg: H.cfg, names: H.cfg.players.map(p => p.name), levels: H.cfg.players.map(p => p.bot || (p.left ? H.opts.bot : null)), you: c.meta.seat, commit: H.commit,
       stake: H.opts.quick?.m || 0 };
   }
   // Ereignisse an jeden Sitz – jeder bekommt nur seine Sicht
@@ -150,7 +151,7 @@ export async function createHub(env) {
       const p = c.meta.seat;
       switch (m.t) {
         case "seed":
-          if (H.phase === "lobby" && !starting && isHex(m.seed, 16) && H.seeds[p] !== m.seed) {
+          if (H.phase === "lobby" && !starting && isHex(m.seed, 16) && !H.seeds[p]) {   // einmal je Platz (die App schickt ihn nur einmal)
             H.seeds[p] = m.seed; H.touched = env.now(); await saveHub();
             if (H.startAt && seedsReady()) await startGame();         // Start wartete nur noch auf diesen Seed
           }
@@ -218,6 +219,8 @@ export async function createHub(env) {
 
   async function hello(c, m) {
     if (!(+m.v >= MIN_PROTOCOL)) { c.send({ t: "err", why: "Update" }); return c.close(4006, "App zu alt"); }
+    // App neuer als der Server (Server-Deploy vergessen/läuft noch): sonst spielte der Server nach alten Regeln und die App rechnete mit neuen nach
+    if (+m.v > PROTOCOL) { c.send({ t: "err", why: "Server-Update" }); return c.close(4006, "Server zu alt"); }
     const name = clean(m.name, LIMITS.name) || "Gast";
     if (c.meta?.token != null && seatOf(c.meta.token) >= 0) m = { ...m, token: c.meta.token };   // hat schon einen Platz: kein zweiter
     let p = typeof m.token === "string" ? seatOf(m.token) : -1;
@@ -231,7 +234,8 @@ export async function createHub(env) {
         const r = await getRoom();
         if (r && !r.state.finished) { const n0 = r.state.log.length, ev = r.setAutoDraw(p, ad, env.now()); await saveRoom(); await afterGame(ev, n0); await arm(); }
       }
-      if (H.phase === "lobby") { H.touched = env.now(); await saveHub(); }
+      // Lobby-Uhr nur selten speichern (wiederholtes „hello“ schriebe sonst jedes Mal – Speicher-Kontingent)
+      if (H.phase === "lobby" && env.now() - (H.touched || 0) > 60e3) { H.touched = env.now(); await saveHub(); }
     } else {
       // Grenze nur für neue Plätze – wer einen Schlüssel hat, kommt immer zurück
       if (env.conns().filter(x => !x.closed && x.meta?.token == null).length > LIMITS.extraConns) { c.send({ t: "err", why: "voll" }); return c.close(4002, "zu viele Verbindungen"); }

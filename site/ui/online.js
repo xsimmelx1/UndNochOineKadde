@@ -2,6 +2,7 @@
 // Code/Einladungslink, ohne Einsatz). Lobby, Tisch über den Server, Ergebnis.
 // Der Server (server/) läuft im Gratis-Tarif von Cloudflare; lokal spielt tools/devserver.mjs ihn nach (Port 8766).
 // Chips/Trophäen rechnet app.js ab (ui.onlineBegin/onlineSettle) – nach denselben Regeln wie offline.
+import { lsGet, lsSet, lsDel } from "./store.js";
 import { MODES } from "../engine/modes.js";
 import { handPoints, team } from "../engine/game.js";
 import { randomHex } from "../engine/rng.js";
@@ -16,24 +17,24 @@ import { t } from "./i18n.js";
 
 const SERVER_DEFAULT = "https://api.unokspiel.workers.dev";   // Cloudflare-Server (server/, Gratis-Tarif)
 const KEY = "fk:online", QKEY = "fk:quick", FRESH = 3 * 3600e3;
-export const serverUrl = () => localStorage.getItem("fk:server") || (location.port === "8766" ? location.origin : window.__fkNoServer ? "" : SERVER_DEFAULT);   // __fkNoServer: nur Browser-Tests (tools/cdp.mjs)
+export const serverUrl = () => lsGet("fk:server") || (location.port === "8766" ? location.origin : window.__fkNoServer ? "" : SERVER_DEFAULT);   // __fkNoServer: nur Browser-Tests (tools/cdp.mjs)
 export const onlineReady = () => !!serverUrl();
 const ONLINE_MODES = ["grund", "doppel", "paar", "startwahl", "eskalation", "nachbar", "ueberleben", "labor"].filter(k => MODES[k]);
 const QUICK_LABEL = { grund: ["Jeder gegen jeden", "4 Spieler"], paar: ["2 gegen 2", "mit Partner gegenüber"] };
 const QUICK_MODES = QUICK_KEYS.map(k => [k, ...(QUICK_LABEL[k] || [MODES[k].name, MODES[k].short])]);   // Liste wie der Matchmaker
 
 let R = null, F = null, result = null, form = { mode: "grund", n: 4, matchTime: 0, bot: "mittel" }, tick = null;
-let quick = (() => { try { const q = JSON.parse(localStorage.getItem(QKEY)); return { mode: QUICK_MODES.some(x => x[0] === q?.mode) ? q.mode : "grund", m: QUICK_TABLES.some(t => t.m === q?.m) ? q.m : 1 }; } catch { return { mode: "grund", m: 1 }; } })();
-const saved = () => { try { const x = JSON.parse(localStorage.getItem(KEY)); return x && Date.now() - x.at < FRESH ? x : null; } catch { return null; } };
-const remember = () => { if (R?.token) localStorage.setItem(KEY, JSON.stringify({ code: R.code, token: R.token, seed: R.seed, at: Date.now(), table: !!R.tableShown })); };
+let quick = (() => { try { const q = JSON.parse(lsGet(QKEY)); return { mode: QUICK_MODES.some(x => x[0] === q?.mode) ? q.mode : "grund", m: QUICK_TABLES.some(t => t.m === q?.m) ? q.m : 1 }; } catch { return { mode: "grund", m: 1 }; } })();
+const saved = () => { try { const x = JSON.parse(lsGet(KEY)); return x && Date.now() - x.at < FRESH ? x : null; } catch { return null; } };
+const remember = () => { if (R?.token) lsSet(KEY, JSON.stringify({ code: R.code, token: R.token, seed: R.seed, at: Date.now(), table: !!R.tableShown })); };
 // laufende Online-Partie (für „Zurück in Raum“ in der App-Lobby)
 export const onlineSaved = () => saved()?.code || null;
 // Lobby: „Spielen“ – ein Tipp, und die Suche läuft (Einsatz: der in der Lobby gewählte, sonst der höchste, der passt)
 let autoGo = false;
 export const isQuickMode = k => QUICK_MODES.some(x => x[0] === k);
 export const quickStake = () => quick.m;
-export function setQuickStake(m) { if (QUICK_TABLES.some(t => t.m === m)) { quick.m = m; localStorage.setItem(QKEY, JSON.stringify(quick)); } }
-export function onlineQuick(mode) { if (QUICK_MODES.some(x => x[0] === mode)) { quick.mode = mode; localStorage.setItem(QKEY, JSON.stringify(quick)); autoGo = true; } }
+export function setQuickStake(m) { if (QUICK_TABLES.some(t => t.m === m)) { quick.m = m; lsSet(QKEY, JSON.stringify(quick)); } }
+export function onlineQuick(mode) { if (QUICK_MODES.some(x => x[0] === mode)) { quick.mode = mode; lsSet(QKEY, JSON.stringify(quick)); autoGo = true; } }
 // gemerkter Einsatz passt nicht mehr (Guthaben/Level): der höchste, der passt
 function fitStake(ui) { if (!stakeOk(ui, QUICK_TABLES.find(t => t.m === quick.m))) quick.m = [...QUICK_TABLES].reverse().find(t => stakeOk(ui, t))?.m ?? quick.m; }
 // Neu geladen oder App neu geöffnet, während eine Online-Partie lief: mit dem Schlüssel zurück an den eigenen Platz
@@ -42,8 +43,8 @@ export function onlineRejoin(ui) {
   join(ui, sv.code, sv.token, sv.seed); ui.go("online-" + sv.code); return true;
 }
 // eine Partie gegen Bots beginnt: eine liegengebliebene Online-Partie nicht mehr automatisch öffnen
-export function onlineAway() { const sv = saved(); if (sv?.table) localStorage.setItem(KEY, JSON.stringify({ ...sv, table: false })); }
-const forget = () => localStorage.removeItem(KEY);
+export function onlineAway() { const sv = saved(); if (sv?.table) lsSet(KEY, JSON.stringify({ ...sv, table: false })); }
+const forget = () => lsDel(KEY);
 const stopTick = () => { clearInterval(tick); tick = null; };
 // offener Einsatz aus einer Partie, deren Raum noch gemerkt ist (dann erst zu Ende spielen, keine neue Suche)
 const busyCode = ui => { const p = ui.P.onlinePending; return p && saved()?.code === p.code ? p.code : null; };
@@ -125,6 +126,7 @@ function page(ui) {
   if (R.state === "closed" || R.state === "error") {
     const why = { "voll": "Der Raum ist voll.", "läuft schon": "Die Partie in diesem Raum läuft schon.", "nicht erreichbar": "Raum nicht gefunden oder Server nicht erreichbar.",
       "Raum unbekannt": "Raum nicht gefunden.", "Update": "Diese App-Version ist zu alt für Online-Partien – bitte die App neu laden.",
+      "Server-Update": "Der Server wird gerade aktualisiert – bitte in ein paar Minuten nochmal.",
       "kein Zutritt": "Dieser Raum ist für ein Schnelles Spiel reserviert." }[R.error] || "Die Verbindung wurde beendet.";
     // offener Einsatz für genau diesen Raum: nicht vergessen (sonst zählte es beim nächsten Start als verlassen) – nochmal versuchen
     const mine = ui.P.onlinePending?.code === R.code && saved()?.code === R.code;
@@ -174,12 +176,16 @@ function startPage(ui) {
   s.querySelector("[data-back]")?.addEventListener("click", () => join(ui, sv.code, sv.token, sv.seed) && page(ui));
   s.querySelector("[data-create]").onclick = async e => {
     const btn = e.currentTarget; btn.disabled = true; err("");          // nach dem await ist e.currentTarget null
-    try { const d = await createRoomOnServer(serverUrl(), { ...form, n: m.teams ? 4 : form.n }); join(ui, d.code); page(ui); }
+    try { const d = await createRoomOnServer(serverUrl(), { ...form, n: m.teams ? 4 : form.n });
+      if (!location.hash.startsWith("#online")) return;             // inzwischen woanders: nicht über die andere Seite malen
+      join(ui, d.code); page(ui); }
     catch (x) { err("Raum konnte nicht angelegt werden (" + (x.message || "Server") + ")."); btn.disabled = false; }
   };
   const inp = s.querySelector("#ocode");
   inp.oninput = () => { inp.value = inp.value.toUpperCase().replace(/[^A-Z0-9]/g, ""); };
-  const go = () => { const c = inp.value.trim(); if (!/^[A-Z0-9]{5}$/.test(c)) return err("Der Code hat 5 Zeichen."); join(ui, c); page(ui); };
+  const go = () => { const c = inp.value.trim(); if (!/^[A-Z0-9]{5}$/.test(c)) return err("Der Code hat 5 Zeichen.");
+    if (/[01OI]/.test(c)) return err("Im Code gibt es kein 0, O, 1 oder I – bitte nochmal nachsehen.");   // Server-Codes lassen sie weg
+    join(ui, c); page(ui); };
   s.querySelector("[data-join]").onclick = go; inp.onkeydown = e => { if (e.key === "Enter") go(); };
 }
 
@@ -197,7 +203,8 @@ function startSearch(ui) {
     if (x.t === "match") { F = null; join(ui, x.code, null, undefined, x.ticket, x.commit); if (location.hash === "#online") page(ui); return; }   // sonst holt der Start an den Tisch
     if (x.t === "fail") {
       F = null; if (location.hash !== "#online") return;
-      if (x.why === "Update" || x.why === "voll") { ui.go("lobby"); fx.toast(x.why === "Update" ? "Diese App-Version ist zu alt – bitte neu laden." : "Gerade zu viele Suchende – gleich nochmal."); return; }
+      const msg = { "Update": "Diese App-Version ist zu alt – bitte neu laden.", "voll": "Gerade zu viele Suchende – gleich nochmal.", "Server-Update": "Der Server wird gerade aktualisiert – bitte in ein paar Minuten nochmal." }[x.why];
+      if (msg) { ui.go("lobby"); fx.toast(msg); return; }
       ui.offline(f.mode); return;                                     // kein Server: gleiche Spielart gegen Bots
     }
     if (location.hash === "#online") searchPage(ui);

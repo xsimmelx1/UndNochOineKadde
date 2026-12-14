@@ -102,7 +102,7 @@ export function feedbackHtml(r, s, run, won, teams) {
   if (r.caught[0]) own.push(`„Letzte!“ vergessen: ${r.caught[0] / 2}-mal erwischt (+${r.caught[0]} Karten)`);
   if (r.challenge[0]) own.push(`+4-Prüfung verloren: +${r.challenge[0]} Karten`);
   if (r.drewWithPlay[0] >= 2) own.push(`${r.drewWithPlay[0]}-mal gezogen, obwohl eine Karte gepasst hätte`);
-  lines.push(own.length ? "Selbst verursacht: " + own.join(" · ") + "." : "Keine Strafkarten durch eigene Fehler.");
+  lines.push(own.length ? "Selbst verursacht: " + own.map(x => `<span>${x}</span>`).join(" · ") + "." : "Keine Strafkarten durch eigene Fehler.");
   return `<details class="fb" open><summary>Wie lief’s?</summary>${lines.map(x => `<p>${x}</p>`).join("")}</details>`;
 }
 

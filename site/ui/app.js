@@ -75,7 +75,7 @@ export function lobby() {
   if (refreshQuests(P.quests, questCtx())) save();
   const L = lvl(), sup = supplyState(P.wallet), day = dailyState(P.wallet), qDone = QUEST_SLOTS_DONE();
   const keys = [...Object.keys(MODES).filter(k => k !== "labor"), "raetsel", "labor"];
-  let pick = localStorage.getItem(PICK_KEY); if (!keys.includes(pick) || pick !== "raetsel" && L.level < MODES[pick].level) pick = "grund";
+  let pick = store.lsGet(PICK_KEY); if (!keys.includes(pick) || pick !== "raetsel" && L.level < MODES[pick].level) pick = "grund";
   const mini = (cards, x = "") => cards.map((c, i) => `<div class="mini" style="right:${8 + i * 26}px;top:${10 + i * 6}px;transform:rotate(${i ? -14 : 12}deg)">${cardSvg({ v: 0, ...c })}</div>`).join("") + x;
   const card = k => {
     if (k === "raetsel") return `<button class="mode pzmode" data-mode="raetsel" style="--m1:#2fd3c0;--m2:#1667a8"><div class="art">${mini([{ k: "n", c: 2, v: 4 }, { k: "skip", c: 2 }], `<span class="pzq" aria-hidden="true">?</span>`)}</div><b>Rätsel</b></button>`;
@@ -87,7 +87,7 @@ export function lobby() {
   };
   const s = screen(`<div class="lobby lb2">
     ${P.running ? `<button class="hero resume" data-resume><b>Partie läuft</b><small>${P.running.tourney ? "Turnier" : esc(MODES[P.running.mode]?.name)} · weiterspielen</small></button>` : ""}
-    <div class="modes" role="listbox" aria-label="Spielart">${keys.map(card).join("")}</div>
+    <div class="modes" role="group" aria-label="Spielart">${keys.map(card).join("")}</div>
     <section class="playbox" aria-live="polite"></section>
     <div class="gifts">
       <button class="gift ${day.can && unlocked(L.level, "daily") ? "on" : ""}" data-daily aria-label="Tagesbonus">${ICON.gift}<b>Bonus</b>${day.can && unlocked(L.level, "daily") ? `<i class="dot">+${day.amount}</i>` : ""}</button>
@@ -119,8 +119,8 @@ export function lobby() {
   };
   const select = (k, scroll) => {
     if (k !== "raetsel" && L.level < MODES[k].level) { const b = s.querySelector(`[data-mode="${k}"]`); fx.shake(b); fx.toast(`${MODES[k].name} wird mit Level ${MODES[k].level} frei.`); return; }
-    pick = k; localStorage.setItem(PICK_KEY, k);
-    s.querySelectorAll(".modes [data-mode]").forEach(b => { const on = b.dataset.mode === k; b.classList.toggle("pick", on); b.setAttribute("aria-selected", String(on)); });
+    pick = k; store.lsSet(PICK_KEY, k);
+    s.querySelectorAll(".modes [data-mode]").forEach(b => { const on = b.dataset.mode === k; b.classList.toggle("pick", on); b.setAttribute("aria-pressed", String(on)); });
     if (scroll) s.querySelector(`[data-mode="${k}"]`)?.scrollIntoView({ block: "nearest", inline: "center", behavior: scroll === "smooth" ? "smooth" : "auto" });
     play();
   };
@@ -192,8 +192,8 @@ export async function setupSheet(modeKey, preset = null) {
       <div class="su-ladder">${ladder ? `<h3>Tisch</h3><div class="ladder">${cbOpen ? `<button class="tbl cb ${sel.comeback ? "sel" : ""}" data-cb><span class="t-coins"><i></i></span><b>×${COMEBACK.m}</b><small class="t-min">Comeback</small><small>ohne Gebühr</small></button>` : ""}${ladder.map((x, i) => {
         const off = x.level > L.level || !canEnter(P.wallet, x);
         return `<button class="tbl ${i === sel.table && !sel.comeback ? "sel" : ""} ${off ? "off" : ""}" data-t="${i}"><span class="t-coins">${"<i></i>".repeat(Math.min(5, 1 + Math.floor(i / 2)))}</span><b${x.m ? "" : ' class="u"'}>${x.m ? "×" + x.m : "Übung"}</b><small class="t-min">${x.m ? `<span class="chip-ico"></span>ab ${fmt(x.entry)}` : "ohne Einsatz"}</small><small>${x.m ? `Gebühr ${fmt(fee(x.m))}` : "&nbsp;"}</small>${x.level > L.level ? `<small>Level ${x.level}</small>` : ""}</button>`; }).join("")}</div>` : `<p class="muted">Ohne Einsatz – hier geht es nur um Ehre und Erfahrung.</p>`}</div>
-      <div class="su-opts">      ${m.houseRules || m.custom ? `<h3>Hausregeln</h3><div class="toggles">${HOUSE_RULES.map(h => `<button class="tg ${sel.house[h.key] ? "on" : ""}" data-h="${h.key}"><div><b>${h.name}</b><small>${h.help}</small></div><span class="sw"></span></button>`).join("")}</div>` : ""}
-      ${m.custom ? `<h3>Sonderkarten</h3><div class="toggles">${SPECIALS.map(x => `<button class="tg ${sel.specials.includes(x.key) ? "on" : ""}" data-sp="${x.key}"><div><b>${x.name}</b><small>${KIND_HELP[x.key] || ""}</small></div><span class="sw"></span></button>`).join("")}</div>` : ""}
+      <div class="su-opts">      ${m.houseRules || m.custom ? `<h3>Hausregeln</h3><div class="toggles">${HOUSE_RULES.map(h => `<button class="tg ${sel.house[h.key] ? "on" : ""}" aria-pressed="${!!sel.house[h.key]}" data-h="${h.key}"><div><b>${h.name}</b><small>${h.help}</small></div><span class="sw"></span></button>`).join("")}</div>` : ""}
+      ${m.custom ? `<h3>Sonderkarten</h3><div class="toggles">${SPECIALS.map(x => `<button class="tg ${sel.specials.includes(x.key) ? "on" : ""}" aria-pressed="${sel.specials.includes(x.key)}" data-sp="${x.key}"><div><b>${x.name}</b><small>${KIND_HELP[x.key] || ""}</small></div><span class="sw"></span></button>`).join("")}</div>` : ""}
       <p class="hint-s su-stars">Sterne hier: <span class="mstars in">${starStr(P.stars[modeKey] || 0)}</span> – für einen Sieg gegen Gegner, die alle mindestens Stufe 3 (★), 5 (★★) oder 7 (★★★) haben.</p>
       <details><summary class="muted" style="font-size:13px">Fairness-Fingerabdruck dieser Partie</summary>
         <p style="font-size:13px">Das Deck wird aus einem geheimen Seed gemischt. Sein SHA-256-Fingerabdruck steht schon jetzt fest; nach der Partie wird der Seed gezeigt und du kannst alles nachrechnen.</p>
@@ -209,8 +209,8 @@ export async function setupSheet(modeKey, preset = null) {
       sh.querySelector(".setup .facts").replaceWith(tmp.querySelector(".facts")); sh.querySelector("[data-start]").textContent = tmp.querySelector("[data-start]").textContent; };
     sh.querySelectorAll("[data-t]").forEach(b => b.onclick = () => { const x = ladder[+b.dataset.t]; if (x.level > L.level || !canEnter(P.wallet, x)) return; sel.table = +b.dataset.t; sel.comeback = false; pick(b, x); });
     sh.querySelector("[data-cb]")?.addEventListener("click", e => { sel.comeback = true; pick(e.currentTarget, COMEBACK); });
-    sh.querySelectorAll("[data-h]").forEach(b => b.onclick = () => { sel.house[b.dataset.h] = !sel.house[b.dataset.h]; b.classList.toggle("on"); });
-    sh.querySelectorAll("[data-sp]").forEach(b => b.onclick = () => { const k = b.dataset.sp; sel.specials = sel.specials.includes(k) ? sel.specials.filter(x => x !== k) : [...sel.specials, k]; b.classList.toggle("on"); });
+    sh.querySelectorAll("[data-h]").forEach(b => b.onclick = () => { sel.house[b.dataset.h] = !sel.house[b.dataset.h]; b.setAttribute("aria-pressed", String(b.classList.toggle("on"))); });
+    sh.querySelectorAll("[data-sp]").forEach(b => b.onclick = () => { const k = b.dataset.sp; sel.specials = sel.specials.includes(k) ? sel.specials.filter(x => x !== k) : [...sel.specials, k]; b.setAttribute("aria-pressed", String(b.classList.toggle("on"))); });
     sh.querySelector("[data-start]").onclick = () => {
       const ps = sh.querySelector("#pseed")?.value.trim() || "";
       P.last = { mode: modeKey, table: { ...(P.last.table || {}), [modeKey]: sel.table }, house: sel.house, specials: sel.specials }; save();
@@ -327,7 +327,7 @@ export function onlineSettle({ code, s = null, me = 0, levels = null, left = fal
   } else if (friends && s && !left) {
     let seen = []; try { seen = JSON.parse(localStorage.getItem(SEEN)) || []; } catch { /* leer */ }
     if (seen.includes(code)) return null;
-    localStorage.setItem(SEEN, JSON.stringify([code, ...seen].slice(0, 30)));
+    store.lsSet(SEEN, JSON.stringify([code, ...seen].slice(0, 30)));
     t = { m: 0, entry: 0 }; mode = s.cfg.mode;
   } else return null;
   const n = s ? s.hands.length : 4;

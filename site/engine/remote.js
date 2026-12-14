@@ -7,7 +7,7 @@ import { sha256Hex } from "./rng.js";
 import { sanitize } from "./room.js";
 
 // Protokoll-Version dieser App (der Server nimmt ab server/hub.js MIN_PROTOCOL) – erhöhen, wenn sich Regeln/Nachrichten ändern
-export const PROTOCOL = 6;
+export const PROTOCOL = 7;
 // Raum zu, anderswo verbunden, voll, läuft schon, unbekannt, App zu alt, kein Zutritt, zu viele Nachrichten
 const FINAL = new Set([4000, 4001, 4002, 4003, 4004, 4006, 4007, 4008]);
 
@@ -126,7 +126,8 @@ export function connectRoom({ base, code, name, token = null, seed = null, ticke
           break;
         case "start":
           R.commit0 ??= m.commit;                            // erst mitten in der Partie verbunden: Fingerabdruck vom Start
-          if (R.start) { R.you = m.you; break; }             // nach dem Wiederverbinden: gleiche Partie
+          // nach dem Wiederverbinden: gleiche Partie – wer inzwischen gegangen ist, spielt jetzt als Bot (Liste bleibt dieselbe)
+          if (R.start) { R.you = m.you; m.levels?.forEach((x, i) => { if (x && R.start.levels) R.start.levels[i] ||= x; }); break; }
           R.start = m; R.you = m.you; R.state = "play"; R.link = makeLink(); break;
         case "ev": R.view = m.view; R.viewAt = m.at = Date.now(); toTable(m); break;
         case "reject": case "say": case "left": toTable(m); break;
