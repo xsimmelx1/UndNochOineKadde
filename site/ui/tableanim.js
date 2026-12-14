@@ -340,7 +340,7 @@ export async function chipRain(e) {
   const jobs = []; let k = 0, last = 0;
   for (const p of payers) {
     const from = seatRect(p); if (!from) continue;
-    const m = Math.max(2, Math.min(8, Math.round(8 * -g[p] / big)));
+    const m = Math.max(2, Math.min(5, Math.round(5 * -g[p] / big)));     // höchstens 5 Chips je Zahler (vorher 8) – schlanker
     for (let i = 0; i < m; i++, k++) {
       // nächster Chip an den, dessen Anteil am wenigsten erfüllt ist
       let j = 0; takers.forEach((_, x) => { if (got[x] / want[x] < got[j] / want[j]) j = x; }); got[j] += -g[p] / m;

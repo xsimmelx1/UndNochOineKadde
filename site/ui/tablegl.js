@@ -20,6 +20,7 @@ export function warmCards(look = {}) {
   setTimeout(() => import("./scene3d.js").then(async m => {
     if (!warmed) warmed = !!await m.warmFaces(buildDeck("doppel", ["clear"]), () => !!T);
     if (warmed && !T) await m.prebuildScene({ theme: THEMES.includes(look.theme) ? look.theme : THEMES[0], mat: look.mat || "none" });
+    if (warmed && !T) await m.warmTextures(buildDeck("doppel", ["clear"]), () => !!T);   // Bilder gleich auf die Grafikkarte (sonst im Spiel)
   }).catch(() => { }).finally(() => { warming = false; }), 1200);
 }
 // Grafik-Prüfung einmal je Sitzung: sie legt einen echten WebGL-Kontext an (am Handy 10–50 ms) – vorher bei jedem
@@ -59,7 +60,7 @@ export async function initGl() {
     tbl.classList.add("glready");
     const mine = new Set(t.s.hands[ME]);                             // Kartenbilder vorladen, eigene Hand zuerst
     S.preload([...t.s.hands[ME].map(id => t.s.cards[id]), ...t.s.cards.filter((c, id) => !mine.has(id))],
-      () => T !== t || t.gl !== S ? null : !t.busy && !t.paused && t.ready && uiState().myTurn);
+      () => T !== t || t.gl !== S ? null : !t.busy && !t.paused && t.ready && !uiState().myTurn);   // nur während Bots überlegen – nie in deinem Zug (dort ruckelte es)
     // erst fertig melden, wenn die ersten Bilder gezeichnet sind (das erste lädt noch Texturen auf die Grafikkarte)
     await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))));
   } catch (err) {

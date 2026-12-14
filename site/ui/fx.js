@@ -157,6 +157,7 @@ export function ring(color, r, { size = 1.9, ms = 520, flat = false } = {}) {
 // Funken-Strahlen rund um ein Rechteck
 export function burst(r, color = "#ffc23d", n = 12, reach = 1) {
   if (!r || reduced()) return;
+  n = Math.max(4, Math.round(n * LEAN));                                // schlanker (0.41.2): halb so viele Funken – sieht kaum anders aus
   const cx = r.left + r.width / 2, cy = r.top + r.height / 2, r0 = Math.max(r.width, r.height) / 2;
   for (let i = 0; i < n; i++) {
     const el = document.createElement("div"); el.className = "fxspark"; el.style.background = color;
@@ -202,10 +203,13 @@ export function countUp(el, from, to, ms = 900, fmt = numFmt) {
   });
 }
 
+// Effekte schlanker (Nutzer: „das ganze etwas schlanker“): Teilchenzahl halbiert – jedes Teilchen kostet am Handy Rechenzeit
+const LEAN = .5;
 // Konfetti / Chipregen auf dem Canvas
 let parts = [], running = false;
 export function confetti({ n = 140, x = innerWidth / 2, y = innerHeight * 0.35, chips = false, colors = ["#e23a45", "#f2a900", "#17a868", "#2a6ae6", "#fff"] } = {}) {
   if (reduced()) return;
+  n = Math.round(n * LEAN);                                             // schlanker (0.41.2): halb so viele Teilchen auf der Vollbild-Fläche
   const cv = document.getElementById("fx"); if (!cv) return;
   // Größe nur bei Bedarf setzen (das Setzen löscht laufendes Konfetti); nach dem Ende wieder auf 0 – sonst blieb eine
   // unsichtbare Vollbild-Fläche über dem Tisch liegen, die in jedem Bild mit zusammengesetzt wird

@@ -416,6 +416,21 @@ export async function prebuildScene(opts = {}) {
   building = (async () => { const S = await buildScene(document.createElement("div"), { ...opts, pause }); S._key = key; S.dispose(); })();
   try { await building; return true; } finally { building = null; }
 }
+// Kartenbilder schon in der Lobby auf die Grafikkarte des geparkten Tischs laden (je Bild in einer Ruhepause).
+// Vorher geschah das im Spiel, während du am Zug warst – genau dort ruckelte es (Nutzer: „wenn ich dran bin, laggt's“).
+// Bricht ab, sobald ein Tisch aufgeht (busy) oder kein Tisch mehr geparkt ist; beim nächsten Mal geht es dort weiter.
+export async function warmTextures(cards, busy = () => false) {
+  const seen = new Set();
+  for (const c of cards) {
+    const key = `${c.k}:${c.c}:${c.v}:${c.c2 ?? ""}`; if (seen.has(key)) continue; seen.add(key);
+    const r = parked?.S.renderer; if (!r || busy()) return false;
+    const had = texCache.get(key), t0 = had && await had.catch(() => null);
+    if (t0 && hasUpload(t0, r)) continue;
+    await quiet(busy); const r2 = parked?.S.renderer; if (busy() || r2 !== r || r.getContext().isContextLost()) return false;
+    try { upload(await cardTex(key, cardSvg(c), r), r); } catch { }
+  }
+  return true;
+}
 async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlow = null, onResize = null, pause = () => new Promise(r => setTimeout(r, 0)) } = {}) {
   const L = LOOK[theme] || LOOK.wiese;
   // Kantenglättung (MSAA, 4 Proben je Bildpunkt) kostet bei 2-facher Auflösung viel Speicher und Bandbreite in jedem Bild;
@@ -1203,8 +1218,8 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
   const loop = t => {
     if (drew) watch(t - last); drew = false;
     if (stage > 1) return;
-    const dt = Math.min(.1, (t - last) / 1000); last = t; ringHolder.rotation.z -= (ring.userData.dir || 1) * dt * Math.PI / 3;
-    if (ptrTo) { const k = Math.min(1, dt * 8); ptr.position.x += (ptrTo.x - ptr.position.x) * k; ptr.position.z += (ptrTo.z - ptr.position.z) * k; ptr.position.y = .1 + Math.abs(Math.sin(t / 260)) * .08;
+    const dt = Math.min(.1, (t - last) / 1000); last = t; ringHolder.rotation.z -= (ring.userData.dir || 1) * dt * Math.PI / 6;   // langsamer (30°/s): ruhiger und in Ruhe mit wenigen Bildern flüssig
+    if (ptrTo) { const k = Math.min(1, dt * 8); ptr.position.x += (ptrTo.x - ptr.position.x) * k; ptr.position.z += (ptrTo.z - ptr.position.z) * k; ptr.position.y = .1 + Math.abs(Math.sin(t / 420)) * .05;
       ptr.rotation.z += (ptrTo.rot - ptr.rotation.z) * k; }
     drawTopMat.emissiveIntensity = drawGlow ? .18 + .17 * Math.sin(t / 220) : 0;
     const now = performance.now(); clock += Math.min(50, Math.max(0, now - clockAt)); clockAt = now;
@@ -1218,7 +1233,8 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
     for (const tw of tweens) { tw.t0 ??= clock; const k = Math.min(1, (clock - tw.t0) / tw.ms); tw.step(k); if (k >= 1) { tweens.delete(tw); tw.res(); } }
     // Ruhe (nur Ring und Zeiger bewegen sich langsam): jedes zweite Bild reicht – halbiert die Last zwischen den Zügen;
     // am Handy jedes dritte (der Ring dreht langsam, 20 Bilder/s sehen gleich aus und schonen den Akku)
-    if (!moving) { if (frozen || ++idleN < (COARSE ? 3 : 2)) return; idleN = 0; }   // Pause: in Ruhe gar nicht zeichnen
+    // schlanker (0.41.2): am Handy in Ruhe nur jedes fünfte Bild (12/s) – Ring und Zeiger bewegen sich langsam genug
+    if (!moving) { if (frozen || ++idleN < (COARSE ? 5 : 2)) return; idleN = 0; }   // Pause: in Ruhe gar nicht zeichnen
     renderer.render(scene, camera); drew = true;
   };
   if (DEBUG) window.__fkScene = { scene, renderer, camera };      // nur für Messungen (localStorage fk:gldebug)
