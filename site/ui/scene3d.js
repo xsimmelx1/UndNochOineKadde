@@ -455,9 +455,9 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
   // Mehrere Änderungen kurz hintereinander (Austeilen: jeder Fächer wächst Karte für Karte) teilen sich eine Neuberechnung,
   // höchstens etwa zehnmal pro Sekunde – sonst kostet jede Karte ein langes Bild
   let shadowDue = false, shadowAt = 0;
-  // Zeichen-Takt: in Bewegung jedes Bild; am Handy in Ruhe schläft er zwischen den Bildern (rest) und wird von jeder
-  // Änderung geweckt (wake). Vorher lief er auch in Ruhe 60-mal je Sekunde durch und zeichnete nur jedes fünfte Mal –
-  // jedes Aufwachen kostet den Browser aber einen ganzen Bild-Durchlauf (Stile, Layout, Malen), während du überlegst.
+  // Zeichen-Takt: in Bewegung jedes Bild, in Ruhe gar keins – er schläft (rest), bis ihn eine Änderung weckt (wake).
+  // Vorher drehten sich Ring und Zeiger in Ruhe mit 12–20 Bildern/s weiter: das sparte Rechenzeit, sah aber wie Ruckeln aus,
+  // am längsten während du überlegst (Nutzer: „es laggt, wenn ich am Zug bin“). Jede neue Bewegung muss wake() rufen.
   let loop = null, live = false, raf = 0, nap = 0;
   const frame = t => { raf = 0; loop(t); if (live && !nap && !raf) raf = requestAnimationFrame(frame); };
   const stopLoop = () => { live = false; cancelAnimationFrame(raf); clearTimeout(nap); raf = nap = 0; };
@@ -697,7 +697,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
   // Szenenuhr: läuft mit dem Bildtakt, ein hängendes Bild (Grafik wird übersetzt, Seite baut um) zählt höchstens 50 ms –
   // so springt eine Karte nach einem Hänger nicht ein Stück weiter, sondern fliegt ruhig weiter. Start erst mit dem ersten Bild.
   const tweens = new Set(); let clock = 0, clockAt = performance.now();
-  let halted = false, gen = 0, frozen = false;       // gen: zählt beim Parken hoch – laufende Flüge der alten Partie brechen ab
+  let halted = false, gen = 0;       // gen: zählt beim Parken hoch – laufende Flüge der alten Partie brechen ab
   const tween = (ms, step) => new Promise(res => { if (ms <= 1 || halted) { try { step(1); } catch { } res(); return; } tweens.add({ t0: null, ms, step, res }); wake(); });
   // Szene wird abgeschaltet (zu langsam / Tisch zu): alle Flüge sofort ans Ziel, damit niemand auf sie wartet
   const finishAll = () => { halted = true; for (const tw of [...tweens]) { tweens.delete(tw); try { tw.step(1); } catch { } tw.res(); } };
@@ -908,7 +908,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
     pb.inst.count = k; pb.inst.instanceMatrix.needsUpdate = true; pb.inst.computeBoundingSphere(); pb.inst.computeBoundingBox();   // Box: drawRect (HTML-Ziehstapel) folgt der Höhe
     pb.t.position.y = th + CT / 2 + .0005; drawTh = th;
   }
-  const setDrawGlow = on => { drawGlow = !!on; };
+  const setDrawGlow = on => { if (drawGlow !== !!on) { drawGlow = !!on; wake(); } };
   // Neu mischen: der Haufen (ohne die oberste Karte) gleitet Karte für Karte zum Ziehstapel hinüber
   function gather(ms = 650) {
     const d = groups.discard, kids = [...d.children]; if (kids.length < 2) return Promise.resolve();
@@ -1115,7 +1115,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
   ptr.rotation.x = -Math.PI / 2; scene.add(ptr);
   let ptrTo = null;
   function setTurn(id) {
-    ptr.visible = id != null; if (id == null) { ptrTo = null; return; }
+    ptr.visible = id != null; if (id == null) { ptrTo = null; wake(); return; }
     const ang = id === "me" ? 180 : SEAT_ANGLE[id] ?? 0, a = ang * Math.PI / 180, r = RR + .55;
     let rot = -a; while (rot - ptr.rotation.z > Math.PI) rot -= 2 * Math.PI; while (rot - ptr.rotation.z < -Math.PI) rot += 2 * Math.PI;
     ptrTo = { x: Math.sin(a) * r, z: MID_Z - Math.cos(a) * r, rot }; wake();
@@ -1158,13 +1158,13 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
   }
 
   let dirKey = "", dirTok = 0;
-  const setRing = on => { ringHolder.visible = tint.visible = !!on; };
+  const setRing = on => { if (ringHolder.visible !== !!on) { ringHolder.visible = tint.visible = !!on; wake(); } };
   function setDir(dir, color) {
     if (dirKey === dir + color) return; dirKey = dir + color;
     // Farbe gleitet weich in die neue (statt umzuspringen); Richtung wechselt sofort (die Extrarunde zeigt den Wechsel)
     const c0 = ringMat.color.clone(), c1 = new THREE.Color(color), tok = ++dirTok;
     tween(520, k => { if (tok !== dirTok) return; const e = k * k * (3 - 2 * k); ringMat.color.lerpColors(c0, c1, e); tintMat.color.lerpColors(c0, c1, e); });
-    ring.scale.x = dir < 0 ? -1 : 1; ring.userData.dir = dir;      // gegen den Uhrzeigersinn: gespiegelt, Drehung läuft mit
+    ring.scale.x = dir < 0 ? -1 : 1; ring.userData.dir = dir; wake();      // gegen den Uhrzeigersinn: gespiegelt, Drehung läuft mit
   }
 
   // Beben (letzte Karte): die Kamera zittert kurz und klingt ab – Teil jedes gezeichneten Bilds, daher ohne Ruckeln
@@ -1188,7 +1188,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
   // Effekte) senkten sonst die Auflösung dauerhaft auf 1 – die Karten wurden unscharf, obwohl das Gerät schnell genug war.
   // Eine geringere Auflösung hilft nur, wenn die Grafik selbst zu langsam ist; das zeigt sich als durchgehend langsame Bilder.
   const PR0 = renderer.getPixelRatio();
-  let last = performance.now(), stage = 0, idleN = 0, bad = 0, watchFrom = performance.now() + 4000; const times = [];
+  let last = performance.now(), stage = 0, bad = 0, watchFrom = performance.now() + 4000; const times = [];
   function watch(ms) {
     if (!onSlow || stage > 1 || performance.now() < watchFrom) return;
     times.push(ms); if (times.length < 90) return;
@@ -1224,13 +1224,14 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
   warm.position.set(0, -1.6, MID_Z); renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera);
   scene.remove(warm); reshadow();
   let drew = false;                                  // Bildzeit nur nach echt gezeichneten Bildern bewerten (Ruhebilder sind billig)
+  let spin = 0;                                      // Schwung des Rings: 1 in Bewegung, läuft in Ruhe weich aus
   loop = t => {
     if (drew) watch(t - last); drew = false;
     if (stage > 1) return;
-    const dt = Math.min(.1, (t - last) / 1000); last = t; ringHolder.rotation.z -= (ring.userData.dir || 1) * dt * Math.PI / 6;   // langsamer (30°/s): ruhiger und in Ruhe mit wenigen Bildern flüssig
-    if (ptrTo) { const k = Math.min(1, dt * 8); ptr.position.x += (ptrTo.x - ptr.position.x) * k; ptr.position.z += (ptrTo.z - ptr.position.z) * k; ptr.position.y = .1 + Math.abs(Math.sin(t / 420)) * .05;
+    const dt = Math.min(.1, (t - last) / 1000); last = t; ringHolder.rotation.z -= (ring.userData.dir || 1) * dt * spin * Math.PI / 6;
+    if (ptrTo) { const k = Math.min(1, dt * 8); ptr.position.x += (ptrTo.x - ptr.position.x) * k; ptr.position.z += (ptrTo.z - ptr.position.z) * k; ptr.position.y = .1;
       ptr.rotation.z += (ptrTo.rot - ptr.rotation.z) * k; }
-    drawTopMat.emissiveIntensity = drawGlow ? .18 + .17 * Math.sin(t / 220) : 0;
+    drawTopMat.emissiveIntensity = drawGlow ? .3 : 0;
     const now = performance.now(); clock += Math.min(50, Math.max(0, now - clockAt)); clockAt = now;
     // Schatten neu zu rechnen ist ein ganzer Extra-Durchgang: während Karten fliegen seltener (fliegende Karten werfen keinen)
     if (shadowDue && now - shadowAt >= (tweens.size ? 280 : 90)) { renderer.shadowMap.needsUpdate = true; shadowDue = false; shadowAt = now; }
@@ -1238,16 +1239,14 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
       if (k >= 1) { camera.position.copy(camBase); shake = null; }
       else { const f = shake.amp * (1 - k) * (1 - k), c = clock;
         camera.position.copy(camBase).add(shakeOff.set(Math.sin(c * .071) * f, Math.sin(c * .089 + 1) * f * .6, Math.cos(c * .063) * f * .45)); } }
-    // der Zeiger gleitet zum nächsten Platz: auch das ist Bewegung – mit nur 12 Bildern/s ruckelte er genau zum Zugbeginn
+    // der Zeiger gleitet zum nächsten Platz: auch das ist Bewegung
     const glide = !!ptrTo && Math.abs(ptrTo.x - ptr.position.x) + Math.abs(ptrTo.z - ptr.position.z) + Math.abs(ptrTo.rot - ptr.rotation.z) > .03;
     const moving = tweens.size > 0 || renderer.shadowMap.needsUpdate || !!shake || glide;
     for (const tw of tweens) { tw.t0 ??= clock; const k = Math.min(1, (clock - tw.t0) / tw.ms); tw.step(k); if (k >= 1) { tweens.delete(tw); tw.res(); } }
-    // Ruhe (nur Ring und Zeiger bewegen sich langsam): jedes zweite Bild reicht – halbiert die Last zwischen den Zügen;
-    // am Handy rund 12 Bilder/s, dazwischen schläft der Takt. Pause: in Ruhe gar nicht zeichnen
-    if (!moving && frozen) { rest(100); return; }
-    if (!moving && !COARSE) { if (++idleN < 2) return; idleN = 0; }
+    spin = moving ? Math.min(1, spin + dt * 4) : Math.max(0, spin - dt * 2);
     renderer.render(scene, camera); drew = true;
-    if (!moving && COARSE) { drew = false; rest(shadowDue ? 16 : 66); }                // Ruhebild: zählt nicht als Bildzeit (danach wird geschlafen)
+    // nichts bewegt sich mehr: schlafen (alle 2 s ein Bild zur Sicherheit; steht noch ein Schatten aus, gleich wieder)
+    if (!moving && !spin) { drew = false; rest(shadowDue ? 16 : 2000); }
   };
   if (DEBUG) window.__fkScene = { scene, renderer, camera };      // nur für Messungen (localStorage fk:gldebug)
   startLoop();
@@ -1276,7 +1275,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
   const api = { shuffle, gather, dealTo, fly, ripple, spread, shock, whirl, flash, quake, preload, fanPoint: id => groups.seats.get(id)?.children[0] ? project(poseOf({ seat: id }).p) : null, clearSpread: () => { spreadG.clear(); reshadow(); }, setDraw, setDrawGlow, setDiscard, setSeat, setDir, setRing, setTurn, project, seatPoint, drawRect, discardRect, discardPoint: () => new THREE.Vector3(0, 0, MID_Z), drawPoint: () => groups.draw.position.clone(), resize, renderer, scene, camera,
     // hard: wirklich freigeben (z. B. Gerät zu langsam); sonst für die nächste Partie parken
     dispose(hard = false) {
-      stopLoop(); gen++; discTok++; frozen = false; finishAll(); ro.disconnect(); renderer.domElement.remove();
+      stopLoop(); gen++; discTok++; finishAll(); ro.disconnect(); renderer.domElement.remove();
       if (hard || stage > 1) { api._destroy(); return; }
       renderer.setSize(1, 1, false);                     // geparkt: Zeichenfläche (mit Kantenglättung) freigeben; _revive stellt sie neu ein
       for (const g of groups.seats.values()) { g.traverse(o => o.isInstancedMesh && o.dispose()); scene.remove(g); }
@@ -1289,10 +1288,10 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
     // wirklich weg: auch den WebGL-Kontext freigeben – renderer.dispose() allein lässt ihn bestehen (Browser erlauben nur
     // ~16 Kontexte; der älteste – evtl. der laufende – ginge sonst verloren), und die Zeichenfläche leeren
     _destroy() { renderer.dispose(); try { renderer.forceContextLoss(); } catch { } renderer.domElement.width = renderer.domElement.height = 0; },
-    setPaused(on) { frozen = !!on; },
+    setPaused() { wake(); },                           // in Ruhe wird ohnehin nicht gezeichnet; nach der Pause ein frisches Bild
     _revive(h, o = {}) {
       host = h; onSlow = o.onSlow ?? null; onResize = o.onResize ?? null;
-      halted = false; idleN = 0; bad = 0; times.length = 0; watchFrom = performance.now() + 4000;
+      halted = false; bad = 0; times.length = 0; watchFrom = performance.now() + 4000;
       // neue Partie: wieder mit voller Auflösung beginnen (eine Absenkung aus der letzten Partie galt nur dort)
       if (renderer.getPixelRatio() !== PR0) renderer.setPixelRatio(PR0); stage = 0;
       host.appendChild(renderer.domElement);
