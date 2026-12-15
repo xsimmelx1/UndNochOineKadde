@@ -430,7 +430,9 @@ table.t td.r, table.t th.r { text-align: right; }
   font-size: 14px; font-weight: 700; color: #fff; white-space: nowrap; pointer-events: none; text-shadow: 0 1px 0 rgba(0,0,0,.35); box-shadow: 0 2px 0 rgba(0,0,0,.35); }
 .chipdelta.pos { background: linear-gradient(#3bd16f, #179a4a); }
 .chipdelta.neg { background: linear-gradient(#ff6b6b, #c92a38); }
-.chipdelta i { width: 16px; height: 16px; border-radius: 50%; background: radial-gradient(circle, #ffe38a 0 35%, #f2a900 36% 62%, #fff 63% 70%, #d98a00 71%); }
+/* Münze und Chip als einfache SVG-Formen: mehrstufige Verläufe ließen die Grafik beim ersten Malen ein neues Programm übersetzen –
+   bis 0,5 s Stillstand am Ende der ersten Partie (Nutzer: „am Ende laggt's auch“) */
+.chipdelta i { width: 16px; height: 16px; border-radius: 50%; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='50' fill='%23fff'/%3E%3Ccircle cx='50' cy='50' r='44' fill='%23f2a900'/%3E%3Ccircle cx='50' cy='50' r='25' fill='%23ffe38a'/%3E%3C/svg%3E") center / 100% 100%; }
 .me-info .chipdelta { bottom: auto; top: -52px; }
 /* Ende: Punkte stehen unten am Platz – der Chip-Betrag hängt darunter statt darüber (aufgedeckte Karten rücken entsprechend tiefer) */
 .seat:has(.badge.pts) .chipdelta { bottom: auto; top: calc(100% + 2px); }
@@ -887,8 +889,7 @@ body.tablemode::after { display: none; }
 
 .chip3d { position: fixed; left: 0; top: 0; z-index: 46; pointer-events: none; will-change: transform; transform-style: preserve-3d; }
 .chip3d i { position: absolute; inset: 0; border-radius: 50%;
-  background: radial-gradient(circle, #ffe28a 0 30%, #f5a500 31% 36%, #ffcf4d 37% 58%, transparent 59%),
-    repeating-conic-gradient(#fff 0 12deg, #f29a00 12deg 45deg);
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='50' fill='%23f29a00'/%3E%3Ccircle cx='50' cy='50' r='40' fill='none' stroke='%23fff' stroke-width='20' stroke-dasharray='8.38 23.04' transform='rotate(-90 50 50)'/%3E%3Ccircle cx='50' cy='50' r='41' fill='%23ffcf4d'/%3E%3Ccircle cx='50' cy='50' r='25.5' fill='%23f5a500'/%3E%3Ccircle cx='50' cy='50' r='21.5' fill='%23ffe28a'/%3E%3C/svg%3E") center / 100% 100%;
   box-shadow: 0 0 0 1.5px #b86a00, 0 3px 0 #a85d00, 0 5px 6px rgba(0,0,0,.35), inset 0 0 0 3px rgba(255,255,255,.25); }
 
 /* ---------- v0.11 3D-Kamera: Tischebene in Perspektive, Stapel als Block ---------- */

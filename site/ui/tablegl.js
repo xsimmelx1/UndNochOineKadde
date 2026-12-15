@@ -14,14 +14,21 @@ import { $, seatPos, themeOf, renderSnap, uiState } from "./tableview.js";
 // In der Lobby (nichts animiert) die Kartenbilder für den 3D-Tisch vorbereiten – sonst rastert der Tisch sie
 // mitten im Spiel und hält dabei kurz an. Bricht ab, sobald ein Tisch aufgeht, und macht beim nächsten Mal weiter.
 // Danach den Tisch selbst vorbauen (Kulisse und Matte wie in der nächsten Partie) – er wird geparkt und dort übernommen.
+// Kommt währenddessen eine neue Lobby mit anderer Kulisse oder Matte, wird abgebrochen und für die neue weitergemacht –
+// sonst läge der falsche Tisch bereit und der Partiestart hielte an.
 export let warming = false, warmed = false;
+let warmLook = "", again = null;
 export function warmCards(look = {}) {
-  if (warming || T || !glWanted()) return; warming = true;
+  if (T || !glWanted()) return;
+  const lk = look.theme + "|" + look.mat;
+  if (warming) { again = lk !== warmLook ? look : null; return; }
+  warming = true; warmLook = lk; again = null;
+  const stop = () => !!T || !!again;
   setTimeout(() => import("./scene3d.js").then(async m => {
     if (!warmed) warmed = !!await m.warmFaces(buildDeck("doppel", ["clear"]), () => !!T);
-    if (warmed && !T) await m.prebuildScene({ theme: THEMES.includes(look.theme) ? look.theme : THEMES[0], mat: look.mat || "none" });
-    if (warmed && !T) await m.warmTextures(buildDeck("doppel", ["clear"]), () => !!T);   // Bilder gleich auf die Grafikkarte (sonst im Spiel)
-  }).catch(() => { }).finally(() => { warming = false; }), 1200);
+    if (warmed && !stop()) await m.prebuildScene({ theme: THEMES.includes(look.theme) ? look.theme : THEMES[0], mat: look.mat || "none" });
+    if (warmed && !stop()) await m.warmTextures(buildDeck("doppel", ["clear"]), stop);   // Bilder gleich auf die Grafikkarte (sonst im Spiel)
+  }).catch(() => { }).finally(() => { warming = false; const n = again; again = null; if (n) warmCards(n); }), 1200);
 }
 // Grafik-Prüfung einmal je Sitzung: sie legt einen echten WebGL-Kontext an (am Handy 10–50 ms) – vorher bei jedem
 // Tischaufbau und jeder Lobby. Die Einstellung (fk:gl) wird weiter jedes Mal gelesen.

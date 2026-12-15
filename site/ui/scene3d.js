@@ -455,7 +455,16 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
   // Mehrere Änderungen kurz hintereinander (Austeilen: jeder Fächer wächst Karte für Karte) teilen sich eine Neuberechnung,
   // höchstens etwa zehnmal pro Sekunde – sonst kostet jede Karte ein langes Bild
   let shadowDue = false, shadowAt = 0;
-  const reshadow = () => { shadowDue = true; };
+  // Zeichen-Takt: in Bewegung jedes Bild; am Handy in Ruhe schläft er zwischen den Bildern (rest) und wird von jeder
+  // Änderung geweckt (wake). Vorher lief er auch in Ruhe 60-mal je Sekunde durch und zeichnete nur jedes fünfte Mal –
+  // jedes Aufwachen kostet den Browser aber einen ganzen Bild-Durchlauf (Stile, Layout, Malen), während du überlegst.
+  let loop = null, live = false, raf = 0, nap = 0;
+  const frame = t => { raf = 0; loop(t); if (live && !nap && !raf) raf = requestAnimationFrame(frame); };
+  const stopLoop = () => { live = false; cancelAnimationFrame(raf); clearTimeout(nap); raf = nap = 0; };
+  const startLoop = () => { stopLoop(); live = true; raf = requestAnimationFrame(frame); };
+  const wake = () => { if (nap) { clearTimeout(nap); nap = 0; if (live && !raf) raf = requestAnimationFrame(frame); } };
+  const rest = ms => { clearTimeout(nap); nap = setTimeout(() => { nap = 0; if (live && !raf) raf = requestAnimationFrame(frame); }, ms); };
+  const reshadow = () => { shadowDue = true; wake(); };
   // Lichter, die nur Unbewegliches beschatten (Fensterlicht der Stube: Sessel, Regal, Lampe): ihr Schattenbild wird nur neu
   // gerechnet, wenn sich daran etwas ändert (Sessel kommen/gehen) – nicht nach jeder Karte (halbiert die Schattenarbeit)
   const fixedShadows = [], refixShadows = () => { for (const l of fixedShadows) l.shadow.needsUpdate = true; reshadow(); };
@@ -689,7 +698,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
   // so springt eine Karte nach einem Hänger nicht ein Stück weiter, sondern fliegt ruhig weiter. Start erst mit dem ersten Bild.
   const tweens = new Set(); let clock = 0, clockAt = performance.now();
   let halted = false, gen = 0, frozen = false;       // gen: zählt beim Parken hoch – laufende Flüge der alten Partie brechen ab
-  const tween = (ms, step) => new Promise(res => { if (ms <= 1 || halted) { try { step(1); } catch { } res(); return; } tweens.add({ t0: null, ms, step, res }); });
+  const tween = (ms, step) => new Promise(res => { if (ms <= 1 || halted) { try { step(1); } catch { } res(); return; } tweens.add({ t0: null, ms, step, res }); wake(); });
   // Szene wird abgeschaltet (zu langsam / Tisch zu): alle Flüge sofort ans Ziel, damit niemand auf sie wartet
   const finishAll = () => { halted = true; for (const tw of [...tweens]) { tweens.delete(tw); try { tw.step(1); } catch { } tw.res(); } };
   const easeIO = k => k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
@@ -1109,7 +1118,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
     ptr.visible = id != null; if (id == null) { ptrTo = null; return; }
     const ang = id === "me" ? 180 : SEAT_ANGLE[id] ?? 0, a = ang * Math.PI / 180, r = RR + .55;
     let rot = -a; while (rot - ptr.rotation.z > Math.PI) rot -= 2 * Math.PI; while (rot - ptr.rotation.z < -Math.PI) rot += 2 * Math.PI;
-    ptrTo = { x: Math.sin(a) * r, z: MID_Z - Math.cos(a) * r, rot };
+    ptrTo = { x: Math.sin(a) * r, z: MID_Z - Math.cos(a) * r, rot }; wake();
   }
   setTurn("me");
 
@@ -1160,7 +1169,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
 
   // Beben (letzte Karte): die Kamera zittert kurz und klingt ab – Teil jedes gezeichneten Bilds, daher ohne Ruckeln
   const camBase = new THREE.Vector3(), shakeOff = new THREE.Vector3(); let shake = null;
-  function quake(amp = .14, ms = 800) { if (!shake) camBase.copy(camera.position); shake = { t0: null, amp, ms }; }
+  function quake(amp = .14, ms = 800) { if (!shake) camBase.copy(camera.position); shake = { t0: null, amp, ms }; wake(); }
   function resize() {
     const w = host.clientWidth, h = host.clientHeight; if (!w || !h) return;
     canvasRect = null;
@@ -1169,7 +1178,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
     const k = Math.max(0.85, Math.min(1.35, 2.17 / camera.aspect));
     camera.position.copy(camPos).sub(camAt).multiplyScalar(k).add(camAt); camera.lookAt(camAt); camBase.copy(camera.position);
     camera.updateProjectionMatrix();
-    renderer.shadowMap.needsUpdate = true;                         // neue Zeichenfläche: Schatten einmal neu
+    renderer.shadowMap.needsUpdate = true; wake();                        // neue Zeichenfläche: Schatten einmal neu
     onResize?.();                                                  // HTML-Anker neu auf die Szene legen
   }
   let ro = new ResizeObserver(resize); ro.observe(host); resize();
@@ -1188,7 +1197,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
     bad = med > 22 ? bad + 1 : 0; if (bad < 2) return; bad = 0;
     // unter ~45 Bildern/s im Mittel: Auflösung stufenweise senken (2 → 1,5 → 1)
     if (stage === 0 && med > 22 && renderer.getPixelRatio() > 1) { renderer.setPixelRatio(Math.max(1, renderer.getPixelRatio() - .5)); resize(); reshadow(); if (renderer.getPixelRatio() <= 1) stage = 1; watchFrom = performance.now() + 2000; return; }
-    if (med > 50) { stage = 2; renderer.setAnimationLoop(null); finishAll(); setTimeout(onSlow, 0); }
+    if (med > 50) { stage = 2; stopLoop(); finishAll(); setTimeout(onSlow, 0); }
   }
   await pause();
   // Raum, Möbel und Tisch: unbeweglich – zusammenfassen (Lichter, Karten, Ring, Zeiger und Tönung bleiben beweglich)
@@ -1215,7 +1224,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
   warm.position.set(0, -1.6, MID_Z); renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera);
   scene.remove(warm); reshadow();
   let drew = false;                                  // Bildzeit nur nach echt gezeichneten Bildern bewerten (Ruhebilder sind billig)
-  const loop = t => {
+  loop = t => {
     if (drew) watch(t - last); drew = false;
     if (stage > 1) return;
     const dt = Math.min(.1, (t - last) / 1000); last = t; ringHolder.rotation.z -= (ring.userData.dir || 1) * dt * Math.PI / 6;   // langsamer (30°/s): ruhiger und in Ruhe mit wenigen Bildern flüssig
@@ -1229,16 +1238,19 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
       if (k >= 1) { camera.position.copy(camBase); shake = null; }
       else { const f = shake.amp * (1 - k) * (1 - k), c = clock;
         camera.position.copy(camBase).add(shakeOff.set(Math.sin(c * .071) * f, Math.sin(c * .089 + 1) * f * .6, Math.cos(c * .063) * f * .45)); } }
-    const moving = tweens.size > 0 || renderer.shadowMap.needsUpdate || !!shake;
+    // der Zeiger gleitet zum nächsten Platz: auch das ist Bewegung – mit nur 12 Bildern/s ruckelte er genau zum Zugbeginn
+    const glide = !!ptrTo && Math.abs(ptrTo.x - ptr.position.x) + Math.abs(ptrTo.z - ptr.position.z) + Math.abs(ptrTo.rot - ptr.rotation.z) > .03;
+    const moving = tweens.size > 0 || renderer.shadowMap.needsUpdate || !!shake || glide;
     for (const tw of tweens) { tw.t0 ??= clock; const k = Math.min(1, (clock - tw.t0) / tw.ms); tw.step(k); if (k >= 1) { tweens.delete(tw); tw.res(); } }
     // Ruhe (nur Ring und Zeiger bewegen sich langsam): jedes zweite Bild reicht – halbiert die Last zwischen den Zügen;
-    // am Handy jedes dritte (der Ring dreht langsam, 20 Bilder/s sehen gleich aus und schonen den Akku)
-    // schlanker (0.41.2): am Handy in Ruhe nur jedes fünfte Bild (12/s) – Ring und Zeiger bewegen sich langsam genug
-    if (!moving) { if (frozen || ++idleN < (COARSE ? 5 : 2)) return; idleN = 0; }   // Pause: in Ruhe gar nicht zeichnen
+    // am Handy rund 12 Bilder/s, dazwischen schläft der Takt. Pause: in Ruhe gar nicht zeichnen
+    if (!moving && frozen) { rest(100); return; }
+    if (!moving && !COARSE) { if (++idleN < 2) return; idleN = 0; }
     renderer.render(scene, camera); drew = true;
+    if (!moving && COARSE) { drew = false; rest(shadowDue ? 16 : 66); }                // Ruhebild: zählt nicht als Bildzeit (danach wird geschlafen)
   };
   if (DEBUG) window.__fkScene = { scene, renderer, camera };      // nur für Messungen (localStorage fk:gldebug)
-  renderer.setAnimationLoop(loop);
+  startLoop();
 
   // Platz eines Mitspielers (für Avatar und Fluganimationen) und Bildschirmpunkt eines Szenenpunkts
   // Avatar sitzt hinter seiner Kartenreihe: seitlich weiter außen, gegenüber mittig vor dem Fächer (die Karten schauen dahinter hervor)
@@ -1264,7 +1276,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
   const api = { shuffle, gather, dealTo, fly, ripple, spread, shock, whirl, flash, quake, preload, fanPoint: id => groups.seats.get(id)?.children[0] ? project(poseOf({ seat: id }).p) : null, clearSpread: () => { spreadG.clear(); reshadow(); }, setDraw, setDrawGlow, setDiscard, setSeat, setDir, setRing, setTurn, project, seatPoint, drawRect, discardRect, discardPoint: () => new THREE.Vector3(0, 0, MID_Z), drawPoint: () => groups.draw.position.clone(), resize, renderer, scene, camera,
     // hard: wirklich freigeben (z. B. Gerät zu langsam); sonst für die nächste Partie parken
     dispose(hard = false) {
-      renderer.setAnimationLoop(null); gen++; discTok++; frozen = false; finishAll(); ro.disconnect(); renderer.domElement.remove();
+      stopLoop(); gen++; discTok++; frozen = false; finishAll(); ro.disconnect(); renderer.domElement.remove();
       if (hard || stage > 1) { api._destroy(); return; }
       renderer.setSize(1, 1, false);                     // geparkt: Zeichenfläche (mit Kantenglättung) freigeben; _revive stellt sie neu ein
       for (const g of groups.seats.values()) { g.traverse(o => o.isInstancedMesh && o.dispose()); scene.remove(g); }
@@ -1286,7 +1298,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
       host.appendChild(renderer.domElement);
       ro = new ResizeObserver(resize); ro.observe(host); resize(); reshadow();
       last = performance.now(); clockAt = performance.now();
-      renderer.setAnimationLoop(loop);
+      startLoop();
     },
   };
   return api;
