@@ -1171,9 +1171,14 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
   const camBase = new THREE.Vector3(), shakeOff = new THREE.Vector3(); let shake = null;
   function quake(amp = .14, ms = 800) { if (!shake) camBase.copy(camera.position); shake = { t0: null, amp, ms }; wake(); }
   function resize() {
-    const w = host.clientWidth, h = host.clientHeight; if (!w || !h) return;
+    // Vorbau in der Lobby (noch nicht im Dokument): gleich in der späteren Tischgröße (quer), sonst würde beim Öffnen alles neu angelegt
+    const off = !host.isConnected, w = off ? Math.max(innerWidth, innerHeight) : host.clientWidth, h = off ? Math.min(innerWidth, innerHeight) : host.clientHeight; if (!w || !h) return;
     canvasRect = null;
-    renderer.setSize(w, h, false); camera.aspect = w / h;
+    // Zeichenfläche nur bei echter Größenänderung neu anlegen: schon das Setzen derselben Breite legt sie neu an, und der
+    // Browser wartet dabei auf die Grafikkarte (0,2–0,7 s Stillstand nach „Spielen“)
+    const pr = renderer.getPixelRatio(), cv = renderer.domElement;
+    if (cv.width !== Math.floor(w * pr) || cv.height !== Math.floor(h * pr)) renderer.setSize(w, h, false);
+    camera.aspect = w / h;
     // schmalere Bildschirme: Kamera weiter weg, damit der Tisch in die Breite passt
     const k = Math.max(0.85, Math.min(1.35, 2.17 / camera.aspect));
     camera.position.copy(camPos).sub(camAt).multiplyScalar(k).add(camAt); camera.lookAt(camAt); camBase.copy(camera.position);
@@ -1277,7 +1282,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
     dispose(hard = false) {
       stopLoop(); gen++; discTok++; finishAll(); ro.disconnect(); renderer.domElement.remove();
       if (hard || stage > 1) { api._destroy(); return; }
-      renderer.setSize(1, 1, false);                     // geparkt: Zeichenfläche (mit Kantenglättung) freigeben; _revive stellt sie neu ein
+      renderer.clear();                                   // geparkt: Zeichenfläche behalten (das Neuanlegen hielt beim Öffnen an), nur das alte Bild löschen
       for (const g of groups.seats.values()) { g.traverse(o => o.isInstancedMesh && o.dispose()); scene.remove(g); }
       groups.seats.clear(); for (const ch of groups.chairs.values()) scene.remove(ch); groups.chairs.clear(); fans.clear(); refixShadows();
       groups.discard.clear(); spreadG.clear(); drawGlow = false; setTurn("me");

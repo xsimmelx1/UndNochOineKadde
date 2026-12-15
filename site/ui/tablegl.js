@@ -25,8 +25,11 @@ export function warmCards(look = {}) {
   warming = true; warmLook = lk; again = null;
   const stop = () => !!T || !!again;
   setTimeout(() => import("./scene3d.js").then(async m => {
-    if (!warmed) warmed = !!await m.warmFaces(buildDeck("doppel", ["clear"]), () => !!T);
-    if (warmed && !stop()) await m.prebuildScene({ theme: THEMES.includes(look.theme) ? look.theme : THEMES[0], mat: look.mat || "none" });
+    // Tisch und Kartenbilder gleichzeitig: der Treiber übersetzt die Grafikprogramme sekundenlang im Hintergrund – je früher das
+    // beginnt, desto eher ist der Tisch fertig, wenn jemand gleich nach dem Öffnen „Spielen“ tippt
+    const faces = warmed ? null : m.warmFaces(buildDeck("doppel", ["clear"]), () => !!T).catch(() => false);
+    if (!stop()) await m.prebuildScene({ theme: THEMES.includes(look.theme) ? look.theme : THEMES[0], mat: look.mat || "none" });
+    if (faces) warmed = !!await faces;
     if (warmed && !stop()) await m.warmTextures(buildDeck("doppel", ["clear"]), stop);   // Bilder gleich auf die Grafikkarte (sonst im Spiel)
   }).catch(() => { }).finally(() => { warming = false; const n = again; again = null; if (n) warmCards(n); }), 1200);
 }

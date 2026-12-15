@@ -257,26 +257,28 @@ export async function animate(e) {
 }
 
 // Partie-Ende: alle Hände aufdecken und Handpunkte zeigen (bei Zeitablauf entscheiden sie über die Plätze)
-// Bildschirm-Rechtecke der aufgedeckten Karten eines Mitspielers: eine gerade, leicht überlappende Reihe dort, wo sein Fächer war,
-// ganz im Bild, über der eigenen Hand und neben (nicht über) den Plätzen mit Namen und Punkten
+// Bildschirm-Rechtecke der aufgedeckten Karten eines Mitspielers. Jede Hand bekommt eine freie Zone neben ihrem Besitzer:
+// oben rechts neben dem Bild (dort stand der Fächer), links/rechts unter dem Ziehstapel zwischen Platz und Ablage –
+// so bleiben Ablage, Ziehstapel, Namen und die eigene Hand frei. Viele Karten: mehrere überlappende Reihen statt unlesbar eng.
 export function spreadRects(p, n) {
-  // Fest am eigenen Platz statt am (je nach Kamera wandernden) Fächerpunkt: links/rechts sitzende Spieler bekommen die Reihe
-  // neben ihr Bild zur Tischmitte hin, der Spieler oben direkt unter sein Namensschild. So liegt jede Hand eindeutig vor
-  // ihrem Besitzer (vorher landete die Reihe von oben auf kleinen Bildschirmen neben dem rechten Spieler).
-  const vw = innerWidth, vh = innerHeight;
-  // Grenze unten: Oberkante der sichtbaren Handkarten (der Hand-Kasten selbst reicht höher, als die Karten liegen)
-  const cards = [...document.querySelectorAll("#hand .c")].map(c => c.getBoundingClientRect().top).filter(Number.isFinite);
-  const top = cards.length ? Math.min(...cards) : fx.rectOf($("#hand"))?.top ?? vh, seat = $(`.seat[data-seat="${p}"]`), pos = seatPos(p);
-  const r = seat.getBoundingClientRect(), av = (seat.querySelector(".avatar") || seat).getBoundingClientRect();
-  let ch = Math.min(vh * .18, vw * .1, 80);
-  if (pos === "top") ch = Math.max(34, Math.min(ch, top - 10 - (r.bottom + 32)));   // oben wenig Platz (Handy): kleiner statt unter den Chip-Betrag
-  const cw = ch * 144 / 224, step = n > 1 ? Math.min(cw * .56, (Math.min(vw * .3, 280) - cw) / (n - 1)) : 0, w = cw + step * (n - 1);
-  let x, y;
-  if (pos === "left") { x = r.right + 8; y = av.top + av.height / 2 - ch / 2; }
-  else if (pos === "right") { x = r.left - 8 - w; y = av.top + av.height / 2 - ch / 2; }
-  else { x = r.left + r.width / 2 - w / 2; y = r.bottom + 32; }       // unter dem Chip-Betrag (hängt unter den Punkten)
-  x = Math.max(8, Math.min(vw - 8 - w, x)); y = Math.max(8, Math.min(top - ch - 10, y));
-  return Array.from({ length: n }, (_, i) => new DOMRect(x + i * step, y, cw, ch));
+  const vw = innerWidth, vh = innerHeight, R = e => e?.getBoundingClientRect();
+  const cards = [...document.querySelectorAll("#hand .c")].map(c => R(c).top).filter(Number.isFinite);
+  const low = Math.min(vh - 8, cards.length ? Math.min(...cards) : vh, R($("#bigcall"))?.top || vh) - 10;   // darunter: eigene Hand, Ruf-Knopf
+  const seat = $(`.seat[data-seat="${p}"]`), pos = seatPos(p), r = R(seat), av = R(seat.querySelector(".avatar") || seat);
+  const disc = R($("#discard")), under = Math.max(R($("#drawpile"))?.bottom || 0, R($("#drawpile .n"))?.bottom || 0) + 8, pad = disc.width * .35;
+  let x0, x1, y0, y1;
+  if (pos === "left") { x0 = r.right + 8; x1 = disc.left - pad; y0 = under; y1 = low; }
+  else if (pos === "right") { x0 = disc.right + pad; x1 = r.left - 8; y0 = under; y1 = low; }
+  else { const rs = R($(".seat.pos-right .avatar")); x0 = Math.max(av.right, R(seat.querySelector(".cnt"))?.right || 0) + 10; x1 = Math.min(rs ? rs.left - 10 : vw - 80, x0 + vw * .34); y0 = Math.max(8, av.top); y1 = Math.max(y0 + 40, Math.min(under - 12, av.bottom + 20)); }
+  const W = Math.max(40, x1 - x0), H = Math.max(34, y1 - y0);
+  let ch, cw, step, per;
+  for (let rows = 1; rows <= 4; rows++) {
+    per = Math.ceil(n / rows); ch = Math.min(vh * .18, vw * .1, 80, H / (1 + .5 * (rows - 1))); cw = ch * 144 / 224;
+    step = per > 1 ? Math.min(cw * .56, (W - cw) / (per - 1)) : 0;
+    if (per < 2 || step >= cw * .3) break;
+  }
+  const w = cw + step * (Math.min(per, n) - 1), x = pos === "right" ? x1 - w : x0;
+  return Array.from({ length: n }, (_, i) => new DOMRect(x + (i % per) * step, y0 + Math.floor(i / per) * ch * .5, cw, ch));
 }
 export async function reveal(e, sn) {
   const t0 = T;                                                    // anderer Tisch inzwischen (zurück und neu begonnen): nicht weitermachen

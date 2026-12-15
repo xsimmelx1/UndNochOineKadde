@@ -1068,6 +1068,17 @@ body:not(.tablemode) .lvl::before { background: #3a2413; }
   .hand .c { bottom: calc(var(--ch) * -.35 + var(--safe-b)); }
   .hint { bottom: calc(var(--ch) * 1.05 + 22px + var(--safe-b)); }      /* Hand steht hier tiefer */
 }
+/* Handy quer: Ergebnis kompakt – Gewinn und Guthaben in einer Zeile, damit Trophäen, EXP und Rückblick ohne Scrollen Platz haben */
+@media (orientation: landscape) and (max-height: 520px) {
+  .res-l { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; column-gap: 14px; }
+  .res-l h2, .res-l p { width: 100%; margin: 0; } .res-l .gain { font-size: 26px; margin: 0; } .res-l .gain .chip-ico { width: 26px; height: 26px; } .res-l .gain + p { width: auto; }
+  .res-l .res-prac { font-size: 13px; }
+  .res-m { padding-bottom: 14px; -webkit-mask-image: linear-gradient(#000 calc(100% - 16px), transparent); mask-image: linear-gradient(#000 calc(100% - 16px), transparent); scrollbar-width: none; } .res-m::-webkit-scrollbar { display: none; }
+  .res-m .trores { margin: 4px 0; padding: 5px 12px; } .res-m > p { margin: 4px 0; } .res-m .fb { margin: 6px 0 0; padding: 5px 12px; } .res-m .unlocks { margin: 6px 0 0; } .res-m .unlock { padding: 5px 12px; }
+  .res-btns { margin-top: 6px; }
+  .res-r .ranks { gap: 6px; margin: 0; } .res-r .rank { padding: 5px 12px; }
+}
+@media (orientation: landscape) and (max-height: 340px) { .res-m .trores small { display: none; } }
 /* Klänge anpassen */
 .tg .more { font-size: 24px; color: var(--ink3); padding: 0 6px; }
 .sfx-list { display: flex; flex-direction: column; margin-top: 8px; }

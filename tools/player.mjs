@@ -3,7 +3,9 @@
 export async function humanStep(b, { nocall = false, jumpRate = 0.5 } = {}) {
   const d = await b.q(`(() => {
     document.querySelectorAll("[data-tapme]").forEach(x => x.removeAttribute("data-tapme"));
-    const mark = (el, kind) => { el.setAttribute("data-tapme", ""); return kind; };
+    // große Hand: wie ein Mensch erst zur Karte wischen, wenn sie außerhalb des sichtbaren Teils liegt
+    const swipe = el => { const h = el.closest("#hand.scroll"); if (!h) return; const b = h.getBoundingClientRect(), r = el.getBoundingClientRect(); if (r.left < b.left || r.left + r.width * .5 > b.right) h.scrollTo({ left: Math.max(0, +el.dataset.x - h.clientWidth / 3), behavior: "instant" }); };
+    const mark = (el, kind) => { swipe(el); el.setAttribute("data-tapme", ""); return kind; };
     if (document.querySelector(".result")) return "done";
     const m = document.querySelector("#modal:not([hidden]) .sheet");
     if (m) {
