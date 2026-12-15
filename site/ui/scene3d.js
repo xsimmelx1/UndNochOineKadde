@@ -1231,7 +1231,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
     const dt = Math.min(.1, (t - last) / 1000); last = t; ringHolder.rotation.z -= (ring.userData.dir || 1) * dt * spin * Math.PI / 6;
     if (ptrTo) { const k = Math.min(1, dt * 8); ptr.position.x += (ptrTo.x - ptr.position.x) * k; ptr.position.z += (ptrTo.z - ptr.position.z) * k; ptr.position.y = .1;
       ptr.rotation.z += (ptrTo.rot - ptr.rotation.z) * k; }
-    drawTopMat.emissiveIntensity = drawGlow ? .3 : 0;
+    drawTopMat.emissiveIntensity = drawGlow ? .1 : 0;
     const now = performance.now(); clock += Math.min(50, Math.max(0, now - clockAt)); clockAt = now;
     // Schatten neu zu rechnen ist ein ganzer Extra-Durchgang: während Karten fliegen seltener (fliegende Karten werfen keinen)
     if (shadowDue && now - shadowAt >= (tweens.size ? 280 : 90)) { renderer.shadowMap.needsUpdate = true; shadowDue = false; shadowAt = now; }

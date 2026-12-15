@@ -359,7 +359,7 @@ export function controls() {
       h = `+${pd.amount} auf dich – ` + [st.play.size && (s.cfg.rules?.stack || s.cfg.rules?.stack2 ? "weitergeben" : "kontern"), "ziehen", pd.canChallenge && "prüfen"].filter(Boolean).join(" oder ");
       b.push(`<button class="btn red" data-a="draw">+${pd.amount} ziehen</button>`);
       if (pd.canChallenge) b.push(`<button class="btn gold" data-a="challenge">Prüfen</button>`);
-    } else if (!pd) h = st.play.size ? "Du bist dran" : "Nichts passt – Stapel antippen";
+    } else if (!pd) { h = st.play.size ? "Du bist dran" : "Nichts passt"; if (!st.play.size) b.push(`<button class="btn gold" data-a="draw">Ziehen</button>`); }   // Knopf am Daumen; der Stapel geht weiterhin auch
     if (st.acts.some(a => a.t === "call")) big = "call";
   } else {
     const actor = pd ? pd.p : s.cur;

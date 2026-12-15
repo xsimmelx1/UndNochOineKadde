@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { buildConfig, MODES } from "../site/engine/modes.js";
 import { localLink, fakeClock } from "../site/engine/link.js";
 import { createClient } from "../site/engine/client.js";
-import { snapshot, team } from "../site/engine/game.js";
+import { snapshot, team, playable } from "../site/engine/game.js";
 
 const seed = x => createHash("sha256").update(String(x)).digest("hex");
 const players = (n = 4, lv = "4") => Array.from({ length: n }, (_, p) => ({ name: "S" + p, bot: p ? lv : false }));
@@ -122,19 +122,22 @@ test("Tisch spielt ab (busy): niemand zieht, Uhr läuft weiter; danach denken Bo
   const cfg = buildConfig("grund", { players: Array.from({ length: 4 }, (_, p) => ({ name: "S" + p, bot: "4" })), matchTime: 180 });
   const clock = fakeClock(), link = localLink({ cfg, seed: seed("busy"), seat: 0, clock, times: { intro: 0, think: [800, 800] } });
   // wie der Tisch: bei jeder Nachricht mit Ereignissen 1,5 s Animation; währenddessen darf nichts kommen
-  let busyUntil = null, ends = [], gaps = [], during = 0, clocks = [];
+  let busyUntil = null, ends = [], gaps = [], want = [], during = 0, clocks = [];
+  // volle Denkzeit, wenn es etwas zu entscheiden gibt; halbe nur, wenn nichts passt oder gerade gezogen wurde
+  const due = s => s.pend?.type === "drawn" || (!s.pend && !s.stack && !playable(s, s.cur).length) ? 400 : 800;
   link.on(m => {
     if (busyUntil != null) { during++; return; }
     if (ends.length) gaps.push(clock.now() - ends.at(-1));
     if (!m.ev.length) return;
     const c0 = m.view.clockLeft; link.busy(true); busyUntil = clock.now() + 1500;
-    clock.set(() => { clocks.push(c0 - link.view().clockLeft); busyUntil = null; ends.push(clock.now()); link.busy(false); }, 1500);
+    clock.set(() => { clocks.push(c0 - link.view().clockLeft); busyUntil = null; ends.push(clock.now()); want.push(due(link.peek().s ?? link.peek())); link.busy(false); }, 1500);
   });
   link.start();
   for (let i = 0; i < 2000 && gaps.length < 25 && !link.final(); i++) if (!clock.step()) break;
   assert.equal(during, 0, "während der Animation kam ein Zug");
   assert.ok(gaps.length >= 20, "zu wenige Züge: " + gaps.length);
-  assert.ok(gaps.every(g => g >= 799), "Bot hat nicht die volle Denkzeit nach der Animation: " + gaps.join(","));
+  assert.ok(gaps.every((g, i) => g >= want[i] - 1), "Bot hat nicht die volle Denkzeit nach der Animation: " + gaps.map((g, i) => g + "/" + want[i]).join(","));
+  assert.ok(want.includes(800) && want.includes(400), "beide Fälle kommen vor");
   assert.ok(clocks.length && clocks.every(d => d >= 1499), "Uhr lief während der Animation nicht weiter");
 });
 

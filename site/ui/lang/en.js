@@ -182,7 +182,7 @@ export default {
   "Gern!": "My pleasure!", "Können!": "Skill!", "Abwarten!": "We'll see!", "Ich denk noch!": "Still thinking!", "Ja ja…": "Yeah, yeah…", "Träum weiter!": "Dream on!", "Beeil dich!": "Hurry up!",
   "Du bist raus – die anderen spielen weiter (Menü: Partie beenden)": "You're out – the others play on (menu: end game)", "Eine Karte übrig – schnell rufen!": "One card left – call it, quick!",
   "{0} hat eine Karte und nicht gerufen!": "{0} has one card and didn't call!", "Wähle eine Karte (Runde {0} von 4)": "Pick a card (round {0} of 4)", "Gezogene Karte gleich legen?": "Play the drawn card now?",
-  "Legen": "Play", "Behalten": "Keep", "+{0} auf dich –": "+{0} on you –", "prüfen": "challenge", "Nichts passt – Stapel antippen": "Nothing fits – tap the pile", "Du bist dran": "Your turn",
+  "Legen": "Play", "Behalten": "Keep", "+{0} auf dich –": "+{0} on you –", "prüfen": "challenge", "Nichts passt": "Nothing fits", "Du bist dran": "Your turn",
   "{0} ist dran…": "{0}'s turn…", "{0} wählt…": "{0} is choosing…", "– du kannst reinwerfen!": "– you can jump in!", "Letzte!": "Last!", "Letzte! rufen": "Call “Last!”", "Karte drauflegen": "Play a card on top",
   "+4 von {0}": "+4 from {0}", "Glaubst du, {0} hatte noch eine {1} Karte?": "Do you think {0} still had a {1} card?",
   "Ein +4 darf man nur legen, wenn man keine Karte der Farbe hat, die vorher lag.": "A +4 may only be played if you have no card of the colour that was showing before.",

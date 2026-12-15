@@ -105,7 +105,8 @@ export function createRoom({ cfg, seed, botSeed = seed, now = 0, turnTime = 0, t
           }
           return null;
         });
-        if (isBot(p)) keep(`bot:${tk}:${s.log.length}`, () => ({ kind: "bot", p, at: base + between(T.think) }));
+        // nichts zu entscheiden (keine Karte passt bzw. gerade gezogen): nur halb so lange „überlegen“ – sonst wartet man nur
+        if (isBot(p)) keep(`bot:${tk}:${s.log.length}`, () => ({ kind: "bot", p, at: base + between(T.think) * (s.pend?.type === "drawn" || (!s.pend && !s.stack && !playable(s, p).length) ? .5 : 1) }));
         else if (R.auto[p]) keep(`auto:${tk}:${s.log.length}`, () => ({ kind: "auto", p, at: base + T.auto }));
         else {
           if (R.adraw[p] && !s.pend && !s.stack && !playable(s, p).length) keep(`adraw:${s.log.length}`, () => ({ kind: "act", a: { t: "draw", p }, at: base + T.autoDraw }));

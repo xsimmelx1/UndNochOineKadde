@@ -12,12 +12,13 @@ import { toggleEmotes, react, botSay } from "./tablechat.js";
 import { numFmt as fmt, t } from "./i18n.js";
 // ---------- Animation je Ereignis ----------
 // Vor dem Austeilen: alle Mitspieler kurz vorstellen (Bots offen markiert); Tippen überspringt
+let played = 0;                                       // Partien seit dem Öffnen der App: ab der zweiten kürzerer Vorspann (jeder kennt ihn dann)
 export async function intro() {
   const { opts } = T, tbl = $(".table"); if (!tbl) return;
   const el = document.createElement("div"); el.className = "intro";
   el.innerHTML = `<div class="intro-t">${esc(opts.title)}<small>${esc(opts.sub || "")}</small></div><div class="intro-p">${opts.names.map((nm, p) => `<div class="ip" style="--i:${p}"><div class="avatar">${faceSvg(opts.faces?.[p] || nm)}</div><b>${esc(nm)}</b><small>${p === ME ? "Du" : (isPartner(p) ? "Partner · " : "") + (opts.levels[p] ? "Bot · " + esc(levelName(opts.levels[p])) : "online")}</small></div>`).join("")}</div><div class="intro-go">Los geht's!</div>`;
   tbl.appendChild(el);
-  await Promise.race([new Promise(r => setTimeout(r, fx.pace(1500))), new Promise(r => { el.onclick = r; })]);
+  await Promise.race([new Promise(r => setTimeout(r, fx.pace(played++ ? 900 : 1500))), new Promise(r => { el.onclick = r; })]);
   el.classList.add("out");
   await new Promise(r => setTimeout(r, 260));
   el.remove();
@@ -67,7 +68,7 @@ export async function animate(e) {
       // 3D-Tisch noch im Aufbau: kurz darauf warten, damit Mischen und Austeilen schon in der Szene laufen
       if (T.glP && !T.gl) await Promise.race([T.glP, new Promise(r => setTimeout(r, 5000))]);
       if (T !== t0) return;
-      await shuffleFx(700); if (T !== t0) return; await shuffleFx(560); if (T !== t0) return; snd("square");
+      await shuffleFx(700); if (T !== t0) return; if (played < 2) { await shuffleFx(560); if (T !== t0) return; } snd("square");
       if (T !== t0) return;
       const per = sn.hands[0].length, jobs = [], S = T.gl, got = Array(T.n).fill(0);
       // 3D-Tisch: eigene Hand schon auslegen, aber unsichtbar – jede Karte fliegt genau auf ihren Platz und erscheint dort

@@ -272,8 +272,8 @@ body.tablemode #modal, .table.gl .intro, .table.gl .verdict, .table.gl .offerbox
 .intro.out { animation: fadeout .26s both; }
 .intro-t { font-size: 24px; font-weight: 700; text-align: center; display: flex; flex-direction: column; gap: 2px; } .intro-t small { font-size: 14px; color: var(--ink2); font-weight: 600; }
 .intro-p { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; padding: 0 12px; }
-.ip { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 78px; text-align: center; animation: ipin .45s cubic-bezier(.3,1.5,.5,1) both; animation-delay: calc(var(--i) * 110ms); }
-.ip b { font-size: 14px; max-width: 78px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ip small { font-size: 10.5px; font-weight: 700; text-transform: uppercase; color: var(--ink2); }
+.ip { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 104px; text-align: center; animation: ipin .45s cubic-bezier(.3,1.5,.5,1) both; animation-delay: calc(var(--i) * 110ms); }
+.ip b { font-size: 14px; max-width: 104px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ip small { font-size: 10.5px; font-weight: 700; text-transform: uppercase; color: var(--ink2); }
 .intro-go { font-size: 30px; font-weight: 700; color: var(--gold); text-shadow: 0 3px 0 rgba(0,0,0,.3); animation: ipin .5s cubic-bezier(.3,1.5,.5,1) both; animation-delay: .55s; }
 @keyframes ipin { from { transform: translateY(24px) scale(.6); opacity: 0; } }
 @keyframes fadein { from { opacity: 0; } } @keyframes fadeout { to { opacity: 0; } }
@@ -391,7 +391,7 @@ table.t td.r, table.t th.r { text-align: right; }
   .colorring { top: var(--my); width: calc(var(--ch) * 1.7); height: calc(var(--ch) * 1.7); margin: calc(var(--ch) * -.85) 0 0 calc(var(--ch) * -.85); }
   .colortag { font-size: 12px; }
   /* als Plakette auf der rechten oberen Ecke der Ablage: wächst frei, ohne die Knöpfe daneben zu verdecken */
-  .stackbadge { top: calc(var(--my) - var(--ch) * .48); left: calc(50% + var(--cw) * .42); transform: translate(-50%, -50%); font-size: 22px; transform-origin: 50% 50%; }
+  .stackbadge { top: calc(var(--my) - var(--ch) * .34); left: calc(50% + var(--cw) * .42); transform: translate(-50%, -50%); font-size: 22px; transform-origin: 50% 50%; }
   .extras { top: calc(var(--my) + var(--ch) * .7); left: auto; right: calc(50% + var(--ch) * .9); transform: none; flex-direction: column; align-items: flex-end; }
   .hint { position: absolute; z-index: 5; min-height: 0; font-size: 13px; white-space: nowrap; padding: 2px 12px; border-radius: 99px; background: rgba(10,6,30,.55); }
   .hint:empty { visibility: hidden; }
@@ -554,7 +554,7 @@ h2, .mode b, .tbl b, .intro-t, .intro-go, .result h2, .gain, .trobig + .grow b {
 
 .lvl::before { background: var(--sheet2); }
 .timer::before { background: var(--outline); }
-.intro { background: rgba(8,28,86,.72); }
+.intro { background: rgba(8,28,86,.86); }
 .pill { background: rgba(8,32,96,.55); border: 2px solid rgba(255,255,255,.35); }
 .btn { text-shadow: 0 1px 0 rgba(0,0,0,.25); }
 .btn.gold { text-shadow: none; }
@@ -733,7 +733,8 @@ body[data-theme="nacht"] .wheel-x { background: #241a5c; }
 
 @media (orientation: landscape) {
   .seat.pos-left:not(.partner) .fan { left: calc(var(--av) * 1.4); } .seat.pos-right:not(.partner) .fan { right: calc(var(--av) * 1.4); }
-  .hint { left: auto; right: calc(50% + var(--cw) * .8); top: calc(var(--my) - var(--ch) * .45); transform: translateY(-50%); }
+  /* Hinweis mittig über der eigenen Hand – vorher lag er links der Ablage auf Ziehstapel und Namensschild (verdeckte, was man antippen soll) */
+  .hint { left: calc(var(--av) + 84px); right: calc(var(--av) * 1.5 + 34px); bottom: calc(var(--ch) * 1.4 + 28px + var(--safe-b)); width: fit-content; margin: 0 auto; pointer-events: none; }
   .me-info { left: calc(70px + env(safe-area-inset-left, 0px)); }
   .hand { left: calc(var(--av) + 84px); }
 }
@@ -984,6 +985,11 @@ body.tablemode::after { display: none; }
 .table.gl .arena > .drawpile { transform: none !important; rotate: none !important; margin: 0 !important; right: auto !important; animation: none !important; filter: none !important; }
 .table.gl .arena > .drawpile .c, .table.gl .arena > .drawpile::before, .table.gl .arena > .drawpile::after { opacity: 0; }
 .table.gl .arena > .drawpile .n { transform: translateX(-50%) !important; bottom: -6px; }
+.table:has(.offerbox) .hint { opacity: 0; }                /* Startauswahl: die Aufforderung steht schon im Kartenfeld */
+/* Nichts passt: Pfeil hüpft über dem Stapel (nur verschieben – das macht die Grafikkarte, kein Neuzeichnen des 3D-Tischs) */
+.table.gl .arena > .drawpile.can .n::before { content: ""; position: absolute; left: 50%; bottom: calc(100% + var(--ch) * .55); width: 22px; height: 18px; margin-left: -11px; background: var(--gold); clip-path: polygon(0 0, 100% 0, 50% 100%); animation: pilehop .9s ease-in-out infinite; }
+@keyframes pilehop { 50% { transform: translateY(-8px); } }
+@media (prefers-reduced-motion: reduce) { .table.gl .arena > .drawpile.can .n::before { animation: none; } }
 .table.gl .hint { color: #fff; text-shadow: var(--ts); }
 .table.gl .hint.me { color: var(--gold); }
 /* Wohnzimmer ohne 3D (flacher Ersatztisch): warmer Holzboden statt Himmel */
@@ -1060,6 +1066,7 @@ body:not(.tablemode) .lvl::before { background: #3a2413; }
 /* Handy quer: Handkarten ein Viertel unter den Bildrand – man sieht ¾ jeder Karte (Wert/Ecke bleibt sichtbar), dafür mehr Spielfeld */
 @media (orientation: landscape) and (max-height: 520px) {
   .hand .c { bottom: calc(var(--ch) * -.35 + var(--safe-b)); }
+  .hint { bottom: calc(var(--ch) * 1.05 + 22px + var(--safe-b)); }      /* Hand steht hier tiefer */
 }
 /* Klänge anpassen */
 .tg .more { font-size: 24px; color: var(--ink3); padding: 0 6px; }
