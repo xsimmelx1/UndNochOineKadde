@@ -93,7 +93,7 @@ test("Blinds: Einkauf ist 50 große Blinds", () => { for (const [m, entry] of [[
 // ---------- Platz am Tisch: Einkauf, Aufstehen, Neuladen ----------
 const { newPoker, sitDown, dealHand, openHand, play, standUp, rebuy, cleanPoker, verifyHand } = await import("../site/engine/pokerseat.js");
 const { commitment, randomHex } = await import("../site/engine/rng.js");
-const { comebackOpen, supplyState } = await import("../site/engine/economy.js");
+const { comebackOpen, loanOpen } = await import("../site/engine/economy.js");
 const prof = chips => ({ wallet: { chips, supplies: [], table: 0 }, poker: newPoker() });
 const fairNow = async () => { const serverSeed = randomHex(32); return { serverSeed, commit: await commitment(serverSeed) }; };
 const names = ["A", "B", "C", "D"];
@@ -104,9 +104,9 @@ test("Einkauf: Chips wandern an den Tisch und beim Aufstehen zurück", async () 
   assert.equal(sitDown(prof(399), "holdem", 4, names), false);
   const Q = prof(0); assert.ok(sitDown(Q, "draw", 0, names)); standUp(Q); assert.equal(Q.wallet.chips, 0, "Übung: kein Guthaben im Spiel");
 });
-test("Kein Nachschub und kein Comeback, solange die Chips nur am Tisch liegen", () => {
+test("Kein Kredit und kein Comeback, solange die Chips nur am Tisch liegen", () => {
   const P = prof(400); sitDown(P, "holdem", 4, names); assert.equal(P.wallet.chips, 0);
-  assert.equal(supplyState(P.wallet).eligible, false); assert.equal(comebackOpen(P.wallet), false);
+  assert.equal(loanOpen(P.wallet), false); assert.equal(comebackOpen(P.wallet), false);
   standUp(P); assert.equal(P.wallet.chips, 400);
 });
 test("Guthaben + Tisch stimmt über 600 Hände, Neuladen mitten in der Hand, Nachrechnen", async () => {

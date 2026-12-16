@@ -54,7 +54,7 @@ export function route() {
   if (r === "sammlung") return collection();
   if (r === "shop") return shop();
   if (r === "online" || r.startsWith("online-")) return onlinePage(ui, r.slice(6));
-  ({ home, lobby, poker: pokerMenu, pokertisch: pokerTablePage, pokerregeln: pokerRules, profil, regeln, fair: fairness, einst: settings, klaenge: sounds, turnier, trophaeen, raetsel: puzzleList, tisch: () => (tableState() ? null : onlineTable(ui) || onlineRejoin(ui) || resume() || redirect("lobby")) }[r] || home)();
+  ({ home: homePage, lobby, poker: pokerMenu, pokertisch: pokerTablePage, pokerregeln: pokerRules, profil, regeln, fair: fairness, einst: settings, klaenge: sounds, turnier, trophaeen, raetsel: puzzleList, tisch: () => (tableState() ? null : onlineTable(ui) || onlineRejoin(ui) || resume() || redirect("lobby")) }[r] || homePage)();
 }
 
 // Startseite ↔ Spielmenü: kurz seitlich rutschen (nur diese Wege, nur einmal – danach ist alles ruhig).
@@ -69,24 +69,21 @@ function slide(r) {
 let slideFrom = null;
 
 // ---------- Lobby ----------
-export function whenText(t) {
-  const d = new Date(t), now = new Date(), tm = d.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
-  if (d.toDateString() === now.toDateString()) return "um " + tm;
-  const tomorrow = new Date(now); tomorrow.setDate(now.getDate() + 1);
-  return (d.toDateString() === tomorrow.toDateString() ? "morgen " : d.toLocaleDateString(locale(), { day: "numeric", month: "numeric" }) + " ") + tm;
-}
 // Hauptmenü wie im Original: Spielarten als große Karten zum Wischen, darunter EIN großer „Spielen“-Knopf mit Einsatz.
 // Es gibt keine Wahl zwischen Bots und Menschen und überall dieselben Einsätze (×1/×4/×20/×80): „Spielen“ sucht online
 // (freie Plätze füllen Bots nach höchstens 15 s); ohne Netz oder bei Spielarten, die es online nicht gibt, sitzen gleich
 // Bots am Tisch – gleicher Einsatz, gleiche Abrechnung. Nur das Labor (eigene Regeln) hat eine eigene Auswahl, ohne Einsatz.
 const PICK_KEY = "fk:pick";
+// 3D-Tisch und Kartenbilder in Ruhepausen vorbereiten – schon auf der Startseite, damit „Spielen“ sofort öffnet
+const warmUp = () => warmCards({ theme: P.settings.theme, mat: lookOf(P).mat });
+const homePage = () => { home(); if (!P.poker.seat) warmUp(); };
 const TAG = { grund: "108 Karten", doppel: "160 Karten", paar: "2 gegen 2", startwahl: "Karten wählen", eskalation: "+6 · Wende +4", wochenende: "Fr bis So · +6, Konter, 0-7", nachbar: "2 gegen 2 nebeneinander",
   ueberleben: "Ab 16 Karten raus", labor: "Eigene Regeln" };
 const tagOf = k => k === "raetsel" ? `${PUZZLES.filter(p => P.puzzles.solved[p.id]).length} von ${PUZZLES.length} gelöst` : MODES[k].dailyDeck ? dailyLobbyText()
   : k === "woche" ? WEEKLY[weekIndex()].name : k === "tag" ? `${DAY_NAMES[dayIndex()]}: ${DAY_RULES[dayIndex()].name}` : TAG[k] || "";
 const online = k => onlineReady() && isQuickMode(k) && navigator.onLine !== false;
 export function lobby() {
-  topbar(); warmCards({ theme: P.settings.theme, mat: lookOf(P).mat });
+  topbar(); warmUp();
   if (refreshQuests(P.quests, questCtx())) save();
   const L = lvl();
   const keys = [...Object.keys(MODES).filter(k => k !== "labor"), "raetsel", "labor"];
@@ -116,7 +113,7 @@ export function lobby() {
   const box = s.querySelector(".playbox");
   const play = () => {
     const k = pick, sv = onlineSaved(), stakes = k !== "raetsel" && !!MODES[k].ladder, cb = stakes && comebackOpen(P.wallet);
-    const ok = t => L.level >= t.level && P.wallet.chips >= t.entry, want = QUICK_TABLES.find(t => t.m === quickStake());
+    const ok = t => L.level >= t.level && canEnter(P.wallet, t), want = QUICK_TABLES.find(t => t.m === quickStake());
     const stake = want && ok(want) ? want.m : ([...QUICK_TABLES].reverse().find(ok) || QUICK_TABLES[0]).m;   // zu hoch geworden: der nächstniedrigere, der geht
     box.innerHTML = `<div class="pb-head"><b>${k === "raetsel" ? "Rätsel" : esc(MODES[k].name)}</b><small>${esc(tagOf(k))}</small></div>
       ${sv ? `<button class="btn gold wide" data-go="online-${sv}">Zurück in Raum ${esc(sv)}</button>` : ""}
@@ -133,8 +130,8 @@ export function lobby() {
     if (k !== "raetsel" && !modeOpen(k)) { fx.shake(s.querySelector(`[data-mode="${k}"]`)); fx.toast(`${MODES[k].name} ist von Freitag bis Sonntag offen.`); return; }
     pick = k; store.lsSet(PICK_KEY, k);
     s.querySelectorAll(".modes [data-mode]").forEach(b => { const on = b.dataset.mode === k; b.classList.toggle("pick", on); b.setAttribute("aria-pressed", String(on)); });
+    play();                                          // erst bauen, dann scrollen: umgekehrt musste die Seite zweimal berechnet werden
     if (scroll) s.querySelector(`[data-mode="${k}"]`)?.scrollIntoView({ block: "nearest", inline: "center", behavior: scroll === "smooth" ? "smooth" : "auto" });
-    play();
   };
   s.querySelectorAll(".modes [data-mode]").forEach(b => b.onclick = () => select(b.dataset.mode, "smooth"));
   select(pick, true);
@@ -150,7 +147,7 @@ export function playMode(k) {
   if (m.dailyDeck) return dailySheet();
   if (P.running) return runningSheet();
   if (m.custom || !m.ladder) return setupSheet(k);
-  const L = lvl().level, ok = t => L >= t.level && P.wallet.chips >= t.entry, seed = P.settings.playerSeed;
+  const L = lvl().level, ok = t => L >= t.level && canEnter(P.wallet, t), seed = P.settings.playerSeed;
   if (comebackOpen(P.wallet)) return begin({ modeKey: k, comeback: true, bots: "passend", playerSeed: seed });   // unter 100 Chips: Comeback gegen Bots
   let t = QUICK_TABLES.find(x => x.m === quickStake());
   if (!t || !ok(t)) { t = [...QUICK_TABLES].reverse().find(ok); if (!t) { fx.toast("Deine Chips liegen noch am Pokertisch."); return; } setQuickStake(t.m); }
@@ -164,7 +161,7 @@ export function playMode(k) {
 // ohne Netz: dieselbe Spielart mit demselben Einsatz gegen Bots
 export function playLocal(k) {
   const m = MODES[k]; if (!m?.ladder || P.running) return playMode(k);
-  const L = lvl().level, t = QUICK_TABLES.find(x => x.m === quickStake() && L >= x.level && P.wallet.chips >= x.entry) || [...QUICK_TABLES].reverse().find(x => L >= x.level && P.wallet.chips >= x.entry);
+  const L = lvl().level, t = QUICK_TABLES.find(x => x.m === quickStake() && L >= x.level && canEnter(P.wallet, x)) || [...QUICK_TABLES].reverse().find(x => L >= x.level && canEnter(P.wallet, x));
   if (comebackOpen(P.wallet) || !t) return begin({ modeKey: k, comeback: true, bots: "passend", playerSeed: P.settings.playerSeed });
   begin({ modeKey: k, tableIdx: LADDERS[m.ladder].indexOf(t), bots: "passend", playerSeed: P.settings.playerSeed });
 }
@@ -342,11 +339,12 @@ export function onlineSettle({ code, s = null, me = 0, levels = null, left = fal
     levelUp: r.La > r.Lb ? r.La : null, skill: r.skill, lines: rewardLines({ ...r, mode }) };
 }
 // Freischaltungen, Sterne, Trophäenstraße, Wochenaufgaben, Erfolge als Zeilen (Ergebnis gegen Bots und online)
-export function rewardLines({ star, unlocks = [], cos = [], tro, quests = [], achs = [], mode }) {
+export function rewardLines({ star, unlocks = [], cos = [], tro, quests = [], achs = [], mode, rank = null, repaid = 0 }) {
   return `${star ? `<div class="unlock">Neuer Stern in „${esc(MODES[mode].name)}“: <b class="mstars in">${starStr(star.to)}</b></div>` : ""}${unlocks.map(u => `<div class="unlock">Neu frei: <b>${esc(u.what)}</b></div>`).join("")}${cosLines(cos)}
       ${(tro?.road || []).map(r => `<div class="unlock">Trophäenstraße: <b>${fmt(r.at)}</b>${r.medal ? ` – Medaille <b>${r.medal}</b>` : ""} · +${fmt(r.reward)} Chips</div>`).join("")}
       ${quests.map(q => `<div class="unlock">Wochenaufgabe geschafft: <b>${esc(q.text)}</b> · +${q.reward} Chips</div>`).join("")}
-      ${achs.map(a => `<div class="unlock">Erfolg: <b>${esc(a.name)}</b> – ${esc(a.desc)} · +${a.reward} Chips</div>`).join("")}`;
+      ${achs.map(a => `<div class="unlock">Erfolg: <b>${esc(a.name)}</b> – ${esc(a.desc)} · +${a.reward} Chips</div>`).join("")}
+      ${repaid ? `<div class="unlock debt">Der Kredithai behält <b>${fmt(repaid)} Chips</b>${P.wallet.debt ? ` · noch ${fmt(P.wallet.debt)} offen` : " · alles bezahlt!"}</div>` : ""}${rank ? `<div class="unlock ${rank.up ? "" : "debt"}">${rank.up ? "Neuer Rang" : "Abgestiegen"}: <b>${rank.name}</b></div>` : ""}`;
 }
 
 // ---------- Partie-Ende ----------
@@ -381,7 +379,7 @@ export function finishGame(s) {
   let practice = null;
   if (!t.m && !run.daily && !run.tourney && wonGame && count) { const got = claimPractice(P.wallet); practice = { got, left: practiceState(P.wallet).left }; }
   // Trophäen, Wochenaufgaben, Sterne, Erfolge, Freischaltungen – gemeinsam mit online
-  const { tro, quests, star, cos, achs, La, unlocks } = rewardGame(P, ctx, r, { daily: !!daily?.counted });
+  const { tro, quests, star, cos, achs, La, unlocks, rank } = rewardGame(P, ctx, r, { daily: !!daily?.counted });
   // Ehrliche Rückmeldung (nicht bei Aufgabe)
   let review = null;
   if (!gaveUp) try { review = reviewGame(run.cfg, run.seed, s.log); } catch { review = null; }
@@ -389,14 +387,14 @@ export function finishGame(s) {
   P.fair = P.fair.slice(0, 20);
   save();
   // Ergebnis erscheint auf dem Eintrag vor dem Tisch (Lobby/Turnier): kein Tisch im Verlauf, keine wirkungslosen „Zurück“-Drücke
-  const data = { s, st, run, t, before, gain, Lb, La, unlocks, achs, won, place, tour, tro, skill, daily, quests, star, review, cos, practice };
+  const data = { s, st, run, t, before, gain, Lb, La, unlocks, achs, won, place, tour, tro, skill, daily, quests, star, review, cos, practice, rank, repaid: r.repaid };
   if (tischPushed && location.hash === "#tisch") {
     tischPushed = false; pendingResult = data; history.back();
     setTimeout(() => { if (pendingResult === data) { pendingResult = null; history.replaceState(null, "", "#lobby"); results(data); } }, 600);
   } else { tischPushed = false; if (location.hash === "#tisch") history.replaceState(null, "", "#lobby"); results(data); }
 }
 
-export function results({ s, st, run, t, before, gain, Lb, La, unlocks, achs, won, place, tour, tro, skill, daily, quests = [], star = null, review = null, cos = [], practice = null }) {
+export function results({ s, st, run, t, before, gain, Lb, La, unlocks, achs, won, place, tour, tro, skill, daily, quests = [], star = null, review = null, cos = [], practice = null, rank = null, repaid = 0 }) {
   topbar();
   const n = s.hands.length, teams = !!s.cfg.teams;
   const title = s.endReason === "resign" && !s.out[0] ? "Aufgegeben" : won ? (teams ? "Team-Sieg!" : "Gewonnen!") : teams ? "Team verloren" : `${place + 1}. Platz`;
@@ -413,7 +411,7 @@ export function results({ s, st, run, t, before, gain, Lb, La, unlocks, achs, wo
       <small>${tro.delta > 0 ? `Sieg +${TROPHY.win}${tro.first ? " · erster Sieg heute ×2" : ""}${tro.bonus ? ` · Tisch-Bonus +${tro.bonus}` : ""}` : tro.loss ? `Niederlage −${tro.loss}${tro.floor ? ` · unter ${fmt(tro.floor)} fällst du nicht mehr` : ""}` : tro.floor && P.trophies.cur === tro.floor && place > 1 ? `Stufe ${fmt(tro.floor)} ist gesichert` : place === 1 ? "Platz 2: keine Trophäen verloren" : "keine Trophäen verloren"}</small></div>` : ""}
     <p><b>+${gain} EXP</b> · Level ${L.level}${La > Lb ? " – Aufstieg!" : ""}${skill ? ` · Spielstärke ${fmt(Math.round(skill.r))} <small class="${Math.round(skill.delta) >= 0 ? "pos" : "neg"}">(${Math.round(skill.delta) >= 0 ? "+" : "−"}${Math.abs(Math.round(skill.delta))})</small>` : ""}</p><div class="bar"><i style="width:${(L.into / L.need * 100).toFixed(0)}%"></i></div>
     ${daily ? `<div class="dd-res"><b>Tagesdeck: ${daily.score} Punkte</b> <small>${daily.counted ? (P.daily.best?.day === daily.key && P.daily.best.score === daily.score && Object.keys(P.daily.days).length > 1 ? "gewertet · neuer Rekord!" : "gewertet") : "Übung – gewertet bleibt " + (P.daily.days[daily.key]?.score ?? 0)}</small>${daily.counted ? `<button class="btn ghost small" data-share>Teilen</button>` : ""}</div>` : ""}
-    <div class="unlocks">${rewardLines({ star, unlocks, cos, tro, quests, achs, mode: run.mode })}
+    <div class="unlocks">${rewardLines({ star, unlocks, cos, tro, quests, achs, mode: run.mode, rank, repaid })}
       ${tour ? `<div class="unlock">Turnier: ${tour.phase === "done" ? (tour.place != null ? `Platz ${tour.place + 1}` : tour.out === "semi" ? "im Halbfinale ausgeschieden" : "ausgeschieden") + (tour.prize ? ` · +${fmt(tour.prize)} Chips` : "") : `${tourneyLabel(tour)} · ${tour.score} Punkte`}</div>` : ""}</div>
     ${review ? feedbackHtml(review, s, run, won, teams) : ""}
     </div>

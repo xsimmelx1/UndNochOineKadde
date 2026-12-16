@@ -62,7 +62,8 @@ export async function initGl() {
   try {
     const m = await import("./scene3d.js");
     if (T !== t) return;
-    const S = await m.createScene($(".stage3d"), { theme: themeOf(), mat: T.opts.look?.mat || "none", onSlow: lsGet("fk:gl") === "1" ? null : () => dropGl(t), onResize: () => requestAnimationFrame(placeGl) });   // erzwungen (Test): nie zurückfallen
+    const S = await m.createScene($(".stage3d"), { theme: themeOf(), mat: T.opts.look?.mat || "none", onSlow: lsGet("fk:gl") === "1" ? null : () => dropGl(t), onResize: () => requestAnimationFrame(() => placeGl(true)) });   // erzwungen (Test): nie zurückfallen
+    while (T === t && t.glFlat && t.busy) await new Promise(r => setTimeout(r, 80));   // zu spät fertig: erst zwischen zwei Zügen umschalten
     if (T !== t) { S.dispose(); return; }
     t.gl = S; t.glAngle = m.SEAT_ANGLE; t.glSeat = {}; t.glTop = null; t.glDraw = null;
     if (lsGet("fk:gl") === "1") window.__glS = S;   // nur im erzwungenen 3D-Testbetrieb: Szene für Messungen erreichbar
@@ -77,6 +78,13 @@ export async function initGl() {
     console.error(err);
     if (T === t) { tbl.classList.remove("gl"); renderSnap(t.lastSnap || t.cl.snap()); }
   }
+}
+// Auf den 3D-Tisch warten – je Partie nur einmal. Wird er nicht rechtzeitig fertig, geht es flach weiter und die Szene
+// kommt zwischen zwei Zügen dazu. Vorher wartete jeder Zug erneut bis zu 4 s: die ersten Bots standen scheinbar still.
+export async function glSoon(ms) {
+  const t = T; if (!t?.glP || t.gl || t.glFlat) return;
+  const ok = await Promise.race([t.glP.then(() => true), new Promise(r => setTimeout(r, ms, false))]);
+  if (!ok && !t.gl) t.glFlat = true;
 }
 // Zurück zum flachen Tisch (Gerät zu langsam): Szene weg, Anker wieder dem CSS überlassen
 export function dropGl(t) {
@@ -109,21 +117,27 @@ export function syncGl(sn) {
   placeGl();
 }
 // HTML-Anker auf die Szene legen: Avatare an die Plätze, Ablage und Ziehstapel auf die Tischplatte
-export function placeGl() {
-  const S = T?.gl, ar = fx.rectOf($(".arena")); if (!S || !ar) return;
+// Die Plätze der Mitspieler bleiben während der Partie, wo sie sind: neu gemessen wird nur, wenn sich die Fläche oder die
+// Art eines Platzes ändert (ausgeschieden, aufgedeckt, offene Partnerkarten) – sonst kostete jeder Zug eine Layout-Berechnung
+const seatKinds = () => { let k = ""; for (const el of document.querySelectorAll(".seat")) { const c = el.classList; k += `|${c.contains("out") ? 1 : 0}${c.contains("revealed") ? 1 : 0}${c.contains("partner") ? el.querySelector(".fan")?.childElementCount : ""}`; } return k; };
+export function placeGl(force = false) {
+  const S = T?.gl; if (!S) return;
+  const key = `${fx.viewKey()}${T.ready ? "r" : ""}${seatKinds()}`, same = force !== true && T.glPlace?.key === key, ar = same ? T.glPlace.ar : fx.rectOf($(".arena")); if (!ar) return;
+  if (!same) T.glPlace = { key, ar };
   // erst alles messen, dann alles schreiben (abwechselnd erzwang jedes Messen eine neue Layout-Berechnung)
   const seats = [];
-  for (let p = 0; p < T.n; p++) { if (p === ME) continue;
+  if (!same) for (let p = 0; p < T.n; p++) { if (p === ME) continue;
     const el = $(`.seat[data-seat="${p}"]`), av = el?.querySelector(".avatar"); if (!av) continue;
     if (el.style.right !== "auto") Object.assign(el.style, { right: "auto", transform: "none" });
     seats.push({ el, av, top: seatPos(p) === "top", pt: S.project(S.seatPoint(seatPos(p))) });
   }
-  for (const o of seats) { o.r0 = o.el.getBoundingClientRect(); o.ra = o.av.getBoundingClientRect(); }
+  // Lage des Bilds im Platz ohne Verwandlungen (offset…): wer dran ist, wird leicht vergrößert – mitgemessen rutschten die Bilder bei jedem Zug 1–3 px
+  for (const o of seats) { let x = o.av.offsetWidth / 2, y = 0; for (let n = o.av; n && n !== o.el; n = n.offsetParent) { x += n.offsetLeft; y += n.offsetTop; } o.dx = x; o.dy = y; o.h = o.av.offsetHeight; }
   const d = S.discardRect(), q = S.drawRect();
-  for (const { el, pt, r0, ra, top } of seats) {
+  for (const { el, pt, dx, dy, h, top } of seats) {
     // gegenüber: Bild immer knapp unter dem oberen Rand (Platz für die Kartenzahl) – darunter folgen der gehaltene Fächer
     // und der Name; je nach Bildformat lag der Platz sonst zu tief (Name auf dem Ablagestapel) oder zu hoch (abgeschnitten)
-    const l = (pt.x - ar.left - (ra.left + ra.width / 2 - r0.left)).toFixed(1) + "px", t = (top ? 22 - (ra.top - r0.top) : pt.y - ar.top - (ra.top + ra.height / 2 - r0.top)).toFixed(1) + "px";
+    const l = (pt.x - ar.left - dx).toFixed(1) + "px", t = (top ? 22 - dy : pt.y - ar.top - dy - h / 2).toFixed(1) + "px";
     if (el.style.left !== l) el.style.left = l; if (el.style.top !== t) el.style.top = t;
   }
   const mid = $(".mid");

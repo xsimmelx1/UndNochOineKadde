@@ -7,7 +7,7 @@ import { play as snd } from "./sound.js";
 import { faceSvg } from "./avatar.js";
 import { ME, ICON, SEAT_DEG, above, dropIn, DROP, fadeOut, liftOut, discPose, BOT_SAY, T, syncLink, full, challengeShow, renderOffer } from "./table.js";
 import { $, seatPos, renderSnap, sortHand } from "./tableview.js";
-import { syncGl, discTarget, esc, isPartner, seatEl, seatRect, cardSub, hitStep, slam, callFx, block, cardRectAt, faceHtml } from "./tablegl.js";
+import { syncGl, glSoon, discTarget, esc, isPartner, seatEl, seatRect, cardSub, hitStep, slam, callFx, block, cardRectAt, faceHtml } from "./tablegl.js";
 import { toggleEmotes, react, botSay } from "./tablechat.js";
 import { numFmt as fmt, t } from "./i18n.js";
 // ---------- Animation je Ereignis ----------
@@ -66,7 +66,7 @@ export async function animate(e) {
   const target = p => p === ME ? handTarget() : handSpot(p);
   // 3D-Tisch noch im Aufbau (z. B. gleich nach dem Fortsetzen): kurz warten, sonst liefe der Zug am flachen Tisch
   // und die fertige Szene zeigte danach den Stand von vorher (Austeilen wartet selbst, erst nach der Startanzeige)
-  if (e.e !== "deal" && T.glP && !T.gl) { await Promise.race([T.glP, new Promise(r => setTimeout(r, 4000))]); if (T !== t0) return; }
+  if (e.e !== "deal") { await glSoon(4000); if (T !== t0) return; }
   switch (e.e) {
     case "deal": {
       T.dealing = true;                                             // Zwischenstand nennt Sitz 0 als „dran“ – das bist du: nicht leuchten lassen
@@ -74,7 +74,7 @@ export async function animate(e) {
       renderSnap(empty);
       await intro(); if (T !== t0) return;
       // 3D-Tisch noch im Aufbau: kurz darauf warten, damit Mischen und Austeilen schon in der Szene laufen
-      if (T.glP && !T.gl) await Promise.race([T.glP, new Promise(r => setTimeout(r, 5000))]);
+      await glSoon(5000);
       if (T !== t0) return;
       await shuffleFx(700); if (T !== t0) return; if (played < 2) { await shuffleFx(560); if (T !== t0) return; } snd("square");
       if (T !== t0) return;
@@ -327,7 +327,7 @@ export async function reveal(e, sn) {
     if (e.reason === "deck") { snd("boom", { sub: "deck" }); fx.stamp(`<b>Stapel leer!</b>`, fx.rectOf($("#discard")), { cls: "red", size: 150, ms: 1300 }); await wait(550); if (off()) return; }
     if (e.reason === "time") { snd("boom", { sub: "time" }); fx.stamp(`<span class="num">0:00</span><b>Zeit!</b>`, fx.rectOf($("#discard")), { cls: "red", size: 150, ms: 1300 }); await wait(550); if (off()) return; }
     // 3D-Tisch noch im Aufbau (Partie endet gleich nach dem Fortsetzen): kurz warten, damit die Hände in der Szene aufgedeckt werden
-    if (T.glP && !T.gl) { await Promise.race([T.glP, tapped, new Promise(r => setTimeout(r, 1500))]); if (off()) return; syncGl(sn); }
+    if (T.glP && !T.gl && !T.glFlat) { await Promise.race([T.glP, tapped, new Promise(r => setTimeout(r, 1500))]); if (off()) return; syncGl(sn); }
     // Letzte Karte liegt: der Sieger leuchtet auf (im 3D-Tisch blitzt die ganze Szene kurz hell)
     const S = T.gl, w = e.winner;
     if (w >= 0) {

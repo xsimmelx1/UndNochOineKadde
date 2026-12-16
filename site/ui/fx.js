@@ -36,6 +36,11 @@ export function fly(html, a, b, { ms = 380, rot = 0, rot0 = 0, arc = -40, delay 
   if (flipTo) setTimeout(() => { el.innerHTML = flipTo; }, dur(ms * 0.5));
   return done(anim).then(() => el.remove(), () => el.remove());
 }
+// Fenstergröße als Schlüssel für gemerkte Maße. innerWidth/innerHeight selbst abzufragen erzwingt eine Layout-Berechnung
+// (am Tisch bei jedem Zug) – darum nur beim Start und wenn das Fenster sich ändert.
+let vk = ""; const readView = () => { vk = `${innerWidth}x${innerHeight}`; };
+if (typeof window !== "undefined") addEventListener("resize", readView);
+export const viewKey = () => { if (!vk) readView(); return vk; };
 export const rectOf = el => el ? el.getBoundingClientRect() : null;
 
 // Ein Chip fliegt im hohen Bogen von a nach b und dreht sich dabei um sich selbst (Münzwurf)
@@ -226,8 +231,9 @@ export function confetti({ n = 140, x = innerWidth / 2, y = innerHeight * 0.35, 
   running = true;
   const ctx = cv.getContext("2d");
   const tick = () => {
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, innerWidth, innerHeight);
-    parts = parts.filter(p => p.y < innerHeight + 40 && p.life < 400);
+    const w = cv.width / dpr, h = cv.height / dpr;                   // nicht innerWidth/innerHeight: das erzwänge in jedem Bild ein Layout
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
+    parts = parts.filter(p => p.y < h + 40 && p.life < 400);
     for (const p of parts) {
       p.life++; p.vy += 0.32; p.vx *= 0.985; p.x += p.vx; p.y += p.vy; p.r += p.vr;
       ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.r);

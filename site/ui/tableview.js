@@ -122,7 +122,7 @@ export function renderSnap(sn) {
     const side = !partner && LAND?.matches ? (el.classList.contains("pos-left") ? -1 : el.classList.contains("pos-right") ? 1 : 0) : 0;
     const len = Math.min(1, (show - 1) / 7) * (side ? .62 : 1);    // wenige Karten → kürzeres Band; seitlich nie bis vor zur Hand
     // quer gegenüber: gehaltener Fächer vor der Brust (Bild dahinter) – Karten um einen Punkt unterhalb gedreht
-    const held = !side && LAND?.matches, hstep = show > 1 ? Math.min(partner ? 9 : 11, (partner ? 80 : 66) / (show - 1)) : 0;   // auch der Partner (offen)
+    const held = !side && LAND?.matches, hstep = show > 1 ? Math.min(partner ? 9 : 11, (partner ? (el.classList.contains("pos-top") ? 80 : 60) : 66) / (show - 1)) : 0;   // auch der Partner (offen); seitlich enger, sonst liegt der Fächer auf dem eigenen Punktestand
     [...fan.children].forEach((c, i) => {
       const t = show > 1 ? i / (show - 1) * len : 0;
       // seitlich wie im Original: jede Karte ein schräges Parallelogramm (Längskanten 15° zur Mitte geneigt,
@@ -243,11 +243,19 @@ export function renderHand(ids) {
 // „Letzte!“-Knopf wie im Original nah an der Hand: direkt rechts neben der letzten Karte (mit wenigen Karten also nahe der Mitte),
 // nie über den Karten und nie aus dem Bild. Nur, wenn die Hand unten frei liegt (Querformat).
 export function placeCall(box, right) {
-  const bc = $("#bigcall"), par = bc?.offsetParent; if (!bc || !par) return;
-  if (getComputedStyle(box).position !== "absolute") { bc.classList.remove("near"); return; }
-  const pr = par.getBoundingClientRect(), br = box.getBoundingClientRect(), w = bc.offsetWidth, corner = pr.width - 12 - safeRight() - w;
-  const x = Math.min(corner - Math.max(0, w * .17 - 10), Math.max(br.left - pr.left + right + 14 + w * .17, pr.width * .5));
-  bc.style.setProperty("--callx", `${Math.round(x)}px`); bc.classList.add("near");
+  const bc = $("#bigcall"); if (!bc) return;
+  // Maße nur neu nehmen, wenn sich die Fläche geändert hat: hier sind gerade Karten verschoben worden, jedes Messen
+  // erzwang darum bei jedem Zug eine sofortige Neuberechnung der ganzen Seite (größter Einzelposten am Tisch)
+  const key = `${fx.viewKey()}|${T.handW}|${T.ready ? 1 : 0}`; let M = T.callM;
+  if (M?.key !== key) {
+    const par = bc.offsetParent; if (!par) return;          // auch offsetParent misst
+    const abs = getComputedStyle(box).position === "absolute", pr = par.getBoundingClientRect(), br = box.getBoundingClientRect();
+    M = T.callM = { key, abs, pw: pr.width, left: br.left - pr.left, w: bc.offsetWidth, safe: safeRight(), x: null };
+  }
+  if (!M.abs) { bc.classList.remove("near"); return; }
+  const { pw, left, w } = M, x = Math.round(Math.min(pw - 12 - M.safe - w - Math.max(0, w * .17 - 10), Math.max(left + right + 14 + w * .17, pw * .5)));
+  if (x === M.x) return; M.x = x;
+  bc.style.setProperty("--callx", `${x}px`); bc.classList.add("near");
 }
 // rechter Sicherheitsabstand (Notch/abgerundete Ecke) in Pixeln
 export let safeEl = null;

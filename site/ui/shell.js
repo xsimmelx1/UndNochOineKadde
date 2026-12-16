@@ -60,10 +60,10 @@ export function topbar(mode = "app") {
   tb.innerHTML = `<button class="logo" data-go="home" aria-label="Startseite">${location.hash && location.hash !== "#home" ? `<span class="up" aria-hidden="true">‹</span>` : ""}${LOGO_SVG(30)}<span translate="no">UNOK</span></button>
     <button class="mechip" data-go="profil" aria-label="Profil: ${esc(P.name)}, Level ${L.level}"><span class="avatar ${frameCls()}">${myFace()}</span><span class="mc-t"><b>${esc(P.name)}</b><span class="mc-bar"><i style="width:${(L.into / L.need * 100).toFixed(0)}%"></i></span></span><span class="mc-lv">${L.level}</span></button><div class="grow"></div>
     <button class="pill tro" data-go="trophaeen" aria-label="Trophäen: ${fmt(P.trophies.cur)}">${ICON.cup}<span>${fmt(P.trophies.cur)}</span></button>
-    <div class="pill"><span class="chip-ico"></span><span id="chips">${fmt(P.wallet.chips)}</span></div>
+    <button class="pill" data-kasse aria-label="Kasse: ${fmt(P.wallet.chips)} Chips"><span class="chip-ico"></span><span id="chips">${fmt(P.wallet.chips)}</span></button>
     <button class="lvl" style="--p:${(L.into / L.need * 100).toFixed(0)}" data-go="profil" aria-label="Level ${L.level}"><span>${L.level}</span></button>
     <button class="icon-btn" data-go="einst" aria-label="Einstellungen">${ICON.gear}</button>`;
-  bindGo(tb);
+  bindGo(tb); tb.querySelector("[data-kasse]").onclick = () => { const b = document.querySelector("#screen [data-kasse]"); if (b) b.click(); else import("./kasse.js").then(m => m.kasse()); };
 }
 // Menü, aus dem man zuletzt kam (Startseite, UNOK, Poker): dorthin führt „Zurück“ auf den gemeinsamen Seiten
 let hub = "home";

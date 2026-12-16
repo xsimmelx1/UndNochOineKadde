@@ -21,3 +21,6 @@ Klänge in assets/sfx/ (zugeschnitten, Lautstärke angeglichen, als MP3 umgewand
     „Interface Sounds“ (1.0)     https://opengameart.org/content/interface-sounds
       clock ← tick_002
   Lizenz: Creative Commons Zero (CC0 1.0) – http://creativecommons.org/publicdomain/zero/1.0/
+
+Poker-Orte in assets/poker/ (hof.webp, keller.webp, casino.webp)
+  Eigene Bilder, gerendert aus den 3D-Räumen dieses Projekts (ui/pokerrooms.js) – keine fremden Vorlagen

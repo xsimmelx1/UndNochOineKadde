@@ -1,6 +1,6 @@
 // Fairness, Profil, Regeln & Zahlen, Trophäenstraße, Stufenturnier.
 import { MODES, HOUSE_RULES, DAY_RULES, DAY_NAMES, dayRulesText } from "../engine/modes.js";
-import { LADDERS, fee, maxLoss, START_CHIPS, FEE_FACTOR, MIN_LOSS, SUPPLY, DAILY, COMEBACK, PRACTICE } from "../engine/economy.js";
+import { LADDERS, fee, maxLoss, START_CHIPS, FEE_FACTOR, MIN_LOSS, LOAN, RANKS, DAILY, COMEBACK, PRACTICE } from "../engine/economy.js";
 import { ACHIEVEMENTS, UNLOCKS, unlocked, EXP_FFA, EXP_TEAM, TOURNEY, newTourney, TROPHY, BONUS_MIN, ROAD, medalOf, trophyFloor } from "../engine/progress.js";
 import { newGame, apply } from "../engine/game.js";
 import { STAGES } from "../engine/bots.js";
@@ -101,7 +101,10 @@ export function regeln() {
     <p>Platz 1 bekommt die Hälfte (abgerundet) plus Bonus: 1,5 × (Punkte Platz 2 − Punkte Platz 1), mindestens 20, höchstens 0,25 × max(P3 + P4 − 2·P1, 100) – jeweils × M. Platz 2 bekommt den Rest. Teams (Paartisch, Nachbarteam): Jeder Verlierer zahlt die Teampunkte × M (mind. ${MIN_LOSS.team} × M), das Siegerteam teilt.</p>
     <p>Dazu zahlt jeder die Gebühr ${FEE_FACTOR} × M. Gegen gleich starke Gegner verliert man also im Schnitt genau die Gebühr – mehr nicht.</p>
     ${lad("Einsätze (online wie gegen Bots, alle Spielarten)", LADDERS.grund.filter(x => x.m))}
-    <h3>Chips</h3><p>Start: ${START_CHIPS} Chips. Nachschub: unter ${SUPPLY.below} Chips gibt es ${SUPPLY.amount}, höchstens ${SUPPLY.perDay}× in 24 Stunden.
+    <h3>Chips</h3><p>Start: ${START_CHIPS} Chips. Verlorene Chips sind weg – Nachschub geschenkt gibt es nicht.</p>
+    <p><b>Kredithai:</b> Unter ${LOAN.below} Chips leiht er dir in der Kasse ${LOAN.amount} und will ${LOAN.owe} zurück. Er behält ein Viertel von jedem Gewinn, bis alles bezahlt ist; mehr als ${LOAN.owe} wird es nie. Solange du ihm etwas schuldest, gibt es keinen zweiten Kredit, keinen Shop und keine Tische über ×${LOAN.maxM}.</p>
+    <p><b>Rang:</b> Dein Vermögen (Guthaben und Chips am Pokertisch, minus Schulden) bestimmt deinen Rang – er steigt und fällt: ${RANKS.slice(1).map(([min, n]) => `${n} ab ${fmt(min)}`).join(", ")}.</p>
+    <p>
     <b>Comeback-Tisch:</b> unter ${COMEBACK.below} Chips spielst du in jeder Spielart mit Einsatz am Comeback-Tisch ×${COMEBACK.m} gegen Bots, ohne Gebühr. Du verlierst höchstens, was du hast; die Bots zahlen wie sonst, je Platz höchstens ${COMEBACK.entry} Chips – ein Sieg bringt bis zu ${fmt(2 * COMEBACK.entry)} Chips. Für Trophäen zählt er wie ein ×1-Tisch.
     <b>Übungssieg:</b> Gewinnst du im Labor (ohne Einsatz), gibt es ${PRACTICE.reward} Chips, höchstens ${PRACTICE.perDay}× pro Tag. Tagesbonus ab Level 3: ${DAILY.join(" / ")} (Tag 1–7, dann von vorn, ohne Zurücksetzen). Chips sind Spielgeld: nicht kaufbar, nicht auszahlbar. Im Shop gibst du sie für Aussehen aus (Kartenrücken, Rahmen, Matten) – Preis und Mindest-Level stehen dran, am Spiel ändert das nichts. Wochenaufgaben: drei kleine Ziele mit Chips als Belohnung; sie verfallen nicht, nur erledigte werden montags ersetzt.</p>
     <h3>Erfahrung & Level</h3><p>EXP je Partie: Vierertisch ${EXP_FFA[4].join(" / ")} nach Platz, Teams ${EXP_TEAM.win} (Sieg) / ${EXP_TEAM.lose}. Nächstes Level braucht max(8 + 4·L, 10·L − 30) EXP.</p>

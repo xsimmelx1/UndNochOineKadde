@@ -5,7 +5,7 @@
 export const START_CHIPS = 500;
 export const FEE_FACTOR = 5;                         // Gebühr = 5 × M (Original: 15 × M)
 export const MIN_LOSS = { third: 40, fourth: 60, team: 40, two: 40 };
-export const SUPPLY = { below: 300, amount: 300, perDay: 2, windowMs: 24 * 3600 * 1000 };
+export const LOAN = { below: 100, amount: 300, owe: 400, share: .25, maxM: 4 };   // Kredithai, siehe unten
 export const DAILY = [50, 50, 50, 50, 50, 50, 300];  // Tag 1–7, danach von vorn; ein verpasster Tag setzt nichts zurück
 
 // Einsätze – wie im Original für alle gleich, ob online oder ohne Netz gegen Bots: ×1, ×4, ×20, ×80 (Einlass = Mindestguthaben).
@@ -23,10 +23,10 @@ export const QUICK_TABLES = STAKE_LADDER.slice(1);
 export const QUICK_STAKES = QUICK_TABLES.map(t => t.m);
 // alle Spielarten, die online gehen (Tages-/Wochenregeln und Labor nur lokal: Datum bzw. eigene Auswahl)
 export const QUICK_MODES = ["grund", "doppel", "paar", "startwahl", "eskalation", "nachbar", "ueberleben"];
-// Comeback-Tisch: nur unter 100 Chips. ×20 ohne Gebühr; du verlierst höchstens, was du hast,
-// die Bots zahlen bis zum Deckel (400 je Platz) – ein Sieg bringt dich zurück an die Tische mit Einsatz.
-export const COMEBACK = { below: 100, m: 20, entry: 400, level: 1, noFee: true, comeback: true };
-// Chips, die gerade am Pokertisch liegen (wallet.table), zählen beim „zu wenig Chips“ mit – sonst gäbe es Nachschub fürs Hinsetzen
+// Comeback-Tisch: nur unter 100 Chips. ×1 ohne Gebühr; du verlierst höchstens, was du hast, die Bots zahlen bis zum Deckel
+// (100 je Platz). Man kommt damit wieder hoch – aber Sieg für Sieg, nicht auf einen Schlag: sonst wäre Pleitegehen egal.
+export const COMEBACK = { below: 100, m: 1, entry: 100, level: 1, noFee: true, comeback: true };
+// Chips, die gerade am Pokertisch liegen (wallet.table), zählen beim „zu wenig Chips“ mit – sonst gäbe es Kredit fürs Hinsetzen
 export const ownedChips = wallet => wallet.chips + (wallet.table || 0);
 export const comebackOpen = wallet => ownedChips(wallet) < COMEBACK.below;
 export const fee = m => FEE_FACTOR * m;
@@ -75,20 +75,25 @@ export function settle({ ranking, points, table, balances, teams = null, teamOf 
   return res;
 }
 
-// Nachschub: unter 300 Chips gibt es 300, höchstens 2× in 24 Stunden. Keine Werbung, keine Bedingung.
-export function supplyState(wallet, now = Date.now()) {
-  const recent = (wallet.supplies || []).filter(t => now - t < SUPPLY.windowMs);
-  const eligible = ownedChips(wallet) < SUPPLY.below && recent.length < SUPPLY.perDay;
-  const nextAt = recent.length >= SUPPLY.perDay ? Math.min(...recent) + SUPPLY.windowMs : null;
-  return { eligible, left: SUPPLY.perDay - recent.length, nextAt };
+// Kredithai: unter 100 Chips leiht er 300 und will 400 zurück. Von jedem Gewinn (UNOK-Partie, Pokertisch) behält er ein Viertel, bis
+// alles bezahlt ist; mehr wird es nie. Solange du ihm etwas schuldest: kein zweiter Kredit, kein Shop, keine Tische über ×4.
+export const loanOpen = wallet => !wallet.debt && ownedChips(wallet) < LOAN.below;
+export function takeLoan(wallet) {
+  if (!loanOpen(wallet)) return 0;
+  wallet.chips += LOAN.amount; wallet.debt = LOAN.owe; return LOAN.amount;
 }
-export function claimSupply(wallet, now = Date.now()) {
-  const st = supplyState(wallet, now);
-  if (!st.eligible) return 0;
-  wallet.supplies = [...(wallet.supplies || []).filter(t => now - t < SUPPLY.windowMs), now];
-  wallet.chips += SUPPLY.amount;
-  return SUPPLY.amount;
+// Anteil eines Gewinns abgeben (einzige Stelle dafür: scoreGame und standUp rufen sie auf) – liefert, was er bekommen hat
+export function repay(wallet, win) {
+  const n = Math.min(wallet.debt || 0, wallet.chips, Math.ceil(Math.max(0, win) * LOAN.share)); if (!(n > 0)) return 0;
+  wallet.chips -= n; wallet.debt -= n; return n;
 }
+// von selbst bezahlen: so viel, wie geht
+export function payDebt(wallet) { const n = Math.min(wallet.debt || 0, wallet.chips); wallet.chips -= n; wallet.debt = (wallet.debt || 0) - n; return n; }
+
+// Rang nach Vermögen (Guthaben + Chips am Pokertisch − Schulden). Er steigt und fällt mit dem, was du hast.
+export const RANKS = [[-Infinity, "Abgebrannt"], [100, "Kleingeld"], [1000, "Zocker"], [3000, "Stammgast"], [10000, "Kartenhai"], [30000, "High Roller"], [100000, "Casinoboss"]];
+export const worth = wallet => ownedChips(wallet) - (wallet.debt || 0);
+export function rankOf(wallet) { const w = worth(wallet), i = RANKS.findLastIndex(([min]) => w >= min); return { i, name: RANKS[i][1], next: RANKS[i + 1] || null, worth: w }; }
 
 // Tagesbonus: einmal pro Kalendertag (lokal), Tageszähler läuft einfach weiter
 const dayKey = d => `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
@@ -116,5 +121,6 @@ export function claimPractice(wallet, now = new Date()) {
   wallet.practiceN = (wallet.practiceDay === day ? wallet.practiceN || 0 : 0) + 1; wallet.practiceDay = day; wallet.chips += PRACTICE.reward;
   return PRACTICE.reward;
 }
-export const newWallet = () => ({ chips: START_CHIPS, supplies: [], dailyLast: null, dailyCount: 0, practiceDay: null, practiceN: 0 });
-export const canEnter = (wallet, table) => wallet.chips >= table.entry;
+export const newWallet = () => ({ chips: START_CHIPS, debt: 0, peak: START_CHIPS, dailyLast: null, dailyCount: 0, practiceDay: null, practiceN: 0 });
+export const debtBlocks = (wallet, table) => (wallet.debt || 0) > 0 && table.m > LOAN.maxM;
+export const canEnter = (wallet, table) => wallet.chips >= table.entry && !debtBlocks(wallet, table);

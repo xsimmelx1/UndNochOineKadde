@@ -36,6 +36,7 @@ try {
     all.push(await go("#trophaeen", "→ Trophäen"));
     all.push(await go("#lobby", "→ Lobby"));
   }
+  for (const [h, l] of [["#home", "→ Startseite"], ["#poker", "→ Poker-Menü"], ["#home", "→ Startseite"], ["#lobby", "→ UNOK-Menü"], ["#klaenge", "→ Klänge"], ["#shop", "→ Shop"]]) all.push(await go(h, l));
   const ok = all.filter(x => x != null).sort((a, c) => a - c);
   console.log(JSON.stringify({ median: ok[ok.length >> 1], max: ok[ok.length - 1], over100: ok.filter(x => x > 100).length, longTasks: await b.q("window.__lt.length"), longMs: await b.q("window.__lt.reduce((a, x) => a + x, 0)") }));
   if (process.env.FK_PROF) {

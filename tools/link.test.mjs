@@ -199,6 +199,28 @@ test("Sitz nur nach eigener Sicht, ohne Zugzeit: jede Partie endet (auch nach st
   assert.ok(lapses > 0, "kein stilles Fenster vorgekommen");
 });
 
+test("Reinwerfen/Rufen mitten in der Animation: der nächste Bot zählt ab Ende der Animation, nicht doppelt", () => {
+  let n = 0, worst = 0;
+  for (let i = 0; i < 140; i++) {
+    const cfg = buildConfig("grund", { house: { jumpIn: true }, players: players(4) });
+    const clock = fakeClock(), link = localLink({ cfg, seed: seed("busyact" + i), seat: 0, clock, times: { intro: 0, think: [500, 1000], jumpWait: 1700 } });
+    let end = null;
+    link.on(m => { if (end != null && m.t === "ev" && m.ev.length) { n++; worst = Math.max(worst, clock.now() - end); end = null; } });
+    link.start();
+    for (let k = 0; k < 60 && !link.final(); k++) {
+      link.busy(true); clock.advance(3000);
+      const j = link.view().legal.find(a => ["jump", "call", "catch"].includes(a.t)), hit = j && link.send(j);
+      if (hit) clock.advance(1000);
+      link.busy(false);
+      const s = link.peek(), a = s.pend ? s.pend.p : s.cur;
+      if (hit && a !== 0 && !s.lastOpen && !s.finished) end = clock.now();
+      if (a === 0 && !s.lastOpen) { const l = link.view().legal.find(x => !["call", "jump"].includes(x.t)); if (l) link.send(l); } else clock.advance(6000);
+    }
+    link.close();
+  }
+  assert.ok(n > 20, "zu wenige Fälle: " + n); assert.ok(worst <= 1701, "Bot stand " + Math.round(worst) + " ms still");
+});
+
 test("Älterer Stand ohne Uhrbeginn (clockStart null, Startkarte liegt): Uhr läuft ab dem Fortsetzen", () => {
   const cfg = buildConfig("grund", { players: players(4), matchTime: 180 });
   const clock = fakeClock(), a = localLink({ cfg, seed: seed("legacy"), seat: 0, turnTime: 10, clock, times: { intro: 0 } });

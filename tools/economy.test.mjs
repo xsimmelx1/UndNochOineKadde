@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { settle, LADDERS, fee, maxLoss, newWallet, claimSupply, supplyState, claimDaily, dailyState, START_CHIPS, COMEBACK, comebackOpen, PRACTICE, practiceState, claimPractice } from "../site/engine/economy.js";
+import { settle, LADDERS, fee, maxLoss, newWallet, LOAN, loanOpen, takeLoan, repay, payDebt, rankOf, canEnter, claimDaily, dailyState, START_CHIPS, COMEBACK, comebackOpen, PRACTICE, practiceState, claimPractice } from "../site/engine/economy.js";
 import { levelOf, expNeed, expFor, recordGame, newStats, checkAchievements, ACHIEVEMENTS, newTourney, tourneyResult, tourneyPrize } from "../site/engine/progress.js";
 
 const T1 = LADDERS.grund[1], T20 = LADDERS.grund[3];
@@ -51,15 +51,22 @@ test("Übungstisch ×0: keine Chips bewegt", () => {
   assert.deepEqual(r.delta, [0, 0, 0, 0]);
 });
 
-test("Nachschub: unter 300 → +300, höchstens 2× in 24 h", () => {
-  const w = newWallet(); w.chips = 100;
-  const t0 = 1_000_000;
-  assert.equal(claimSupply(w, t0), 300); assert.equal(w.chips, 400);
-  assert.equal(claimSupply(w, t0 + 1), 0, "über 300 → nichts");
-  w.chips = 0; assert.equal(claimSupply(w, t0 + 2), 300);
-  w.chips = 0; assert.equal(claimSupply(w, t0 + 3), 0, "drittes Mal gesperrt");
-  assert.ok(supplyState(w, t0 + 3).nextAt > t0);
-  assert.equal(claimSupply(w, t0 + 24 * 3600 * 1000 + 1), 300);
+test("Kredithai: nur unter 100 Chips, nur einer, ein Viertel jedes Gewinns, sperrt Shop und hohe Tische", () => {
+  const w = newWallet(); w.chips = 100; assert.equal(takeLoan(w), 0, "100 Chips reichen für den kleinsten Tisch");
+  w.chips = 40; w.table = 500; assert.equal(takeLoan(w), 0, "Chips am Pokertisch zählen mit"); w.table = 0;
+  assert.equal(takeLoan(w), LOAN.amount); assert.equal(w.chips, 340); assert.equal(w.debt, LOAN.owe);
+  w.chips = 0; assert.equal(loanOpen(w), false); assert.equal(takeLoan(w), 0, "kein zweiter Kredit");
+  w.chips = 5000; assert.equal(canEnter(w, LADDERS.grund[2]), true); assert.equal(canEnter(w, LADDERS.grund[3]), false, "×20 gesperrt");
+  assert.equal(repay(w, -80), 0); assert.equal(repay(w, 0), 0);
+  assert.equal(repay(w, 200), 50); assert.equal(w.chips, 4950); assert.equal(w.debt, LOAN.owe - 50);
+  assert.equal(repay(w, 1e6), LOAN.owe - 50, "nie mehr als die Schuld"); assert.equal(w.debt, 0); assert.equal(canEnter(w, LADDERS.grund[3]), true);
+  const v = { chips: 150, debt: 400 }; assert.equal(payDebt(v), 150); assert.deepEqual(v, { chips: 0, debt: 250 });
+});
+
+test("Rang folgt dem Vermögen – nach oben und nach unten, Schulden zählen dagegen", () => {
+  const n = w => rankOf(w).name;
+  assert.equal(n({ chips: 340, debt: 400 }), "Abgebrannt"); assert.equal(n({ chips: 500 }), "Kleingeld"); assert.equal(n({ chips: 500, table: 600 }), "Zocker");
+  assert.equal(n({ chips: 1e6 }), "Casinoboss"); assert.equal(rankOf({ chips: 1e6 }).next, null); assert.equal(n({ chips: 0 }), "Abgebrannt");
 });
 
 test("Tagesbonus: einmal je Tag, Tag 7 = 300, kein Reset nach Pause", () => {
@@ -152,12 +159,12 @@ test("Trophäenstraße: Stufen einmalig, Medaillen", () => {
   assert.ok(ROAD.every((x, i) => !i || x.at > ROAD[i - 1].at));
 });
 
-test("Comeback-Tisch: nur unter 100, ×20 ohne Gebühr, Verlust höchstens das eigene Guthaben, Sieg bis 800", () => {
+test("Comeback-Tisch: nur unter 100, ×1 ohne Gebühr, Verlust höchstens das eigene Guthaben, Sieg bis 200", () => {
   assert.equal(comebackOpen({ chips: 99 }), true); assert.equal(comebackOpen({ chips: 100 }), false);
   assert.equal(maxLoss(COMEBACK), COMEBACK.entry);                   // keine Gebühr
-  // Sieg mit 40 Chips: Bots auf 3 und 4 zahlen je bis zum Deckel 400
+  // Sieg mit 40 Chips: Bots auf 3 und 4 zahlen je bis zum Deckel 100
   const win = settle({ ranking: [0, 1, 2, 3], points: [0, 30, 200, 300], table: COMEBACK, balances: [40, Infinity, Infinity, Infinity] });
-  assert.equal(win.fee[0], 0); assert.ok(win.delta[0] >= 400 && win.delta[0] <= 800, "Sieg: " + win.delta[0]);
+  assert.equal(win.fee[0], 0); assert.ok(win.delta[0] >= 100 && win.delta[0] <= 200, "Sieg: " + win.delta[0]);
   // Letzter mit 40 Chips: verliert genau die 40, nicht mehr
   const lose = settle({ ranking: [1, 2, 3, 0], points: [300, 0, 30, 50], table: COMEBACK, balances: [40, Infinity, Infinity, Infinity] });
   assert.equal(lose.delta[0], -40); assert.equal(lose.broke[0], true);

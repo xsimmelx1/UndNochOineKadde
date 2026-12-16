@@ -1,5 +1,5 @@
 // Spielstand lokal im Gerät (localStorage). Kein Konto, kein Server, keine Datenübertragung.
-import { newWallet, LADDERS, QUICK_STAKES } from "../engine/economy.js";
+import { newWallet, LADDERS, QUICK_STAKES, LOAN, worth } from "../engine/economy.js";
 import { newStats, TOURNEY, newTrophies, ROAD } from "../engine/progress.js";
 import { MODES, SPECIALS, HOUSE_RULES } from "../engine/modes.js";
 import { newGame, apply } from "../engine/game.js";
@@ -71,7 +71,7 @@ function migrate(p) {
   if (!obj(p, null) || !obj(p.wallet, null)) return null;
   const f = freshProfile(), now = Date.now();
   const w = p.wallet;
-  const wallet = { chips: int(w.chips, f.wallet.chips), supplies: arr(w.supplies).filter(t => typeof t === "number" && Number.isFinite(t) && t <= now + 60_000).slice(-10),
+  const wallet = { chips: int(w.chips, f.wallet.chips), debt: int(w.debt, 0, 0, LOAN.owe), peak: int(w.peak, int(w.chips)),
     dailyLast: typeof w.dailyLast === "string" ? w.dailyLast.slice(0, 12) : null, dailyCount: int(w.dailyCount),
     practiceDay: typeof w.practiceDay === "string" ? w.practiceDay.slice(0, 12) : null, practiceN: int(w.practiceN, 0, 0, 99) };
   const s0 = obj(p.stats, {}), stats = newStats();
@@ -192,6 +192,7 @@ function cleanRunning(r) {
     names: Array.from({ length: n }, (_, i) => str(arr(r.names)[i], i ? "Bot" : "Du", 16)), levels: Array.from({ length: n }, (_, i) => str(arr(r.levels)[i], "mittel", 12)) };
 }
 export function save() {
+  if (mem?.wallet) mem.wallet.peak = Math.max(mem.wallet.peak || 0, worth(mem.wallet));   // Rekord (Kasse)
   try { localStorage.setItem(KEY, JSON.stringify(mem)); return true; } catch { return false; }
 }
 export function exportJson() { return JSON.stringify({ app: "farbkaskade", exported: new Date().toISOString(), profile: mem }, null, 1); }

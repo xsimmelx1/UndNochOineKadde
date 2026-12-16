@@ -6,7 +6,7 @@
 //   rewardGame(P, ctx, r, { daily })   Trophäen (+ Straße), Wochenaufgaben, Modus-Sterne, Erfolge, Freischaltungen
 // ctx: { s: Endstand (null = online verlassen, ohne Endstand), me: eigener Platz, t: Tisch { m, entry, … },
 //        mode, levels: Bot-Stufe je Platz (Mensch: null), balances: Guthaben je Platz für settle (bei s), left: verlassen }
-import { settle, maxLoss } from "./economy.js";
+import { settle, maxLoss, repay, rankOf } from "./economy.js";
 import { levelOf, expFor, recordGame, checkAchievements, applyTrophies, UNLOCKS } from "./progress.js";
 import { rateGame } from "./skill.js";
 import { progressQuests } from "./quests.js";
@@ -19,7 +19,7 @@ import { MODES } from "./modes.js";
 const opponents = (s, me, n, teams) => [...Array(n).keys()].filter(q => q !== me && !(teams && s && team(s, q) === team(s, me)));
 
 export function scoreGame(P, { s = null, me = 0, t, mode, levels = [], balances = null, left = false }) {
-  const cosBefore = unlockedSet(P), before = P.wallet.chips, Lb = levelOf(P.exp).level;
+  const cosBefore = unlockedSet(P), before = P.wallet.chips, rank0 = rankOf(P.wallet).i, Lb = levelOf(P.exp).level;
   const n = s ? s.hands.length : MODES[mode]?.teams ? 4 : levels.length || 4;
   const teams = s ? !!s.cfg.teams : !!MODES[mode]?.teams;
   // aufgegeben/verlassen (wer als Ausgeschiedener „aufgibt“, hat seine Partie schon beendet)
@@ -30,6 +30,7 @@ export function scoreGame(P, { s = null, me = 0, t, mode, levels = [], balances 
     delta = st.delta[me]; fee0 = st.fee[me];
   } else delta = -Math.min(maxLoss(t), before);                   // ohne Endstand: Höchstverlust (wie Aufgeben)
   P.wallet.chips = Math.max(0, before + delta);
+  const repaid = repay(P.wallet, delta);                          // der Kredithai behält seinen Anteil vom Gewinn
   const place = s ? s.ranking.indexOf(me) : n - 1;
   const teamWon = teams ? (s ? s.winTeam === team(s, me) : false) : null;
   // Aufgeben bringt keine Erfahrung; ohne Einsatz zählt eine aufgegebene Partie gar nicht (kein Erfolge-Sammeln durch Aufgeben)
@@ -47,7 +48,7 @@ export function scoreGame(P, { s = null, me = 0, t, mode, levels = [], balances 
     const res = opponents(s, me, n, teams).filter(q => levels[q]).map(q => ({ level: levels[q], score: teams ? (teamWon ? 1 : 0) : place < s.ranking.indexOf(q) ? 1 : 0 }));
     if (res.length) { const nx = rateGame(P.skill, res); skill = { r: nx.r, delta: nx.delta }; P.skill = { r: nx.r, n: nx.n, hist: nx.hist }; }
   }
-  return { s, me, st, delta, before, Lb, cosBefore, gain, place, n, teams, teamWon, won, count, quit, skill, ms };
+  return { s, me, st, delta, repaid, rank0, before, Lb, cosBefore, gain, place, n, teams, teamWon, won, count, quit, skill, ms };
 }
 
 export function rewardGame(P, { t, mode, levels = [] }, r, { daily = false } = {}) {
@@ -74,7 +75,7 @@ export function rewardGame(P, { t, mode, levels = [] }, r, { daily = false } = {
   const achs = checkAchievements(P);
   for (const a of achs) P.wallet.chips += a.reward;
   const h = P.stats.history.at(-1); if (count && h) h.chips = P.wallet.chips;   // Verlauf mit dem Stand nach Belohnungen
-  const La = levelOf(P.exp).level;
+  const La = levelOf(P.exp).level, rk = rankOf(P.wallet), rank = rk.i !== r.rank0 ? { up: rk.i > r.rank0, name: rk.name } : null;   // Rang nach Vermögen
   const unlocks = UNLOCKS.filter(u => u.level > r.Lb && u.level <= La);
-  return Object.assign(r, { wonGame, tro, quests, star, cos, achs, La, unlocks });
+  return Object.assign(r, { wonGame, tro, quests, star, cos, achs, La, unlocks, rank });
 }

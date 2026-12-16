@@ -7,7 +7,7 @@ import { MODES } from "../engine/modes.js";
 import { handPoints, team } from "../engine/game.js";
 import { randomHex } from "../engine/rng.js";
 import { faceSeed, lookOf } from "../engine/cosmetics.js";
-import { QUICK_TABLES, QUICK_MODES as QUICK_KEYS, maxLoss, settle } from "../engine/economy.js";
+import { QUICK_TABLES, QUICK_MODES as QUICK_KEYS, maxLoss, settle, canEnter } from "../engine/economy.js";
 import { faceSvg } from "./avatar.js";
 import { createRoomOnServer, connectRoom, findMatch } from "../engine/remote.js";
 import { startTable, stopTable, rulesHtml, tableState } from "./table.js";
@@ -149,7 +149,7 @@ function page(ui) {
 }
 
 // Einsatz-Stufe wählbar? (Level und Guthaben wie an den Tischen offline)
-const stakeOk = (ui, t) => ui.level() >= t.level && ui.P.wallet.chips >= t.entry;
+const stakeOk = (ui, t) => ui.level() >= t.level && canEnter(ui.P.wallet, t);
 
 function startPage(ui) {
   const { esc } = ui, sv = saved(), m = MODES[form.mode];

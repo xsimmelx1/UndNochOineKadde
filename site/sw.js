@@ -1,20 +1,22 @@
-// Offline-Betrieb: Netz zuerst (damit Updates sofort ankommen), Cache als Rückfall ohne Verbindung.
+// Offline-Betrieb und schneller Start: Beim Öffnen wird nur die Seite selbst (index.html) im Netz geholt. Trägt sie dieselbe
+// Fassung (fk-version) wie dieser Speicher, kommen alle übrigen Dateien sofort aus dem Speicher – sonst aus dem Netz. So kommen
+// Updates weiter sofort an, ohne bei jedem Start über 50 Dateien einzeln nachzufragen. Ohne Verbindung: alles aus dem Speicher.
 // Beim Installieren wird alles frisch vom Server geholt (nicht aus dem HTTP-Cache), damit kein alter Stand eingefroren wird.
-const V = "fk-0.44.0";
+const V = "fk-0.45.0";
 const FACES = "fk-faces-2";                    // gespeicherte Kartenbilder (wie in ui/scene3d.js)
 // three.js liegt in einem eigenen Cache, der nur mit einer neuen three.js-Version wechselt – sonst lüde jedes
 // App-Update die Bibliothek neu. Neue three.js-Version → Namen ändern.
 // three.min.js: nur die genutzten Teile, verkleinert (590 KB statt 2,1 MB; gepackt 148 statt 419 KB) – Bau siehe vendor/three/BAU.txt
 const THREE_C = "fk-three-r187-min";
 const THREE_FILES = ["vendor/three/three.min.js", "vendor/three/LICENSE.txt"];
-const FILES = ["./", "index.html", "manifest.webmanifest", "ui/style.css", "ui/poker.css", "ui/app.js", "ui/shell.js", "ui/home.js", "ui/poker.js", "ui/pokerart.js", "ui/puzzles.js", "ui/meta.js", "ui/pages.js", "ui/settings.js", "ui/table.js", "ui/tableview.js", "ui/tablegl.js", "ui/tablechat.js", "ui/tableanim.js", "ui/online.js", "ui/cardart.js", "ui/fx.js", "ui/sound.js", "ui/soundpacks.js", "ui/i18n.js", "ui/lang/en.js", "ui/recorder.js", "ui/store.js", "ui/modal.js", "ui/avatar.js", "ui/scene3d.js",
+const FILES = ["./", "index.html", "manifest.webmanifest", "ui/style.css", "ui/poker.css", "ui/app.js", "ui/shell.js", "ui/home.js", "ui/poker.js", "ui/pokerart.js", "ui/gauner.js", "ui/kasse.js", "ui/pokerscene.js", "ui/pokerrooms.js", "assets/poker/hof.webp", "assets/poker/keller.webp", "assets/poker/casino.webp", "ui/puzzles.js", "ui/meta.js", "ui/pages.js", "ui/settings.js", "ui/table.js", "ui/tableview.js", "ui/tablegl.js", "ui/tablechat.js", "ui/tableanim.js", "ui/online.js", "ui/cardart.js", "ui/fx.js", "ui/sound.js", "ui/soundpacks.js", "ui/i18n.js", "ui/lang/en.js", "ui/recorder.js", "ui/store.js", "ui/modal.js", "ui/avatar.js", "ui/scene3d.js",
   "engine/game.js", "engine/cards.js", "engine/rng.js", "engine/bots.js", "engine/modes.js", "engine/economy.js", "engine/progress.js", "engine/skill.js", "engine/daily.js", "engine/puzzle.js", "engine/quests.js", "engine/review.js", "engine/cosmetics.js", "engine/room.js", "engine/net.js", "engine/link.js", "engine/client.js", "engine/remote.js", "engine/result.js", "engine/poker.js", "engine/pokerbots.js", "engine/pokerseat.js",
   "assets/fonts/fredoka-latin.woff2", "assets/fonts/fredoka-latin-ext.woff2", "assets/icon.svg", "assets/icon-192.png", "assets/icon-512.png", "assets/icon-maskable-512.png",
   "assets/LIZENZEN.txt", "assets/fonts/OFL.txt",
   ...["card1", "card2", "card3", "slide1", "slide2", "slide3", "slide4", "shove", "riffle", "chip1", "chip2", "chip3", "clock"].map(n => `assets/sfx/${n}.mp3`)];
 self.addEventListener("install", e => {
   e.waitUntil(Promise.all([
-    caches.open(V).then(c => c.addAll(FILES.map(f => new Request(f, { cache: "reload" })))),
+    caches.open(V).then(async c => { await c.addAll(FILES.map(f => new Request(f, { cache: "reload" }))); await c.put("__zeit", new Response(String(Date.now()))); }),
     caches.open(THREE_C).then(async c => { const miss = []; for (const f of THREE_FILES) if (!(await c.match(f))) miss.push(f); await c.addAll(miss); }),
   ]).then(() => self.skipWaiting()));
 });
@@ -23,6 +25,17 @@ self.addEventListener("activate", e => {
 });
 // Seiten, die aus dem Cache geladen wurden (langsames Netz/offline): ihre Dateien auch aus dem Cache – ein Stand je Seite
 const fromCache = new Set();
+// Kurz nach einer Veröffentlichung kann ein Zwischenserver einzelne Dateien noch alt ausliefern. Darum wird der Speicher
+// frühestens 15 Minuten nach dem Einrichten einmal im Hintergrund komplett nachgeprüft – danach nie wieder für diese Fassung.
+async function recheck() {
+  const c = await caches.open(V); if (await c.match("__ok")) return;
+  const t = +(await (await c.match("__zeit"))?.text() || 0); if (Date.now() - t < 15 * 60e3) return;
+  await new Promise(r => setTimeout(r, 6000));                       // der Start geht vor
+  const got = await Promise.all(FILES.map(async f => [f, await fetch(new Request(f, { cache: "no-cache" }))]));
+  if (!got.every(x => x[1].ok) || !(await (await fetch("sw.js", { cache: "no-cache" })).text()).includes(`"${V}"`)) return;   // inzwischen gibt es eine neuere Fassung
+  for (const [f, r] of got) await c.put(f, r);
+  await c.put("__ok", new Response("1"));
+}
 self.addEventListener("fetch", e => {
   if (e.request.method !== "GET" || new URL(e.request.url).origin !== location.origin) return;
   // three.js: aus dem eigenen Cache (ändert sich nur mit dem Cache-Namen)
@@ -40,10 +53,14 @@ self.addEventListener("fetch", e => {
     // Programmteile nie einzeln mischen: kam die Seite aus dem Cache, kommen auch ihre Skripte daher; sonst warten sie
     // länger aufs Netz (alt und neu gemischt hieße: fehlender Export → weißer Bildschirm).
     const nav = e.request.mode === "navigate", script = e.request.destination === "script";
-    const cached = () => caches.match(e.request, { ignoreSearch: true });
+    const cached = async () => (await (await caches.open(V)).match(e.request, { ignoreSearch: true })) || caches.match(e.request, { ignoreSearch: true });
     if (!nav && fromCache.has(e.clientId)) { const hit = await cached(); if (hit) return hit; }
     const net = fetch(e.request, { cache: "no-cache" }).then(async res => {
-      if (res.ok) { const c = await caches.open(V); c.put(e.request, res.clone()); return res; }
+      if (res.ok) {
+        const c = await caches.open(V);
+        if (nav && e.resultingClientId && (await res.clone().text()).includes(`content="${V}"`)) { fromCache.add(e.resultingClientId); try { e.waitUntil(recheck().catch(() => { })); } catch { /* Antwort kam schon aus dem Speicher */ } }
+        c.put(e.request, res.clone()); return res;
+      }
       const hit = await cached(); if (hit && nav && e.resultingClientId) fromCache.add(e.resultingClientId);
       return hit || res;
     });

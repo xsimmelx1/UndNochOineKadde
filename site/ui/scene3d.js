@@ -30,7 +30,7 @@ async function svgToCanvas(svg, w = 384, h = 576) {
     img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(s);
   });
 }
-function canvasTex(canvas, renderer) {
+export function canvasTex(canvas, renderer) {
   const t = new THREE.CanvasTexture(canvas);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = renderer.capabilities.getMaxAnisotropy();
@@ -57,7 +57,7 @@ const matSig = m => {
   }
   return out;
 };
-function bake(roots, into) {
+export function bake(roots, into) {
   into.updateMatrixWorld(true);
   const inv = new THREE.Matrix4().copy(into.matrixWorld).invert(), buckets = new Map(), m4 = new THREE.Matrix4(), sigs = new Map();
   for (const root of roots) {
@@ -124,15 +124,15 @@ function storeFace(key, c) {
   if (faceWorker) { createImageBitmap(c).then(bm => faceWorker.postMessage({ key: new URL(key, location.href).href, bm, store: FACES }, [bm])).catch(() => { }); return; }
   (window.requestIdleCallback || (f => setTimeout(f, 3000)))(() => { try { c.toBlob(b => { if (b) caches.open(FACES).then(cs => cs.put(key, new Response(b, { headers: { "content-type": "image/png" } }))).catch(() => { }); }, "image/png"); } catch { } });
 }
-async function faceCanvas(svg) {
-  const key = `faces/${hashStr(svg)}.png`;
+export async function faceCanvas(svg, w = 384, h = 576) {
+  const key = `faces/${hashStr(svg)}${w === 384 ? "" : "-" + w}.png`;
   if (faceCache.has(key)) return faceCache.get(key);
   const p = (async () => {
     try {
       const r = await (await caches.open(FACES)).match(key);
       if (r) { const bm = await createImageBitmap(await r.blob()); const c = document.createElement("canvas"); c.width = bm.width; c.height = bm.height; c.getContext("2d").drawImage(bm, 0, 0); bm.close?.(); return c; }
     } catch { /* kein Cache-Speicher (z. B. privat) – dann eben rastern */ }
-    const c = await svgToCanvas(svg);
+    const c = await svgToCanvas(svg, w, h);
     storeFace(key, c);
     return c;
   })();
@@ -142,7 +142,7 @@ async function faceCanvas(svg) {
 // Texturen sind für alle Szenen dieselben, auf der Grafikkarte liegen sie aber je Renderer (neue Szene nach Kulissenwechsel):
 // merken, welcher Renderer welches Bild schon hat – sonst lud die neue Szene jedes Bild erst mitten im Flug hoch (Ruckler)
 const uploaded = new WeakMap();
-function upload(t, renderer) { let s = uploaded.get(t); if (!s) uploaded.set(t, s = new WeakSet()); if (!s.has(renderer)) { renderer.initTexture(t); s.add(renderer); } }
+export function upload(t, renderer) { let s = uploaded.get(t); if (!s) uploaded.set(t, s = new WeakSet()); if (!s.has(renderer)) { renderer.initTexture(t); s.add(renderer); } }
 const hasUpload = (t, renderer) => !!uploaded.get(t)?.has(renderer);
 async function cardTex(key, svg, renderer) {
   if (!texCache.has(key)) {
@@ -156,9 +156,11 @@ async function cardTex(key, svg, renderer) {
 // der Browser im Leerlauf. Vorher wurde ein Schritt spätestens nach 1,5–2 s erzwungen – mitten ins Tippen (Menü ruckelte).
 let lastInput = 0;
 if (typeof window !== "undefined") for (const t of ["pointerdown", "keydown", "wheel", "touchstart"]) addEventListener(t, () => { lastInput = performance.now(); }, { capture: true, passive: true });
-const quiet = (hurry = () => false) => new Promise(res => {
+export const quiet = (hurry = () => false) => new Promise(res => {
   const ric = window.requestIdleCallback || (f => setTimeout(f, 50));
-  const step = () => { if (hurry()) return res(); const wait = lastInput + 1200 - performance.now(); if (wait > 0) return setTimeout(step, wait + 20); ric(() => (performance.now() - lastInput < 1200 && !hurry() ? step() : res())); };
+  const step = () => { if (hurry()) return res();
+    if (document.querySelector(".pk")) return addEventListener("hashchange", () => setTimeout(step, 600), { once: true });   // am Pokertisch nie im Hintergrund bauen
+    const wait = lastInput + 1200 - performance.now(); if (wait > 0) return setTimeout(step, wait + 20); ric(() => (performance.now() - lastInput < 1200 && !hurry() ? step() : res())); };
   step();
 });
 // Vorrat anlegen, solange nichts läuft (Lobby): je Karte ein Bild, dazwischen Ruhe abwarten. Bereits gespeicherte kosten fast nichts.
@@ -173,16 +175,26 @@ export async function warmFaces(cards, busy = () => false) {
 }
 
 // Holzplatte (Bretter mit Maserung), Filz, Rasen, Boden – alles zur Laufzeit gezeichnet
-function paint(w, h, fn) { const c = document.createElement("canvas"); c.width = w; c.height = h; fn(c.getContext("2d"), w, h); return c; }
-const rnd = (s => () => (s = (s * 16807) % 2147483647) / 2147483647)(7);
-function noise(g, w, h, n, a, col) { for (let i = 0; i < n; i++) { g.fillStyle = col(rnd()); g.globalAlpha = a * rnd(); g.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 2, 1 + rnd() * 2); } g.globalAlpha = 1; }
+export function paint(w, h, fn) { const c = document.createElement("canvas"); c.width = w; c.height = h; fn(c.getContext("2d"), w, h); return c; }
+export const rnd = (s => () => (s = (s * 16807) % 2147483647) / 2147483647)(7);
+// Große Flächen: ein Viertel zeichnen und viermal gespiegelt auflegen (¼ der Arbeit; bei 1–3 Pixel großen Punkten nicht zu sehen).
+// Die übersprungenen Zufallszahlen werden trotzdem gezogen – alles, was danach gezeichnet wird, bleibt, wie es war.
+export function noise(g, w, h, n, a, col) {
+  if (n >= 20000 && w >= 1024) {
+    const t = paint(w / 2, h / 2, q => dots(q, w / 2, h / 2, n >> 2, a, col)); for (let i = (n - (n >> 2)) * 6; i > 0; i--) rnd();
+    for (const sx of [1, -1]) for (const sy of [1, -1]) { g.save(); g.translate(sx < 0 ? w : 0, sy < 0 ? h : 0); g.scale(sx, sy); g.drawImage(t, 0, 0); g.restore(); }
+    return;
+  }
+  dots(g, w, h, n, a, col);
+}
+function dots(g, w, h, n, a, col) { for (let i = 0; i < n; i++) { g.fillStyle = col(rnd()); g.globalAlpha = a * rnd(); g.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 2, 1 + rnd() * 2); } g.globalAlpha = 1; }
 // Filz: viele kurze, ungeordnete Fasern in hell und dunkel
-function felt(g, w, h, hi, lo) {
+export function felt(g, w, h, hi, lo) {
   g.lineWidth = 1; g.lineCap = "round";
   for (let k = 0; k < 14000; k++) { const x = rnd() * w, y = rnd() * h, a = rnd() * 7, l = 2 + rnd() * 4;
     g.strokeStyle = k % 2 ? hi : lo; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke(); }
 }
-const SURF = {
+export const SURF = {
   wiese: () => paint(1024, 1024, (g, w, h) => {
     const planks = 11, pw = w / planks;
     for (let i = 0; i < planks; i++) {
@@ -219,7 +231,7 @@ const SURF = {
     felt(g, w, h, "rgba(190,255,215,.09)", "rgba(0,30,12,.12)");
   }),
 };
-const GROUND = {
+export const GROUND = {
   wiese: () => paint(512, 512, (g, w, h) => { g.fillStyle = "#4f9e43"; g.fillRect(0, 0, w, h); noise(g, w, h, 30000, .35, v => v > .6 ? "#7cc760" : v > .3 ? "#3b8434" : "#2f6e2a"); }),
   arena: () => paint(512, 512, (g, w, h) => { g.fillStyle = "#24202e"; g.fillRect(0, 0, w, h); noise(g, w, h, 20000, .2, v => v > .5 ? "#3a3448" : "#14111b"); }),
   nacht: () => paint(512, 512, (g, w, h) => { g.fillStyle = "#3a2a20"; g.fillRect(0, 0, w, h); for (let y = 0; y < h; y += 64) { g.fillStyle = "rgba(0,0,0,.35)"; g.fillRect(0, y, w, 3); } noise(g, w, h, 20000, .15, v => v > .5 ? "#5a4030" : "#1c120c"); }),
@@ -264,17 +276,17 @@ const cardUV = {                                   // Bild genau einmal über di
   generateSideWallUV: () => [0, 1, 2, 3].map(() => new THREE.Vector2()),
 };
 const cardGeo = new THREE.ExtrudeGeometry(cardShape, { depth: CT, bevelEnabled: false, curveSegments: 4, UVGenerator: cardUV }).translate(0, 0, -CT / 2);
-const edgeMat = new THREE.MeshStandardMaterial({ color: 0xf2efe8, roughness: .6 });
+export const edgeMat = new THREE.MeshStandardMaterial({ color: 0xf2efe8, roughness: .6 });
 // Karte mit zwei verschiedenen Seiten (Bild oben, Rückseite unten) für Flüge, bei denen sie sich umdreht:
 // die Deckflächen liegen in einer Gruppe, erst die untere, dann die obere – hier auf Material 2 und 0 aufgeteilt
-const card2Geo = (() => { const g = cardGeo.clone(), [lid, ...rest] = cardGeo.groups, h = lid.count / 2; g.clearGroups();
+export const card2Geo = (() => { const g = cardGeo.clone(), [lid, ...rest] = cardGeo.groups, h = lid.count / 2; g.clearGroups();
   g.addGroup(lid.start, h, 2); g.addGroup(lid.start + h, h, 0); rest.forEach(r => g.addGroup(r.start, r.count, r.materialIndex)); return g; })();
 const cardMats = new Map();
 function cardMat(map) {
   if (!cardMats.has(map)) cardMats.set(map, new THREE.MeshPhysicalMaterial({ map, alphaTest: .5, roughness: .55, metalness: 0, clearcoat: .2, clearcoatRoughness: .4, envMapIntensity: .35 }));
   return cardMats.get(map);
 }
-function cardMesh(face) {
+export function cardMesh(face) {
   const g = new THREE.Group(), m = new THREE.Mesh(cardGeo, [cardMat(face), edgeMat]);
   m.castShadow = m.receiveShadow = true; g.add(m);
   return g;
@@ -283,7 +295,7 @@ function cardMesh(face) {
 // Weiche Normalen für nicht indizierte Geometrie (ExtrudeGeometry): Ecken an gleicher Stelle teilen sich eine Normale,
 // sonst wirken Rundungen gestuft (jede Fase hart schattiert)
 function smoothNormals(geo) {
-  const p = geo.attributes.position, acc = new Map(), key = i => `${Math.round(p.getX(i) * 1e3)},${Math.round(p.getY(i) * 1e3)},${Math.round(p.getZ(i) * 1e3)}`;
+  const p = geo.attributes.position, acc = new Map(), key = i => (Math.round(p.getX(i) * 1e3) * 65536 + Math.round(p.getY(i) * 1e3)) * 65536 + Math.round(p.getZ(i) * 1e3);   // eine Zahl statt Text: vielfach schneller
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
   for (let i = 0; i + 2 < p.count; i += 3) {
     a.fromBufferAttribute(p, i); b.fromBufferAttribute(p, i + 1); c.fromBufferAttribute(p, i + 2);
@@ -296,7 +308,7 @@ function smoothNormals(geo) {
   return geo;
 }
 // Kissen: Kugel zu einem gewölbten Polster verformt (je Achse eigene „Eckigkeit“: klein = kastig, 1 = rund)
-function pillow(w, h, d, mat, ex = .3, ey = .3, ez = .75) {
+export function pillow(w, h, d, mat, ex = .3, ey = .3, ez = .75) {
   const g = new THREE.SphereGeometry(1, 48, 32), p = g.attributes.position, f = (v, k) => Math.sign(v) * Math.pow(Math.abs(v), k);
   for (let i = 0; i < p.count; i++) p.setXYZ(i, f(p.getX(i), ex) * w / 2, f(p.getY(i), ey) * h / 2, f(p.getZ(i), ez) * d / 2);
   g.computeVertexNormals();
@@ -305,7 +317,7 @@ function pillow(w, h, d, mat, ex = .3, ey = .3, ez = .75) {
 
 // Kontaktschatten: weicher dunkler Fleck auf dem Boden unter Möbeln (statt teurer Umgebungsverdeckung)
 let blobTex = null, edgeShadeTex = null;
-function contact(parent, x, y, z, w, d, op = .5) {
+export function contact(parent, x, y, z, w, d, op = .5) {
   if (!blobTex) {
     blobTex = new THREE.CanvasTexture(paint(128, 128, (g, s) => { const r = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
       r.addColorStop(0, "rgba(0,0,0,1)"); r.addColorStop(.45, "rgba(0,0,0,.75)"); r.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = r; g.fillRect(0, 0, s, s); }));
@@ -314,20 +326,24 @@ function contact(parent, x, y, z, w, d, op = .5) {
   m.rotation.x = -Math.PI / 2; m.position.set(x, y, z); m.renderOrder = 1; parent.add(m); return m;
 }
 // senkrechter Verlauf (unten dunkel → oben klar) für Ecken zwischen Wand und Boden bzw. Abdunklung nach oben
-function shade(parent, w, h, op, flip) {
+export function shade(parent, w, h, op, flip) {
   if (!edgeShadeTex) edgeShadeTex = new THREE.CanvasTexture(paint(4, 128, (g, w2, h2) => { const l = g.createLinearGradient(0, h2, 0, 0); l.addColorStop(0, "rgba(0,0,0,1)"); l.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = l; g.fillRect(0, 0, w2, h2); }));
   const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: edgeShadeTex, color: 0x000000, transparent: true, opacity: op, depthWrite: false }));
   if (flip) m.rotation.z = Math.PI; m.renderOrder = 1; parent.add(m); return m;
 }
 
 // Abgerundeter Quader (für Sessel, Kissen)
-function rbox(w, h, d, r, mat) {
+const boxGeo = new Map();                             // gleiche Maße → gleiche Form (allein 38 Wandpaneele): nur einmal rechnen
+export function rbox(w, h, d, r, mat) {
+  const k = `${w},${h},${d},${r}`; let geo = boxGeo.get(k); if (!geo) boxGeo.set(k, geo = rboxGeo(w, h, d, r));
+  const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.receiveShadow = true; return m;
+}
+function rboxGeo(w, h, d, r) {
   const s = new THREE.Shape(), x = -w / 2 + r, y = -h / 2 + r, iw = w - 2 * r, ih = h - 2 * r;
   s.moveTo(x, y - r); s.lineTo(x + iw, y - r); s.quadraticCurveTo(x + iw + r, y - r, x + iw + r, y); s.lineTo(x + iw + r, y + ih);
   s.quadraticCurveTo(x + iw + r, y + ih + r, x + iw, y + ih + r); s.lineTo(x, y + ih + r); s.quadraticCurveTo(x - r, y + ih + r, x - r, y + ih); s.lineTo(x - r, y); s.quadraticCurveTo(x - r, y - r, x, y - r);
   const geo = new THREE.ExtrudeGeometry(s, { depth: Math.max(0.01, d - 2 * r), bevelEnabled: true, bevelSize: r, bevelThickness: r, bevelSegments: 4, curveSegments: 6 });
-  geo.translate(0, 0, -(d - 2 * r) / 2); smoothNormals(geo);
-  const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.receiveShadow = true; return m;
+  geo.translate(0, 0, -(d - 2 * r) / 2); return smoothNormals(geo);
 }
 
 // Je Kulisse: Raumfarben (für die Spiegelungen), Sessel, Boden, Licht
@@ -339,7 +355,7 @@ const LOOK = {
 };
 
 // Spiegelungen: kleiner Ersatzraum mit hellen Lampenflächen als Umgebungskarte
-function makeEnv(renderer, L) {
+export function makeEnv(renderer, L) {
   const es = new THREE.Scene();
   es.add(new THREE.Mesh(new THREE.BoxGeometry(30, 16, 30), new THREE.MeshBasicMaterial({ color: L.wall, side: THREE.BackSide })));
   const fl = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), new THREE.MeshBasicMaterial({ color: L.floor })); fl.rotation.x = -Math.PI / 2; fl.position.y = -7.9; es.add(fl);
@@ -381,6 +397,47 @@ function emblem(canvas, theme) {
   return canvas;
 }
 
+// Clubsessel (eigenes Modell), Bezug und Füße je Kulisse
+export function clubChair({ velvet, velvetDark, footMat }) {
+  const c = new THREE.Group(), add = (m, x, y, z) => { m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; c.add(m); return m; };
+  // Füße
+  for (const [x, z] of [[-1.8, 1.4], [1.8, 1.4], [-1.8, -1.4], [1.8, -1.4]]) add(new THREE.Mesh(new THREE.CylinderGeometry(.13, .08, .4, 14), footMat), x, .2, z);
+  // Sockel mit dunklem Keder oben
+  add(rbox(4.5, 1.05, 3.7, .3, velvet), 0, .4 + .52, 0);
+  const welt = add(rbox(4.56, .12, 3.76, .06, velvetDark), 0, 1.45, 0);
+  // Sitzkissen (leicht nach vorn überstehend)
+  add(pillow(2.95, .72, 3.0, velvet, .28, .8, .28), 0, 1.8, .45);
+  // Rückenlehne: Bogen hinter dem Sitz, aus einem Ringsegment hochgezogen
+  const r1 = 1.62, r2 = 2.08, A = 1.25, sh = new THREE.Shape();
+  sh.absarc(0, 0, r2, Math.PI / 2 - A, Math.PI / 2 + A, false); sh.absarc(0, 0, r1, Math.PI / 2 + A, Math.PI / 2 - A, true);
+  const bg = new THREE.ExtrudeGeometry(sh, { depth: 2.75, bevelEnabled: true, bevelSize: .14, bevelThickness: .14, bevelSegments: 4, curveSegments: 40 });
+  bg.rotateX(-Math.PI / 2);
+  // Lehne fällt nach vorn zu den Armlehnen hin ab (Höhe je Winkel), statt seitlich flach abgeschnitten zu enden
+  const BH = 2.89, AH = 2.0, ease = x => x * x * (3 - 2 * x);
+  const topAt = th => BH - (BH - AH) * ease(Math.min(1, Math.max(0, (Math.abs(th) - .4) / (A - .4))));
+  const bp = bg.attributes.position;
+  for (let i = 0; i < bp.count; i++) { const x = bp.getX(i), z = bp.getZ(i), y = bp.getY(i); bp.setY(i, Math.max(0, y) * topAt(Math.atan2(x, -z)) / BH + Math.min(0, y)); }
+  smoothNormals(bg);
+  const back = new THREE.Group(); back.position.set(0, 1.4, .25); back.rotation.x = -.06; c.add(back);
+  const bm = new THREE.Mesh(bg, velvet); bm.castShadow = bm.receiveShadow = true; back.add(bm);
+  // Wulst oben entlang der Lehnenkante bis auf die Armlehnen
+  const rm = (r1 + r2) / 2, pts = [];
+  for (let i = 0; i <= 24; i++) { const th = -A + i / 24 * 2 * A; pts.push(new THREE.Vector3(Math.sin(th) * rm, topAt(th) - .05, -Math.cos(th) * rm)); }
+  const roll = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 64, .3, 14, false), velvet); roll.castShadow = true; back.add(roll);
+  for (const e of [pts[0], pts[24]]) { const cap = new THREE.Mesh(new THREE.SphereGeometry(.3, 14, 10), velvet); cap.position.copy(e); back.add(cap); }
+  // loses Rückenkissen, leicht nach hinten gelehnt
+  const cush = pillow(2.9, 2.15, .85, velvet, .3, .3, .8); cush.position.set(0, 1.5, -(r1 - .14) + .45); cush.rotation.x = -.12; back.add(cush);
+  // Rollarmlehnen: Wange + liegende Rolle, vorn mit Zierscheibe
+  for (const sx of [-1, 1]) {
+    add(rbox(.85, 1.5, 3.3, .3, velvet), sx * 1.85, 1.45 + .62, .1);
+    const arm = add(new THREE.Mesh(new THREE.CylinderGeometry(.56, .56, 3.5, 28), velvet), sx * 1.95, 2.95, .2); arm.rotation.x = Math.PI / 2;
+    const disc = add(new THREE.Mesh(new THREE.CylinderGeometry(.59, .59, .06, 28), velvetDark), sx * 1.95, 2.95, 1.96); disc.rotation.x = Math.PI / 2;
+    add(new THREE.Mesh(new THREE.SphereGeometry(.07, 10, 8), footMat), sx * 1.95, 2.95, 2.0);
+  }
+  contact(c, 0, .1, -.1, 5.6, 5, .6);
+  return c;
+}
+
 // ---------- Szene ----------
 // Plätze der Mitspieler mit Winkel (0 = gegenüber, negativ = links, positiv = rechts)
 export const SEAT_ANGLE = { top: 0, left: -60, right: 60, "top-left": -28, "top-right": 28 };
@@ -388,13 +445,15 @@ export const SEAT_ANGLE = { top: 0, left: -60, right: 60, "top-left": -28, "top-
 // Karten; vorher stand er rechts daneben wie eine Wand (Nutzer: „gegenüber mit komischer Hand“)
 // gegenüber: Fächer rechts neben dem Bild (das Bild liegt als HTML über der Szene und verdeckte Karten dahinter; links liegt der Ziehstapel)
 const SEAT_SHIFT = { top: 1.7, left: -1.2, right: 1.2, "top-left": 0, "top-right": 0 };
-const FLOOR = -4.8;                               // Boden liegt eine Tischhöhe tiefer
+export const FLOOR = -4.8;                               // Boden liegt eine Tischhöhe tiefer
 
 // Szene zwischen zwei Partien aufheben statt wegwerfen: Neubau kostet Texturen, Geometrie und vor allem das Übersetzen
 // aller Grafik-Programme (auf Handys Sekunden). Gleiches Thema, gleiche Matte, gleicher Kartenrücken → dieselbe Szene,
 // nur die partiebezogenen Teile (Fächer, Sessel, Ablage, Fächer-Auslage) werden beim Parken geleert.
-let parked = null, building = null, hurry = false;
+let parked = null, building = null, hurry = false, dropOther = null;
+export const onDropOther = f => { dropOther = f; };                    // am Handy nur eine große Szene im Grafikspeicher: der Pokertisch meldet sich hier an
 const sceneKey = opts => [opts.theme || "wiese", opts.mat || "none", BACK_KEY, JSON.stringify(opts.cam || {})].join("|");
+export async function dropParked() { while (building) { hurry = true; try { await building; } catch { } } hurry = false; if (parked) { parked.S._destroy(); parked = null; } }
 export async function createScene(host, opts = {}) {
   const key = sceneKey(opts);
   while (building) { hurry = true; try { await building; } catch { } }   // läuft gerade der Vorbau aus der Lobby: ohne Pausen fertig bauen, dann übernehmen
@@ -442,7 +501,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
   const DEBUG = (() => { try { return !!localStorage.getItem("fk:gldebug"); } catch { return false; } })();           // Fehlerprüfung würde auf jedes Programm warten (Sekunden beim Start)
   // Höchstens 2-fache Auflösung (Handys haben oft 3×: kaum sichtbar schärfer, aber über doppelt so viele Bildpunkte).
   // Fest 1,5 am Handy machte die Karten in der Tischmitte sichtbar unscharf; zu langsame Geräte senken selbst ab (watch).
-  const COARSE = !!window.matchMedia?.("(pointer: coarse)").matches;
+  const COARSE = !!window.matchMedia?.("(pointer: coarse)").matches; if (COARSE) dropOther?.();
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 1.05;
@@ -976,50 +1035,11 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
   const velvet = new THREE.MeshPhysicalMaterial({ map: velTex, bumpMap: velTex, bumpScale: .35, color: L.chair, roughness: .75, sheen: 1, sheenRoughness: .45, sheenColor: new THREE.Color(L.chair).lerp(new THREE.Color(0xffffff), .45) });
   const velvetDark = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(L.chair).multiplyScalar(.62), roughness: .8, sheen: .6, sheenRoughness: .5 });
   const footMat = new THREE.MeshStandardMaterial({ color: 0x4a2c18, roughness: .45 });
-  const btnGeo = new THREE.SphereGeometry(.07, 10, 8);
   const fanMats = [cardMat(backTex), edgeMat];                       // gemeinsames Material aller Gegner-Fächer
   // Sessel einmal zusammengefasst bauen, danach nur kopieren (Kopien teilen Form und Material)
   let chairP = null;
   const chairProto = () => { if (!chairP) { chairP = chair(); bake([chairP], chairP); } return chairP; };
-  function chair() {
-    const c = new THREE.Group(), add = (m, x, y, z) => { m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; c.add(m); return m; };
-    // Füße
-    for (const [x, z] of [[-1.8, 1.4], [1.8, 1.4], [-1.8, -1.4], [1.8, -1.4]]) add(new THREE.Mesh(new THREE.CylinderGeometry(.13, .08, .4, 14), footMat), x, .2, z);
-    // Sockel mit dunklem Keder oben
-    add(rbox(4.5, 1.05, 3.7, .3, velvet), 0, .4 + .52, 0);
-    const welt = add(rbox(4.56, .12, 3.76, .06, velvetDark), 0, 1.45, 0);
-    // Sitzkissen (leicht nach vorn überstehend)
-    add(pillow(2.95, .72, 3.0, velvet, .28, .8, .28), 0, 1.8, .45);
-    // Rückenlehne: Bogen hinter dem Sitz, aus einem Ringsegment hochgezogen
-    const r1 = 1.62, r2 = 2.08, A = 1.25, sh = new THREE.Shape();
-    sh.absarc(0, 0, r2, Math.PI / 2 - A, Math.PI / 2 + A, false); sh.absarc(0, 0, r1, Math.PI / 2 + A, Math.PI / 2 - A, true);
-    const bg = new THREE.ExtrudeGeometry(sh, { depth: 2.75, bevelEnabled: true, bevelSize: .14, bevelThickness: .14, bevelSegments: 4, curveSegments: 40 });
-    bg.rotateX(-Math.PI / 2);
-    // Lehne fällt nach vorn zu den Armlehnen hin ab (Höhe je Winkel), statt seitlich flach abgeschnitten zu enden
-    const BH = 2.89, AH = 2.0, ease = x => x * x * (3 - 2 * x);
-    const topAt = th => BH - (BH - AH) * ease(Math.min(1, Math.max(0, (Math.abs(th) - .4) / (A - .4))));
-    const bp = bg.attributes.position;
-    for (let i = 0; i < bp.count; i++) { const x = bp.getX(i), z = bp.getZ(i), y = bp.getY(i); bp.setY(i, Math.max(0, y) * topAt(Math.atan2(x, -z)) / BH + Math.min(0, y)); }
-    smoothNormals(bg);
-    const back = new THREE.Group(); back.position.set(0, 1.4, .25); back.rotation.x = -.06; c.add(back);
-    const bm = new THREE.Mesh(bg, velvet); bm.castShadow = bm.receiveShadow = true; back.add(bm);
-    // Wulst oben entlang der Lehnenkante bis auf die Armlehnen
-    const rm = (r1 + r2) / 2, pts = [];
-    for (let i = 0; i <= 24; i++) { const th = -A + i / 24 * 2 * A; pts.push(new THREE.Vector3(Math.sin(th) * rm, topAt(th) - .05, -Math.cos(th) * rm)); }
-    const roll = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 64, .3, 14, false), velvet); roll.castShadow = true; back.add(roll);
-    for (const e of [pts[0], pts[24]]) { const cap = new THREE.Mesh(new THREE.SphereGeometry(.3, 14, 10), velvet); cap.position.copy(e); back.add(cap); }
-    // loses Rückenkissen, leicht nach hinten gelehnt
-    const cush = pillow(2.9, 2.15, .85, velvet, .3, .3, .8); cush.position.set(0, 1.5, -(r1 - .14) + .45); cush.rotation.x = -.12; back.add(cush);
-    // Rollarmlehnen: Wange + liegende Rolle, vorn mit Zierscheibe
-    for (const sx of [-1, 1]) {
-      add(rbox(.85, 1.5, 3.3, .3, velvet), sx * 1.85, 1.45 + .62, .1);
-      const arm = add(new THREE.Mesh(new THREE.CylinderGeometry(.56, .56, 3.5, 28), velvet), sx * 1.95, 2.95, .2); arm.rotation.x = Math.PI / 2;
-      const disc = add(new THREE.Mesh(new THREE.CylinderGeometry(.59, .59, .06, 28), velvetDark), sx * 1.95, 2.95, 1.96); disc.rotation.x = Math.PI / 2;
-      add(new THREE.Mesh(btnGeo, footMat), sx * 1.95, 2.95, 2.0);
-    }
-    contact(c, 0, .1, -.1, 5.6, 5, .6);
-    return c;
-  }
+  const chair = () => clubChair({ velvet, velvetDark, footMat });
 
   // Mitspieler: Karten stehend vor dem Platz, leicht nach hinten gelehnt, zum Spieler gedreht (wir sehen die Rückseiten)
   const fans = new Map();                                            // je Platz: Kartenzahl im Fächer, Winkel, Karten im Anflug
@@ -1220,7 +1240,8 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
   // Fächer und Ziehstapel sind Instanzen MIT Schatten: genau diese Variante vorab (ohne castShadow entstünde das
   // Schatten-Programm erst beim Austeilen – ein Hänger von ~200 ms mitten im Mischen)
   const warmInst = new THREE.InstancedMesh(cardGeo, fanMats, 1); warmInst.castShadow = warmInst.receiveShadow = true;
-  warm.add(chair(), warmInst, cardMesh(backTex), wt, new THREE.Mesh(cardShadowGeo, cardShadowMat), flyCard(), new THREE.Mesh(card2Geo, [cardMat(backTex), edgeMat, cardMat(backTex)]),
+  // genau der zusammengefasste Sessel, der später am Tisch steht (eigene Grafik-Variante) – und so nur einmal gebaut
+  warm.add(chairProto().clone(), warmInst, cardMesh(backTex), wt, new THREE.Mesh(cardShadowGeo, cardShadowMat), flyCard(), new THREE.Mesh(card2Geo, [cardMat(backTex), edgeMat, cardMat(backTex)]),
     new THREE.Mesh(rippleGeo, new THREE.MeshBasicMaterial({ map: rippleTex, transparent: true, depthWrite: false, toneMapped: false })));
   warm.position.set(0, -50, 0); scene.add(warm);
   await pause(); try { await renderer.compileAsync(scene, camera); } catch { } await pause();

@@ -24,6 +24,12 @@ for (const f of walk(root).filter(f => f.endsWith(".js") && !f.includes("vendor"
   for (const f of app) if (!listed.has(f)) { bad++; console.log("sw.js: fehlt in der Offline-Liste: " + f); }
   for (const f of listed) { try { statSync(join(root, f)); } catch { bad++; console.log("sw.js: Datei gibt es nicht: " + f); } }
 }
+// Fassung in sw.js, index.html (fk-version) und in den Einstellungen gleich – sonst fragt jeder Start alle Dateien einzeln ab
+{
+  const V = readFileSync(join(root, "sw.js"), "utf8").match(/const V = "(fk-([\d.]+))"/);
+  if (!readFileSync(join(root, "index.html"), "utf8").includes(`name="fk-version" content="${V[1]}"`)) { bad++; console.log("index.html: fk-version passt nicht zu sw.js " + V[1]); }
+  if (!readFileSync(join(root, "ui/settings.js"), "utf8").includes(`Version ${V[2]}`)) { bad++; console.log("settings.js: Versionstext passt nicht zu sw.js " + V[2]); }
+}
 // index.html lädt alle fest importierten Module vorab (modulepreload): Liste = Importgraph ab ui/app.js
 {
   const seen = new Set(), rel = f => f.slice(root.length).replace(/\\/g, "/").replace(/^\//, "");
@@ -39,7 +45,7 @@ for (const f of walk(root).filter(f => f.endsWith(".js") && !f.includes("vendor"
 {
   const min = readFileSync(join(root, "vendor/three/three.min.js"), "utf8"), tail = min.slice(min.lastIndexOf("export{"));
   const exp = new Set([...tail.matchAll(/ as (\w+)/g)].map(m => m[1]));
-  const used = new Set(["ui/scene3d.js", "dev/3d.html"].flatMap(f => [...readFileSync(join(root, f), "utf8").matchAll(/THREE\.(\w+)/g)].map(m => m[1])));
+  const used = new Set(["ui/scene3d.js", "ui/pokerscene.js", "ui/pokerrooms.js", "dev/3d.html"].flatMap(f => [...readFileSync(join(root, f), "utf8").matchAll(/THREE\.(\w+)/g)].map(m => m[1])));
   for (const u of used) if (!exp.has(u)) { bad++; console.log("three.min.js: fehlt " + u + " (vendor/three/BAU.txt)"); }
   if (exp.size < 20) { bad++; console.log("three.min.js: Exportliste nicht gefunden"); }
 }

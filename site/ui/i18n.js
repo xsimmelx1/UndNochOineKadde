@@ -4,9 +4,10 @@
 // Schlüssel dürfen Platzhalter {0}, {1} … enthalten: sie stehen für beliebigen Text (Zahlen, Namen); eingesetzte Teile werden
 // selbst wieder übersetzt (z. B. ein Spielart-Name im Satz). Elemente mit translate="no" (Spielernamen, Codes) bleiben, wie sie sind.
 // Fehlt eine Übersetzung und ist localStorage „fk:i18nlog“ gesetzt, landet der Text in window.__i18nMissing (für die Tests).
-import EN from "./lang/en.js";
-
-const DICTS = { de: null, en: EN };
+// Wörterbücher werden nur geladen, wenn die Sprache gebraucht wird (auf Deutsch spart das beim ersten Öffnen 90 KB).
+const DICTS = { de: null, en: null };
+const LOAD = { en: () => import("./lang/en.js") };
+const need = async l => { if (LOAD[l] && !DICTS[l]) DICTS[l] = (await LOAD[l]()).default; };
 export const LANGS = [["auto", "Automatisch"], ["de", "Deutsch"], ["en", "English"]];
 export let lang = "de";
 export const locale = () => (lang === "de" ? "de-DE" : "en-GB");
@@ -21,6 +22,9 @@ export function pickLang(setting) {
   for (const l of navigator.languages?.length ? navigator.languages : [navigator.language || ""]) { const k = String(l).slice(0, 2).toLowerCase(); if (k in DICTS) return k; }
   return "en";
 }
+
+// Sprache dieses Starts schon hier laden – vor dem ersten Bild, damit nichts Deutsches aufblitzt
+try { await need(pickLang(JSON.parse(globalThis.localStorage?.getItem("fk:profil") || "null")?.settings?.lang)); } catch { /* ohne Wörterbuch bleibt es Deutsch */ }
 
 let exact = new Map(), pats = [], cache = new Map();
 const PH = /\{(\d+)\}/g;
@@ -152,6 +156,7 @@ export function setLang(setting) {
   const next = pickLang(setting);
   LOG = logOn();
   if (started && next === lang) return lang;
+  if (LOAD[next] && !DICTS[next]) { need(next).then(() => setLang(setting), () => { }); if (started) return lang; }
   if (started) { obs.takeRecords(); restore(document.body); }
   lang = next; build(DICTS[lang]);
   document.documentElement.lang = lang;

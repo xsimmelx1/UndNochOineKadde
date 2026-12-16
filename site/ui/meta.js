@@ -47,17 +47,18 @@ export function collection() {
 // Glückssieg nicht alles auf einmal kauft. Gekauftes ist sofort gewählt; Antippen von Gekauftem wählt es.
 export function shop() {
   topbar();
-  const L = lookOf(P), lev = lvl().level, chips = P.wallet.chips;
+  const L = lookOf(P), lev = lvl().level, chips = P.wallet.chips, debt = P.wallet.debt || 0;
   const item = (kind, x) => {
     const own = isUnlocked(P, kind, x.key), sel = L[kind] === x.key, { price, level } = x.shop;
-    const st = own ? "own" : lev < level ? "locked" : chips < price ? "poor" : "buy";
-    const note = own ? (sel ? "gewählt" : "gekauft") : st === "locked" ? `ab Level ${level}` : st === "poor" ? `noch ${fmt(price - chips)} Chips` : "";
+    const st = own ? "own" : lev < level ? "locked" : debt || chips < price ? "poor" : "buy";
+    const note = own ? (sel ? "gewählt" : "gekauft") : st === "locked" ? `ab Level ${level}` : st === "poor" && chips < price ? `noch ${fmt(price - chips)} Chips` : "";
     return `<button class="cos shopit ${st} ${sel ? "sel" : ""}" data-k="${kind}" data-v="${x.key}" aria-pressed="${sel}">${cosPreview(kind, x.key)}<b>${esc(x.name)}</b>
       ${own ? "" : `<span class="price"><span class="chip-ico"></span>${fmt(price)}</span>`}${note ? `<small>${note}</small>` : ""}</button>`;
   };
   const sec = kind => `<h3>${COS_NAMES[kind]}${kind === "mat" ? " <small>(am 3D-Tisch)</small>" : ""}</h3><div class="cos-grid cos-${kind}">${COSMETICS[kind].filter(x => x.shop).map(x => item(kind, x)).join("")}</div>`;
   const s = screen(`${backLink}<h2>Shop</h2>
     <p class="note">Hier gibst du Chips für Aussehen aus – nichts davon ändert das Spiel. Chips selbst kann man nicht kaufen.</p>
+    ${debt ? `<p class="note debtnote">Erst den Kredithai bezahlen: Du schuldest ihm noch ${fmt(debt)} Chips.</p>` : ""}
     ${sec("back")}${sec("frame")}${sec("mat")}`);
   const again = () => { const y = $("#screen").scrollTop; shop(); $("#screen").scrollTop = y; };
   s.querySelectorAll(".shopit").forEach(b => b.onclick = () => {

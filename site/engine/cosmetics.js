@@ -77,12 +77,13 @@ export const unlockedSet = p => new Set(Object.entries(COSMETICS).flatMap(([kind
 export const SHOP_IDS = Object.entries(COSMETICS).flatMap(([kind, list]) => list.filter(x => x.shop).map(x => kind + ":" + x.key));
 export const shopItem = (kind, key) => COSMETICS[kind]?.find(x => x.key === key && x.shop) || null;
 // Kaufen: Level erreicht, genug Chips, noch nicht im Besitz. Zieht die Chips ab und trägt den Artikel ein.
-// Liefert { ok, why: "owned" | "level" | "chips" | "unknown", missing }.
+// Liefert { ok, why: "owned" | "level" | "debt" | "chips" | "unknown", missing }.
 export function buyItem(p, kind, key) {
   const it = shopItem(kind, key);
   if (!it) return { ok: false, why: "unknown" };
   if (owns(p, kind, key)) return { ok: false, why: "owned" };
   if (lv(p) < it.shop.level) return { ok: false, why: "level" };
+  if (p.wallet?.debt > 0) return { ok: false, why: "debt" };       // erst den Kredithai bezahlen
   const chips = p.wallet?.chips || 0;
   if (chips < it.shop.price) return { ok: false, why: "chips", missing: it.shop.price - chips };
   p.wallet.chips = chips - it.shop.price;

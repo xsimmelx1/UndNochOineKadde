@@ -41,6 +41,9 @@ export function localLink({ cfg, seed, botSeed = seed, seat = 0, turnTime = 0, t
     start() { emit(restore ? [] : room.initial); schedule(); },
     send(a) {
       if (closed || room.state.finished) return false;
+      // mitten in einer Animation (Reinwerfen, Rufen): bisherige Aufträge gleich nachrücken und ab hier neu zählen – sonst
+      // bekäme der nächste Bot die schon vergangene Animationszeit obendrauf und stand danach sichtbar still
+      if (busyAt != null) { const t = now(); room.shift(t - busyAt); busyAt = t; }
       const r = room.act(seat, a, now());
       if (!r.ok) { send({ t: "reject", a }); return false; }
       emit(r.ev);                                                    // auch ohne Ereignis: die Sicht hat sich geändert (z. B. Auto-Play aus)

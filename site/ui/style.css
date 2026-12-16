@@ -1434,3 +1434,21 @@ p.ok { color: #3ad06a; } p.bad { color: #ff6b6b; }
   .result.on .owin h2 { text-align: left; align-self: end; font-size: 22px; } .result.on .ow-prize { align-self: start; width: auto; }
   .result.on .oresult li { padding: 4px 10px; } .result.on .res-r > p { font-size: 12.5px; margin: 6px 0 0; }
 }
+/* Schmalere Handys quer: offener Partnerfächer an der Seite etwas kleiner (lag sonst auf dem eigenen Punktestand) */
+@media (orientation: landscape) and (max-aspect-ratio: 2/1) {
+  .table.gl .seat.pos-left.partner .fan i, .table.gl .seat.pos-right.partner .fan i { width: calc(var(--av) * .68); height: calc(var(--av) * 1.02); margin-left: calc(var(--av) * -.34); }
+}
+/* Handy quer: Countdown/Falle/Zündschnur direkt unter dem Farbschild – tiefer lag die Anzeige auf dem Hinweistext */
+@media (orientation: landscape) and (max-height: 520px) { .extras { top: calc(var(--my) + 18px); } }
+
+/* ---------- Kasse: Vermögen, Rang, Kredithai ---------- */
+.gift .dot.debt { background: #c8283a; color: #fff; } .unlock.debt { border-color: rgba(200,40,58,.6); } .debtnote { color: var(--bad, #ff9a8a); }
+.ka-rank { text-align: center; display: grid; gap: 3px; justify-items: stretch; margin: 2px 0 10px; } .ka-rank > b { font-size: 25px; line-height: 1.15; color: var(--gold); }
+.ka-list { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 0 0 10px; } .ka-list dt { color: var(--ink2); } .ka-list dd { margin: 0; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ka-loan { display: grid; grid-template-columns: 62px 1fr; gap: 12px; align-items: start; padding: 10px; margin-bottom: 10px; border-radius: 16px; border: 1px solid var(--line); background: rgba(0,0,0,.2); } .ka-loan h3 { margin: 0 0 2px; } .ka-loan p { margin: 0 0 8px; } .ka-loan p:last-child { margin: 0; } .ka-shark { width: 62px; height: 62px; display: block; }
+@media (orientation: landscape) and (max-height: 430px) { .ka-rank > b { font-size: 21px; } }
+/* Kasse quer: zwei Spalten, damit nichts rollt */
+@media (orientation: landscape) and (max-height: 520px) {
+  #modal.center .sheet:has(.ka) { width: min(720px, 95vw); max-width: none; padding: 12px 16px; } .sheet:has(.ka) > h2 { margin: 0 0 2px; font-size: 19px; }
+  .ka { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 16px; align-items: center; } .ka .ka-loan { margin: 0 0 10px; grid-template-columns: 50px 1fr; font-size: 14.5px; line-height: 1.3; } .ka .ka-shark { width: 50px; height: 50px; }
+  .ka-list dt { white-space: nowrap; } .ka-loan .btn { min-height: 44px; padding-block: 8px; } }

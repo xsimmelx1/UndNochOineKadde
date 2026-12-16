@@ -1,11 +1,10 @@
 // Startseite: Spiel wählen (UNOK oder Poker) – von hier rutscht man ins Menü des Spiels. Chips, Geschenke und Profil gelten für beide.
-import { supplyState, claimSupply, dailyState, claimDaily, SUPPLY } from "../engine/economy.js";
+import { dailyState, claimDaily, loanOpen, LOAN } from "../engine/economy.js";
 import { unlocked } from "../engine/progress.js";
 import { MODES } from "../engine/modes.js";
 import { refreshQuests } from "../engine/quests.js";
 import { VARIANTS } from "../engine/poker.js";
 import { P, esc, fmt, lvl, ICON, topbar, screen, save } from "./shell.js";
-import { whenText } from "./app.js";
 import { questCtx, questSheet, QUEST_SLOTS_DONE } from "./meta.js";
 import { cardSvg, LOGO_SVG } from "./cardart.js";
 import { pcard } from "./pokerart.js";
@@ -34,13 +33,13 @@ export function home() {
   bindGifts(s, home);
 }
 
-// Geschenke (Tagesbonus, Wochenaufgaben, Nachschub): gleich auf der Startseite und in beiden Spielmenüs
+// Geschenke (Tagesbonus, Wochenaufgaben) und die Kasse: gleich auf der Startseite und in beiden Spielmenüs
 export function giftsHtml() {
-  const L = lvl().level, sup = supplyState(P.wallet), day = dailyState(P.wallet), q = QUEST_SLOTS_DONE(), bonus = day.can && unlocked(L, "daily");
+  const L = lvl().level, debt = P.wallet.debt, lend = loanOpen(P.wallet), day = dailyState(P.wallet), q = QUEST_SLOTS_DONE(), bonus = day.can && unlocked(L, "daily");
   return `<div class="gifts">
       <button class="gift ${bonus ? "on" : ""}" data-daily aria-label="Tagesbonus">${ICON.gift}<b>Bonus</b>${bonus ? `<i class="dot">+${day.amount}</i>` : ""}</button>
       <button class="gift quest" data-quests aria-label="Wochenaufgaben: ${q} von 3">${ICON.flag}<b>Aufgaben</b><i class="cnt">${q}/3</i></button>
-      <button class="gift ${sup.eligible ? "on" : ""}" data-supply aria-label="Nachschub">${ICON.coins}<b>Nachschub</b>${sup.eligible ? `<i class="dot">+${SUPPLY.amount}</i>` : ""}</button>
+      <button class="gift ${lend ? "on" : ""}" data-kasse aria-label="Kasse">${ICON.coins}<b>Kasse</b>${debt ? `<i class="dot debt">−${fmt(debt)}</i>` : lend ? `<i class="dot">+${LOAN.amount}</i>` : ""}</button>
     </div>`;
 }
 export function bindGifts(s, redraw) {
@@ -51,9 +50,5 @@ export function bindGifts(s, redraw) {
     got(e);
   };
   s.querySelector("[data-quests]").onclick = questSheet;
-  s.querySelector("[data-supply]").onclick = e => {
-    const st = supplyState(P.wallet);
-    if (!claimSupply(P.wallet)) { fx.toast(P.wallet.chips >= SUPPLY.below ? `Nachschub gibt es unter ${SUPPLY.below} Chips.` : P.wallet.table && !st.eligible && st.left ? "Deine Chips liegen noch am Pokertisch." : "Nachschub wieder " + whenText(st.nextAt) + "."); return; }
-    got(e);
-  };
+  s.querySelector("[data-kasse]").onclick = () => import("./kasse.js").then(m => m.kasse(redraw));
 }
