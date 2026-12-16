@@ -205,15 +205,19 @@ function startSearch(ui) {
       F = null; if (location.hash !== "#online") return;
       const msg = { "Update": "Diese App-Version ist zu alt – bitte neu laden.", "voll": "Gerade zu viele Suchende – gleich nochmal.", "Server-Update": "Der Server wird gerade aktualisiert – bitte in ein paar Minuten nochmal." }[x.why];
       if (msg) { ui.go("lobby"); fx.toast(msg); return; }
-      ui.offline(f.mode); return;                                     // kein Server: gleiche Spielart gegen Bots
+      ui.offline(f.mode, "fail"); return;                             // kein Server: gleiche Spielart gegen Bots
     }
     if (location.hash === "#online") searchPage(ui);
   });
   page(ui);
 }
+const ALONE = 3000;
 function searchPage(ui) {
   const { esc } = ui, f = F, w = f.wait, size = w?.size || 4, n = w?.n || 1;
-  const left = () => Math.max(0, Math.ceil(((w?.startAt || f.t0 + 5000) - Date.now()) / 1000));
+  // allein in der Schlange: nach 3 s spielst du gegen Bots auf dem eigenen Gerät (startet sofort, ohne Server, mit Pause). Sind schon
+  // andere da, wartet der Server wie bisher und füllt die freien Plätze.
+  const solo = () => (F?.wait?.n || 1) < 2, left = () => Math.max(0, Math.ceil(((solo() ? f.t0 + ALONE : w?.startAt || f.t0 + 5000) - Date.now()) / 1000));
+  const local = why => { stopTick(); f.cancel(); F = null; ui.offline(f.mode, why); };
   const s = ui.screen(`<h2>Schnelles Spiel</h2>
     <div class="searching"><div class="spinner" aria-hidden="true"></div>
       <div role="status"><p><b>Suche Mitspieler …</b></p>
@@ -223,12 +227,13 @@ function searchPage(ui) {
     <button class="btn green wide" data-now>Jetzt mit Bots starten</button>
     <button class="btn red ghost wide" data-cancel>Abbrechen</button>`);
   s.querySelector("[data-cancel]").onclick = () => { f.cancel(); F = null; ui.go("lobby"); };
-  s.querySelector("[data-now]").onclick = e => { e.currentTarget.disabled = true; f.now(); };
+  s.querySelector("[data-now]").onclick = e => { e.currentTarget.disabled = true; if (solo()) local("alone"); else f.now(); };
   stopTick();
   tick = setInterval(() => {
     const el = document.getElementById("qleft"); if (!el || F !== f) return stopTick();
     // hängt die Verbindung (z. B. WLAN mit Anmeldeseite): nach 20 s über der Zeit aufgeben
-    if (Date.now() > (w?.startAt || f.t0 + 5000) + 20000) { stopTick(); f.cancel(); F = null; ui.offline(f.mode); return; }
+    if (Date.now() > (w?.startAt || f.t0 + 5000) + 20000) return local("fail");
+    if (f.wait && solo() && Date.now() > f.t0 + ALONE) return local("alone");
     el.textContent = `Spätestens in ${left()} s geht es los – freie Plätze spielen Bots.`;
   }, 500);
 }

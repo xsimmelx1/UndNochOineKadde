@@ -7,7 +7,10 @@ const SUIT = [
   `<path d="M12 21.500C5 15.600 2 12 2 8 2 5.100 4.200 3 6.900 3 9 3 11 4.200 12 6.200 13 4.200 15 3 17.100 3 19.800 3 22 5.100 22 8c0 4-3 7.600-10 13.500z"/>`,
   `<path d="M12 1.800C17 7.600 21.600 10.800 21.600 15c0 2.600-2 4.500-4.400 4.500-1.500 0-2.900-.7-3.800-2 .3 1.900 1 3.400 2.300 4.500H8.300c1.300-1.100 2-2.600 2.300-4.500-.9 1.300-2.300 2-3.800 2-2.400 0-4.400-1.900-4.400-4.500C2.400 10.800 7 7.600 12 1.800z"/>`,
 ];
-const INK = ["#1d2430", "#cf1f36", "#cf1f36", "#1d2430"];
+// Zwei Farben wie üblich oder vier (Kreuz grün, Karo blau), damit man Farben auf einen Blick trennt
+const TWO = ["#1d2430", "#cf1f36", "#cf1f36", "#1d2430"], FOUR = ["#15803d", "#1d5fd0", "#cf1f36", "#1d2430"]; let INK = TWO;
+export const isFour = () => INK === FOUR;
+export function setFour(on) { const x = on ? FOUR : TWO; if (x === INK) return; INK = x; cache.clear(); }
 export const suitSvg = (s, cls = "") => `<svg class="${cls}" viewBox="0 0 24 24" fill="${INK[s]}" aria-hidden="true">${SUIT[s]}</svg>`;
 // Bildkarten: Krone (König), Diadem (Dame), Federhut (Bube) über dem Farbzeichen
 const HEAD = {

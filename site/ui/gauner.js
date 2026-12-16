@@ -2,6 +2,7 @@
 // Jede Figur hat Gesicht, Kopf, Beiwerk und ein paar Sprüche. Ein Spruch verrät nie etwas über die Karten.
 import { faceSvg } from "./avatar.js";
 import { PLACES } from "../engine/pokerseat.js";
+import { CAST as CAST_DATA, castOf } from "../engine/pokercast.js";
 
 const OL = `stroke="#1d130f" stroke-width="1.1" stroke-linejoin="round"`;
 // Haut, Haarfarbe, Kleidung, Hintergrund; h: Kopf, e: Augen, m: Mund, x: Beiwerk
@@ -119,16 +120,23 @@ ${x.filter(y => under.includes(y)).map(y => EXTRA[y](s)).join("")}<path d="M31 3
 <g class="m-ouch"><ellipse cx="32" cy="40.5" rx="3" ry="3.6" fill="#6b2a20"/></g><g class="m-joy"><path d="M26 37h12q-1 7.5-6 7.5T26 37z" fill="#6b2a20"/><path d="M27 37h10v2H27z" fill="#fff"/></g>
 <ellipse cx="32" cy="30" rx="14" ry="15.5" fill="url(#${id}s)"/><g ${OL}>${HATS[hk](hc)}</g>${over.map(y => EXTRA[y](s)).join("")}</svg>`;
 }
-// vier verschiedene Figuren eines Schauplatzes
-export function crew(place, rnd = Math.random) { const a = (CAST[place] || CAST.hof).map(p => p.n); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a.slice(0, 4); }
 export const PLACE_KEYS = Object.keys(PLACES);
+export const NAMES = [...ALL.keys()];
 
-// Sprüche: was passiert ist → was jemand dazu sagt. Nie ein Hinweis auf die eigenen Karten.
-const ANY = { allin: ["Alles rein.", "Jetzt oder nie!", "Mir egal, alles."], lose: ["Das gibt’s doch nicht.", "Pech. Nur Pech.", "Noch eine Hand!"], win: ["Danke schön.", "Her damit!", "War mir ein Vergnügen."], ace: ["Woher kommt DAS denn?!", "Ärmel hoch, Freundchen!", "Das Ass war doch eben noch …"], show: ["Frech.", "Geblufft?!", "Sehr witzig."] };
+// Sprüche: was passiert ist → was jemand dazu sagt. Jede Figur hat eigene (engine/pokercast.js), dazu die des Ortes und allgemeine.
+// Nie ein Hinweis auf die eigenen Karten.
+const ANY = { allin: ["Alles rein.", "Jetzt oder nie!", "Mir egal, alles."], lose: ["Das gibt’s doch nicht.", "Pech. Nur Pech.", "Noch eine Hand!"], win: ["Danke schön.", "Her damit!", "War mir ein Vergnügen."], ace: ["Woher kommt DAS denn?!", "Ärmel hoch, Freundchen!", "Das Ass war doch eben noch …"], show: ["Frech.", "Geblufft?!", "Sehr witzig."],
+  again: ["Du schon wieder."], rob: ["Na, noch was übrig?"], rich: ["Ich gehe, solange ich vorn liege."], loud: ["Dir glaub ich kein Wort mehr.", "Schon wieder alles? Na dann.", "So oft kann keiner was haben."] };
 const SAY = {
   hof: { raise: ["Na, Schiss?", "Leg noch was drauf.", "Wird kalt hier."], fold: ["Ohne mich.", "Ich war nie hier."], win: ["Reicht für ’ne Wurst."] },
   keller: { raise: ["Der Keller merkt sich alles.", "Nicht so laut.", "Das kostet extra."], fold: ["Nicht mein Abend.", "Ich zähl nur das Geld."], win: ["Geht aufs Haus. Auf meins."] },
   casino: { raise: ["Erhöhen wir den Reiz.", "Für mich ist das Trinkgeld.", "Noch ein Gläschen?"], fold: ["Ich passe. Vorerst.", "Wie vulgär."], win: ["Das Haus gewinnt.", "Meine Verehrung."] },
 };
-export function quip(place, what, rnd = Math.random) { const l = [...(SAY[place]?.[what] || []), ...(ANY[what] || [])]; return l[Math.floor(rnd() * l.length)] || ""; }
-export const ALL_QUIPS = [...Object.values(ANY), ...Object.values(SAY).flatMap(x => Object.values(x))].flat();
+// Gemischter Stapel je Figur und Anlass: Nichts wiederholt sich, bevor alles dran war – und was gerade jemand gesagt hat, kommt nicht gleich wieder
+const bags = new Map(), recent = [];
+export function quip(name, place, what, rnd = Math.random) {
+  const own = castOf(name)?.say[what], key = name + "|" + what; let bag = bags.get(key);
+  if (!bag?.length) { const rest = name === "Schweige-Gitta" && own ? [] : [...(SAY[place]?.[what] || []), ...(ANY[what] || [])]; for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; } bag = own ? [own, ...rest] : rest; bags.set(key, bag); }
+  const i = Math.max(0, bag.findIndex(x => !recent.includes(x))), t = bag.splice(i, 1)[0] || ""; if (t) { recent.push(t); if (recent.length > 5) recent.shift(); } return t;
+}
+export const ALL_QUIPS = [...Object.values(ANY), ...Object.values(SAY).flatMap(x => Object.values(x)), ...CAST_DATA.map(c => [...Object.values(c.say), c.motto])].flat();

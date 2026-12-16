@@ -1,7 +1,8 @@
 // Schnelles Spiel im Browser (lokaler Testserver devserver.mjs mit Matchmaker, Port 8766):
 // 1) Startseite → „Schnelles Spiel“ ×1 → Suche; ein Node-Spieler sucht mit → Raum startet von selbst, Browser spielt
 //    bis zum Ende; Chips/Trophäen stimmen mit der Abrechnung, die der Node-Spieler für den Browser-Platz nachrechnet.
-// 2) Allein suchen → „Jetzt mit Bots starten“ (sonst nach 5 s) mit drei Bots → Partie verlassen (Hinweis auf den Einsatz) → Höchstverlust abgezogen.
+// 2) Allein suchen → nach 3 s (oder „Jetzt mit Bots starten“) auf dem eigenen Gerät gegen Bots, „Nochmal“ mit denselben Gegnern.
+//    Zu zweit „Jetzt starten“ → Raum mit Bots → Partie verlassen (Hinweis auf den Einsatz) → Höchstverlust abgezogen.
 // 3) Offener Einsatz ohne Raum (App lange zu) → beim Start als verlassen abgerechnet.
 // Aufruf: node tools/quicktest.mjs   [SHOT=Ordner]
 import { spawn } from "node:child_process";
@@ -92,15 +93,29 @@ try {
   const chipsAfter1 = (await prof()).wallet.chips;
   check(chipsAfter1 === p1.wallet.chips, "keine zweite Abrechnung");
 
-  // 2) allein suchen → Bots → verlassen
-  const c0 = (await prof()).wallet.chips;
+  // 2) allein suchen: startet von selbst gegen Bots auf dem eigenen Gerät (kein Raum, kein offener Online-Einsatz)
+  const run = async () => (await prof()).running, atTable = () => b.q(`location.hash === "#tisch" && document.querySelectorAll("#hand .c").length > 0`);
+  const giveUp = async () => { await sleep(1200); await b.q(`document.querySelector("#tMenu").click(); true`); await sleep(400); await b.q(`document.querySelector('#modal [data-m="resign"]').click(); true`); await sleep(400); await b.q(`document.querySelector('#modal [data-y]').click(); true`); return until(() => b.q(`!!document.querySelector("[data-again]")`), 6000); };
+  const t2 = Date.now(); await b.q(`document.querySelector(".playbox [data-play]").click(); true`);
+  check(await until(atTable, 9000), `allein: nach ${Date.now() - t2} ms am Tisch gegen Bots`);
+  let r2 = await run(); check(r2?.quick && r2.cfg.rules?.stack !== false && (await prof()).onlinePending === null, "auf dem eigenen Gerät, ohne Online-Einsatz"); const n2 = r2.names.join();
+  check(await b.q(`!document.querySelector(".toast")`), "kein Hinweis „Server nicht erreichbar“");
+  check(await giveUp(), "aufgegeben → Ergebnis"); await b.q(`document.querySelector("[data-again]").click(); true`);
+  check(await until(atTable, 6000) && (await run()).names.join() === n2, "„Nochmal“: sofort weiter mit denselben Gegnern (" + n2 + ")"); await giveUp();
+  await b.q(`document.querySelector("[data-go='lobby']").click(); true`); await sleep(600);
+  await b.q(`document.querySelector(".playbox [data-play]").click(); true`); await until(() => b.q(`!!document.querySelector("[data-now]")`), 3000); await b.q(`document.querySelector("[data-now]").click(); true`);
+  check(await until(atTable, 2500), "„Jetzt mit Bots starten“ geht sofort los"); await giveUp(); await b.q(`document.querySelector("[data-go='lobby']").click(); true`); await sleep(600);
+
+  // 2b) zu zweit suchen → „Jetzt mit Bots starten“ → Raum → verlassen
+  const c0 = (await prof()).wallet.chips, l0 = (await prof()).stats.chipsLost;
   await b.q(`document.querySelector(".playbox [data-play]").click(); true`); await sleep(600);
   check(await until(() => b.q(`!!document.querySelector(".searching [data-now], [data-now]")`), 3000), "Suche zeigt „Jetzt mit Bots starten“");
-  const tNow = Date.now(); await b.q(`document.querySelector("[data-now]").click(); true`);
+  const N2 = findMatch({ base: BASE, mode: "grund", m: 1 }); check(await until(() => b.q(`document.querySelectorAll(".qs.on").length === 2`), 2500), "jemand kommt dazu: weiter online");
+  const tNow = Date.now(); await b.q(`document.querySelector("[data-now]").click(); true`); await until(() => N2.state === "matched", 5000); N = connectRoom({ base: BASE, code: N2.code, name: "Nils", ticket: N2.ticket, commit: N2.commit, seed: "0f0f0f0f0f0f0f0e" });
   check(await until(() => b.q(`location.hash === "#tisch" && document.querySelectorAll("#hand .c").length > 0`), 8000), "„Jetzt mit Bots starten“ → sofort am Tisch");
   check(Date.now() - tNow < 4000, `ohne Warten (${Date.now() - tNow} ms bis zur Hand)`);
   const badges = await b.q(`[...document.querySelectorAll(".seat .badge")].map(x => x.textContent)`);
-  check(badges.length === 3 && badges.every(x => /Bot/.test(x)), "drei Bots, als Bot markiert " + JSON.stringify(badges));
+  check(badges.filter(x => /Bot/.test(x)).length === 2, "zwei Bots, als Bot markiert " + JSON.stringify(badges));
   // während der Einsatz läuft: keine neue Suche, Einladung verlässt die Partie nicht still
   await b.q(`location.hash = "#lobby"; true`); await sleep(800);
   await b.q(`document.querySelector(".playbox [data-play]").click(); true`); await sleep(900);
@@ -117,7 +132,8 @@ try {
   await b.q(`document.querySelector('#modal [data-y]').click(); true`);
   await until(() => b.q(`location.hash === "#lobby"`), 5000);
   const c1 = (await prof()).wallet.chips;
-  check(c1 === c0 - maxLoss(QUICK_TABLES[0]), `Höchstverlust abgezogen (${c0} → ${c1}, maxLoss ${maxLoss(QUICK_TABLES[0])})`);
+  const l1 = (await prof()).stats.chipsLost;   // über die Statistik: die fünfte Partie kann zugleich eine Belohnung bringen
+  check(l1 - l0 === maxLoss(QUICK_TABLES[0]) && c1 >= c0 - maxLoss(QUICK_TABLES[0]), `Höchstverlust abgezogen (${c0} → ${c1}, verloren ${l1 - l0}, maxLoss ${maxLoss(QUICK_TABLES[0])})`);
 
   // 3) offener Einsatz, Raum vergessen → beim Start abgerechnet
   await b.q(`(() => { const p = JSON.parse(localStorage.getItem("fk:profil")); p.onlinePending = { code: "ZZZZZ", stake: 4, mode: "grund", at: Date.now() - 5 * 3600e3 }; localStorage.setItem("fk:profil", JSON.stringify(p)); localStorage.removeItem("fk:online"); })(); true`);

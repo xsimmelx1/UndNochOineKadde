@@ -10,6 +10,7 @@ import { PAL, shapeSvg } from "./cardart.js";
 import * as fx from "./fx.js";
 import { play as snd } from "./sound.js";
 import * as modal from "./modal.js";
+import { optsHtml, bindOpts } from "./ingame.js";
 import { faceSvg } from "./avatar.js";
 import { $, buildDom, renderSnap, sortHand, renderHand, showPlayable, uiState } from "./tableview.js";
 import { placeGl, keyActivate, esc, isPartner, seatEl, seatRect, callFx, resetCardW, faceHtml } from "./tablegl.js";
@@ -83,6 +84,8 @@ export let T = null;   // aktueller Tisch
 //         onAction(save) – nach jeder Nachricht des Raums, onEnd(s) – voller Endstand, onInfo(), payout(s) → Abrechnung { gain, delta } je Sitz }
 // Der Tisch spielt nicht mehr selbst: Bots, Zeitfenster, Zugzeit und Partie-Uhr führt der Spielraum (engine/room.js) über die
 // Verbindung (engine/link.js). Der Tisch kennt nur, was dieser Sitz sehen darf (engine/client.js) – genau wie später online.
+// Wartezeiten wie früher am Tisch: mit dem Spieltempo skaliert; Bots denken erst, wenn die Animation fertig ist (link.busy)
+const paceTimes = () => { const P = ms => fx.pace(ms); return { intro: 0, grace: 0, think: [P(500), P(1000)], jumpHuman: [P(1500), P(2700)], jumpBot: [P(300), P(600)], jumpWait: P(1700), autoDraw: P(900), auto: P(1600) }; };
 export function startTable(opts) {
   stopTable();
   ME = opts.me ?? 0;
@@ -90,9 +93,7 @@ export function startTable(opts) {
   let restore = opts.restore?.log?.length ? opts.restore : opts.resumeLog?.length ? legacyRestore(cfg, opts) : null;
   // nach dem Neuladen spielst du wieder selbst (wie bisher): Auto-Play und verpasste Züge zurücksetzen
   if (restore?.auto) restore = { ...restore, auto: restore.auto.map((x, q) => q !== ME && x), timeouts: (restore.timeouts || []).map((x, q) => (q === ME ? 0 : x)) };
-  // Wartezeiten wie früher am Tisch: mit dem Spieltempo skaliert; Bots denken erst, wenn die Animation fertig ist (link.busy)
-  const P = ms => fx.pace(ms);
-  const times = { intro: 0, grace: 0, think: [P(500), P(1000)], jumpHuman: [P(1500), P(2700)], jumpBot: [P(300), P(600)], jumpWait: P(1700), autoDraw: P(900), auto: P(1600) };
+  const times = paceTimes();
   // online (opts.link aus engine/remote.js): der Server führt den Raum, sein Platz ist immer Sitz 0 dieses Tisches – die
   // Plätze sind dafür so gedreht, dass der eigene vorne liegt (seatOf/seatIn in app.js)
   const online = !!opts.link;
@@ -477,10 +478,12 @@ export function menu() {
   const out = T.s.out[ME];
   hold("menu", true);
   const who = T.opts.names.map((nm, p) => p === ME ? null : `${esc(nm)} (${isPartner(p) ? "Partner · " : ""}${T.opts.levels[p] ? "Bot · " + esc(levelName(T.opts.levels[p])) : "online"})`).filter(Boolean).join(", ");
-  const sh = modal.open(`<h2>${T.online ? "Menü" : "Pause"}</h2><p class="hint-s"><span>${esc(T.opts.title)}</span> · <span>${esc(T.opts.sub)}</span><br>Mitspieler: ${who}${T.online ? "<br>Online läuft die Partie weiter, auch während dieses Menü offen ist." : ""}</p><div class="stack">
-    <button class="btn wide" data-m="on">Weiterspielen</button>
+  const sh = modal.open(`<h2>${T.online ? "Menü" : "Pause"}</h2><p class="hint-s"><span>${esc(T.opts.title)}</span> · <span>${esc(T.opts.sub)}</span><br>Mitspieler: ${who}${T.online ? "<br>Online läuft die Partie weiter, auch während dieses Menü offen ist." : ""}</p><div class="ig">${optsHtml("unok", { online: T.online })}<div class="ig-go">
+    <button class="btn gold wide" data-m="on">Weiterspielen</button>${T.opts.onLater && !T.online ? `<button class="btn ghost wide" data-m="later">Später weiter<small>Die Partie bleibt gespeichert</small></button>` : ""}
     <div class="row"><button class="btn ghost" style="flex:1" data-m="rules">Regeln</button><button class="btn ghost" style="flex:1" data-m="fair">Fairness</button></div>
-    <button class="btn red wide" data-m="resign">${T.online ? "Partie verlassen" : out ? "Partie beenden (dein Platz bleibt)" : "Aufgeben"}</button></div>`, { center: true, onclose: () => hold("menu", false) });
+    <button class="btn red wide" data-m="resign">${T.online ? "Partie verlassen" : out ? "Partie beenden (dein Platz bleibt)" : "Aufgeben"}</button></div></div>`, { center: true, cls: "ingame", onclose: () => hold("menu", false) });
+  bindOpts(sh, (k, v) => { T.opts.settings = { ...T.opts.settings, [k]: v }; if (k === "autoDraw") T.link.autoDraw?.(v); if (k === "speed") T.link.times?.(paceTimes()); });
+  sh.querySelector('[data-m="later"]')?.addEventListener("click", () => { const f = T.opts.onLater; modal.whenClosed(null); modal.close(); f(); });
   sh.querySelector('[data-m="on"]').onclick = () => modal.close();
   const sub = fn => () => { modal.whenClosed(null); modal.close(); fn?.(); if (modal.isOpen()) modal.whenClosed(() => hold("menu", false)); else hold("menu", false); };
   sh.querySelector('[data-m="rules"]').onclick = sub(T.opts.onInfo);

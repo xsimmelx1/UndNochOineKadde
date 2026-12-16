@@ -18,13 +18,14 @@ try {
     const t0 = Date.now(); await b.q(`document.querySelector("[data-sit]").click(); true`); for (let i = 0; i < 90 && !await b.q(`!!document.querySelector(".pk.gl3")`); i++) await sleep(100);
     check(await b.q(`!!window.__pk3`), `${tag}: 3D-Tisch steht nach ${Date.now() - t0} ms`);
     await b.q(`window.__lt=[]; new PerformanceObserver(l=>l.getEntries().forEach(e=>__lt.push(Math.round(e.duration)))).observe({entryTypes:["longtask"]}); window.__fr=[]; (()=>{let a=performance.now(); const f=t=>{__fr.push(t-a); a=t; requestAnimationFrame(f);}; requestAnimationFrame(f);})(); true`);
-    let hands = 0, quiet = null, off = [], sums = [], turns = 0, ace = false;
+    let hands = 0, quiet = null, amb = null, off = [], sums = [], turns = 0, ace = false;
     for (const end = Date.now() + 75000; Date.now() < end && (hands < 4);) {
       const st = await b.q(`document.querySelector(".pk-ace") && !window.__ace ? (window.__ace = 1, "ass") : document.querySelector("[data-next]") ? "ende" : document.querySelector('${ACT}') ? "ich" : ""`);
       if (st === "ass" && !ace) { ace = true; await shot(`ass-${place}-${w}`); }
       if (st === "ich") {
         if (turns++ === 1) {                                         // in Ruhe: 2 s warten, dann darf kein einziges Bild mehr gezeichnet werden
-          await sleep(2200); const a = await b.q(`__pk3.renderer.info.render.frame`); await sleep(1200); quiet = await b.q(`__pk3.renderer.info.render.frame`) - a;
+          await sleep(2200); const a = await b.q(`__pk3.renderer.info.render.frame`); await sleep(1200); amb = await b.q(`__pk3.renderer.info.render.frame`) - a;
+          await b.q(`__pk3.plain(true); true`); await sleep(400); const c = await b.q(`__pk3.renderer.info.render.frame`); await sleep(1200); quiet = await b.q(`__pk3.renderer.info.render.frame`) - c; await b.q(`__pk3.plain(false); true`);
           off = await b.q(`[...document.querySelectorAll(".pk-seat .avatar,.pk-seat .pk-plate,.pk-bet:not(:empty),.pk-pot:not(:empty),.pk-hand .pc,.pk-bar .btn,.pk-me .pk-plate")].filter(e=>{const r=e.getBoundingClientRect(); return r.left<-1||r.top<-1||r.right>innerWidth+1||r.bottom>innerHeight+1;}).map(e=>e.className+" "+e.textContent.slice(0,14))`); await shot(`zug-${place}-${w}`);
         }
         const all = turns === 4; if (all) await b.q(`(()=>{const r=document.querySelector('.pk-bar [data-a="raise"]'); if(!r) return; r.click(); const x=[...document.querySelectorAll(".pk-pre [data-to]")].pop(); if(x){x.click(); document.querySelector(".pk-raise [data-ok]").click();}})(); true`);
@@ -37,7 +38,7 @@ try {
       await sleep(90);
     }
     const fr = (await b.q(`__fr`)).slice(5).sort((x, y) => x - y), lt = await b.q(`__lt`);
-    check(hands >= 2, `${tag}: ${hands} Hände gespielt`); check(quiet === 0, `${tag}: in Ruhe ${quiet} Bilder gezeichnet`); check(!off.length, `${tag}: alles im Bild ${JSON.stringify(off)}`); check(sums.every(Boolean), `${tag}: Stapel lesbar`);
+    check(hands >= 2, `${tag}: ${hands} Hände gespielt`); check(quiet === 0, `${tag}: „Bewegter Raum“ aus, in Ruhe ${quiet} Bilder gezeichnet`); check(amb > 0 && amb <= 30, `${tag}: bewegter Raum zeichnet sparsam (${amb} Bilder in 1,2 s)`); check(!off.length, `${tag}: alles im Bild ${JSON.stringify(off)}`); check(sums.every(Boolean), `${tag}: Stapel lesbar`);
     console.log(`    Bilder: p50 ${fr[fr.length >> 1].toFixed(1)} · p95 ${fr[Math.floor(fr.length * .95)].toFixed(1)} · p99 ${fr[Math.floor(fr.length * .99)].toFixed(1)} · max ${fr.at(-1).toFixed(0)} ms · lange Aufgaben ${lt.length}, längste ${Math.max(0, ...lt)} ms${ace ? " · Ass im Ärmel gesehen" : ""}`);
     await b.q(`location.hash="#home"; true`); await sleep(700); check(await b.q(`!document.querySelector(".pk canvas")`), `${tag}: Szene nach dem Verlassen weg`);
   }

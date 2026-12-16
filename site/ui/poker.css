@@ -170,3 +170,24 @@
 .pk-won:has(.pk-ace) { padding: .35em 1.2em .45em; background: linear-gradient(160deg, #4a2a08, #20130a 60%); box-shadow: 0 0 0 3px rgba(255,194,61,.35), 0 0 34px rgba(255,194,61,.55); animation: acepop .42s cubic-bezier(.2,1.5,.4,1); } .pk-ace { display: block; font-size: 1.5em; line-height: 1.15; color: #ffd65a; text-shadow: 0 2px 0 rgba(0,0,0,.5); }
 @keyframes acepop { from { transform: scale(.4) rotate(-6deg); opacity: 0; } } @media (prefers-reduced-motion: reduce) { .pk-won:has(.pk-ace) { animation: none; } }
 .bubble.pkb { font-size: 15px; padding: 5px 12px 6px; border-width: 2px; border-radius: 13px; }
+/* Kartenstapel am flachen Tisch (in 3D steht er in der Szene) */
+.pk-deck { position: absolute; left: 50%; top: 46%; width: calc(var(--pw) * .82); z-index: 1; transform: translate(calc(var(--pw) * -4.6), -50%) rotate(-5deg); border-radius: 6px; line-height: 0; box-shadow: 1px 1px 0 #e9e2d2, 2px 2px 0 #b9ae98, 3px 3px 0 #e9e2d2, 4px 4px 0 #b9ae98, 5px 5px 0 #e9e2d2, 6px 8px 10px rgba(0,0,0,.45); } .pk-deck svg { width: 100%; display: block; } .pk.draw .pk-deck { transform: translate(calc(var(--pw) * -2.4), -50%) rotate(-5deg); } .pk.gl3 .pk-deck { display: none; }
+@media (orientation: portrait) { .pk-deck { top: 52%; transform: translate(-50%, 0) rotate(-5deg); width: calc(var(--pw) * .7); } .pk.draw .pk-deck { transform: translate(-50%, 0) rotate(-5deg); } }
+
+/* Figuren: antippbar, Platzwechsel, geschlagen; Gewinnchance beim Durchlauf */
+.pk-seat .avatar { cursor: pointer; transition: opacity .28s, transform .28s; } .pk-seat .pk-plate { transition: opacity .28s; } .pk-seat.swap .avatar { opacity: 0; transform: translateY(18%) scale(.85); } .pk-seat.swap .pk-plate { opacity: 0; }
+.pk-seat.beat > .avatar, .pk-seat.beat > .pk-plate, .pk-seat.beat > .pk-act { filter: grayscale(.6) brightness(.6); }
+.pk-odds { position: absolute; left: calc(var(--av) * .3); top: calc(var(--av) * -.62); z-index: 7; pointer-events: none; } .pk-odds span { display: block; padding: .06em .6em .12em; border-radius: 1em; background: #20130a; border: 1.5px solid rgba(255,226,180,.55); color: #f3e6cf; font-weight: 700; font-size: 1.1em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pk-odds .up { background: #14532d; border-color: #4be39a; color: #eafff3; } .pk-me .pk-odds { left: calc(var(--av) * .2); top: auto; bottom: calc(var(--av) * .95 + 1.9em); }
+.pk-shark { float: left; width: 58px; margin: 0 12px 4px 0; } .pk-shark svg { display: block; width: 58px; height: 58px; }
+/* Karteikarte und Gaunerbuch */
+.foe { display: flex; align-items: center; gap: 14px; } .foe .avatar { flex: none; width: 76px; height: 76px; border-radius: 50%; overflow: hidden; border: 3px solid #f2dfbe; } .foe h2 { margin: 0; } .foe small { color: var(--ink2); } .foe-m { font-style: italic; margin: 10px 0 4px; } .avatar .face { width: 100%; height: 100%; display: block; }
+.bk-h { display: flex; justify-content: space-between; align-items: baseline; } .bk-h small { color: var(--ink2); font-weight: 600; }
+.book { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 8px; } .bk { position: relative; display: grid; justify-items: center; align-content: start; gap: 5px; padding: 4px 0; } .bk .avatar { width: 68px; height: 68px; border-radius: 50%; overflow: hidden; border: 3px solid #f2dfbe; } .bk b { font-size: 12.5px; line-height: 1.15; text-align: center; }
+.bk i { position: absolute; top: 28px; left: 50%; transform: translateX(-50%) rotate(-14deg); padding: 1px 7px 2px; border: 2px solid #e2453c; border-radius: 5px; background: rgba(255,246,226,.94); color: #c8281f; font: 700 11px/1.2 Fredoka, sans-serif; white-space: nowrap; } .bk.done .avatar { filter: saturate(.55) brightness(.8); }
+.pl-book { position: absolute; top: 7px; right: 7px; padding: 1px 8px 2px; border-radius: 10px; background: rgba(12,6,2,.72); color: #ffe2a0; font: 600 12.5px/1.3 Fredoka, sans-serif; font-variant-numeric: tabular-nums; }
+/* Chips in den Schildern: Farbe nach dem Ort (Kronkorken, Ton, Gold) */
+.pk.at-hof .chip-ico { background: radial-gradient(circle at 35% 30%, #f2f4f7, #b9bec6 45%, #6f757e); } .pk.at-keller .chip-ico { background: radial-gradient(circle at 35% 30%, #ff9c8d, #b3302f 45%, #6d1412); }
+@media (orientation: landscape) { .book { grid-template-columns: repeat(8, minmax(0, 1fr)); } .bk .avatar { width: 60px; height: 60px; } .bk i { top: 24px; } }
+.pk-seat.s4 .pk-odds, .pk-seat.s3 .pk-odds { left: auto; right: calc(var(--av) * .3); }
+@media (orientation: landscape) and (max-width: 760px) { .pk-at { display: none; } }

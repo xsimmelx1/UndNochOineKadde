@@ -62,7 +62,7 @@ export async function initGl() {
   try {
     const m = await import("./scene3d.js");
     if (T !== t) return;
-    const S = await m.createScene($(".stage3d"), { theme: themeOf(), mat: T.opts.look?.mat || "none", onSlow: lsGet("fk:gl") === "1" ? null : () => dropGl(t), onResize: () => requestAnimationFrame(() => placeGl(true)) });   // erzwungen (Test): nie zurückfallen
+    const S = await m.createScene($(".stage3d"), { theme: themeOf(), mat: T.opts.look?.mat || "none", onLost: () => dropGl(t), onSlow: lsGet("fk:gl") === "1" ? null : () => dropGl(t), onResize: () => requestAnimationFrame(() => placeGl(true)) });   // erzwungen (Test): nie zurückfallen
     while (T === t && t.glFlat && t.busy) await new Promise(r => setTimeout(r, 80));   // zu spät fertig: erst zwischen zwei Zügen umschalten
     if (T !== t) { S.dispose(); return; }
     t.gl = S; t.glAngle = m.SEAT_ANGLE; t.glSeat = {}; t.glTop = null; t.glDraw = null;

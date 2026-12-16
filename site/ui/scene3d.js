@@ -490,7 +490,7 @@ export async function warmTextures(cards, busy = () => false) {
   }
   return true;
 }
-async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlow = null, onResize = null, pause = () => new Promise(r => setTimeout(r, 0)) } = {}) {
+async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlow = null, onResize = null, onLost = null, pause = () => new Promise(r => setTimeout(r, 0)) } = {}) {
   const L = LOOK[theme] || LOOK.wiese;
   // Kantenglättung (MSAA, 4 Proben je Bildpunkt) kostet bei 2-facher Auflösung viel Speicher und Bandbreite in jedem Bild;
   // auf Handys mit sehr dichtem Bildschirm (über 2,2) wird das Bild ohnehin hochskaliert – dort bringt sie kaum etwas
@@ -520,6 +520,8 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
   let loop = null, live = false, raf = 0, nap = 0, calm = 0;
   const frame = t => { raf = 0; loop(t); if (live && !nap && !raf) raf = requestAnimationFrame(frame); };
   const stopLoop = () => { live = false; cancelAnimationFrame(raf); clearTimeout(nap); raf = nap = 0; };
+  // Das Handy kann den Grafikspeicher leeren (App gewechselt): dann gleich auf den flachen Tisch, statt schwarz stehen zu bleiben
+  let dead = false; renderer.domElement.addEventListener("webglcontextlost", () => { if (dead || !live) return; stopLoop(); finishAll(); setTimeout(() => onLost?.(), 0); });
   const startLoop = () => { stopLoop(); live = true; raf = requestAnimationFrame(frame); };
   const wake = () => { calm = 0; if (nap) { clearTimeout(nap); nap = 0; if (live && !raf) raf = requestAnimationFrame(frame); } };
   // zwei Sicherheitsbilder, danach ganz schlafen (nap = -1), bis wake() kommt
@@ -1314,10 +1316,10 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
     },
     // wirklich weg: auch den WebGL-Kontext freigeben – renderer.dispose() allein lässt ihn bestehen (Browser erlauben nur
     // ~16 Kontexte; der älteste – evtl. der laufende – ginge sonst verloren), und die Zeichenfläche leeren
-    _destroy() { renderer.dispose(); try { renderer.forceContextLoss(); } catch { } renderer.domElement.width = renderer.domElement.height = 0; },
+    _destroy() { dead = true; renderer.dispose(); try { renderer.forceContextLoss(); } catch { } renderer.domElement.width = renderer.domElement.height = 0; },
     setPaused() { wake(); },                           // in Ruhe wird ohnehin nicht gezeichnet; nach der Pause ein frisches Bild
     _revive(h, o = {}) {
-      host = h; onSlow = o.onSlow ?? null; onResize = o.onResize ?? null;
+      host = h; onSlow = o.onSlow ?? null; onResize = o.onResize ?? null; onLost = o.onLost ?? null;
       halted = false; bad = 0; times.length = 0; watchFrom = performance.now() + 4000;
       // neue Partie: wieder mit voller Auflösung beginnen (eine Absenkung aus der letzten Partie galt nur dort)
       if (renderer.getPixelRatio() !== PR0) renderer.setPixelRatio(PR0); stage = 0;

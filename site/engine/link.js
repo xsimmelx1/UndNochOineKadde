@@ -60,6 +60,9 @@ export function localLink({ cfg, seed, botSeed = seed, seat = 0, turnTime = 0, t
     pause() { if (paused || closed) return; virt = now(); paused = true; if (timer != null) { clock.clear(timer); timer = null; } },
     resume() { if (!paused || closed) return; base = clock.now(); paused = false; schedule(); },
     get paused() { return paused; },
+    // Optionen mitten in der Partie (nur gegen Bots): Automatisch ziehen, Tempo
+    autoDraw(on) { const ev = room.setAutoDraw(seat, on, now()); if (ev.length) emit(ev); schedule(); },
+    times(t) { room.setTimes(t); },
     view: () => room.viewFor(seat, now()),
     // zum Speichern: Raumzustand + Raumzeit; mit restore wieder aufnehmen
     save: () => ({ ...room.save(), at: now() }),

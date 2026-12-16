@@ -1,7 +1,7 @@
 // App-Hülle: Router, Lobby, Tischwahl, Abrechnung (gegen Bots und online), Partie-Ende, Start.
-import { MODES, WEEKLY, HOUSE_RULES, SPECIALS, buildConfig, weekIndex, DAY_RULES, DAY_NAMES, dayIndex, dayRulesText, modeOpen } from "../engine/modes.js";
+import { MODES, WEEKLY, HOUSE_RULES, SPECIALS, buildConfig, weekIndex, DAY_RULES, DAY_NAMES, dayIndex, dayRulesText, modeOpen, QUICK_HOUSE } from "../engine/modes.js";
 import { pickStages } from "../engine/skill.js";
-import { LADDERS, QUICK_TABLES, fee, maxLoss, settle, canEnter, MIN_LOSS, COMEBACK, comebackOpen, PRACTICE, practiceState, claimPractice } from "../engine/economy.js";
+import { LADDERS, QUICK_TABLES, fee, maxLoss, settle, canEnter, MIN_LOSS, COMEBACK, comebackOpen, PRACTICE, practiceState, claimPractice, repay } from "../engine/economy.js";
 import { unlocked, TOURNEY, tourneyResult, tourneyPrize, TROPHY } from "../engine/progress.js";
 import { newGame, apply, team, handPoints } from "../engine/game.js";
 import { questOf, refreshQuests } from "../engine/quests.js";
@@ -26,7 +26,7 @@ import { cosLines, collection, shop, starStr, feedbackHtml, questCtx, dailyLobby
 import { verify, verifyText, fairness, profil, regeln, trophaeen, tourneyLabel, turnier } from "./pages.js";
 import { sounds, settings } from "./settings.js";
 import { home, giftsHtml, bindGifts } from "./home.js";
-import { pokerMenu, pokerTablePage, pokerRules, stopPoker } from "./poker.js";
+import { pokerMenu, pokerTablePage, pokerRules, pokerBook, stopPoker } from "./poker.js";
 import { locale, t } from "./i18n.js";
 // tischPushed: der Tisch wurde von einer App-Seite aus als neuer Verlaufseintrag geöffnet → nach der Partie per „Zurück“ dorthin
 export let tischPushed = false, pendingResult = null;
@@ -38,7 +38,7 @@ export const ui = { screen: (...a) => screen(...a), topbar: (...a) => topbar(...
   replace: r => { history.replaceState(null, "", "#" + r); route(); },        // ohne neuen Verlaufseintrag (Zurück führt nicht an den alten Tisch)
   level: () => lvl().level, onlineBegin: (...a) => onlineBegin(...a), onlineSettle: (...a) => onlineSettle(...a), snd: (...a) => snd(...a),
   // kein Server erreichbar: dieselbe Spielart gegen Bots anbieten
-  offline: mode => { redirect("lobby"); fx.toast("Server nicht erreichbar – Partie gegen Bots."); playLocal(mode); } };
+  offline: (mode, why) => { redirect("lobby"); if (why === "fail") fx.toast("Server nicht erreichbar – Partie gegen Bots."); playLocal(mode); } };
 // Zweiter Tab/zweites Fenster hat gespeichert: neu laden, damit kein alter Stand zurückgeschrieben wird
 addEventListener("storage", e => { if (e.key === store.STORE_KEY) location.reload(); });
 window.addEventListener("hashchange", route);
@@ -54,7 +54,7 @@ export function route() {
   if (r === "sammlung") return collection();
   if (r === "shop") return shop();
   if (r === "online" || r.startsWith("online-")) return onlinePage(ui, r.slice(6));
-  ({ home: homePage, lobby, poker: pokerMenu, pokertisch: pokerTablePage, pokerregeln: pokerRules, profil, regeln, fair: fairness, einst: settings, klaenge: sounds, turnier, trophaeen, raetsel: puzzleList, tisch: () => (tableState() ? null : onlineTable(ui) || onlineRejoin(ui) || resume() || redirect("lobby")) }[r] || homePage)();
+  ({ home: homePage, lobby, poker: pokerMenu, pokertisch: pokerTablePage, pokerregeln: pokerRules, gaunerbuch: pokerBook, profil, regeln, fair: fairness, einst: settings, klaenge: sounds, turnier, trophaeen, raetsel: puzzleList, tisch: () => (tableState() ? null : onlineTable(ui) || onlineRejoin(ui) || resume() || redirect("lobby")) }[r] || homePage)();
 }
 
 // Startseite ↔ Spielmenü: kurz seitlich rutschen (nur diese Wege, nur einmal – danach ist alles ruhig).
@@ -112,7 +112,8 @@ export function lobby() {
     </nav></div>`, "lobbyscr");
   const box = s.querySelector(".playbox");
   const play = () => {
-    const k = pick, sv = onlineSaved(), stakes = k !== "raetsel" && !!MODES[k].ladder, cb = stakes && comebackOpen(P.wallet);
+    const k = pick, sv = onlineSaved(), stakes = k !== "raetsel" && !!MODES[k].ladder && !P.running,   // läuft eine Partie, gibt es keinen Einsatz zu wählen
+       cb = stakes && comebackOpen(P.wallet);
     const ok = t => L.level >= t.level && canEnter(P.wallet, t), want = QUICK_TABLES.find(t => t.m === quickStake());
     const stake = want && ok(want) ? want.m : ([...QUICK_TABLES].reverse().find(ok) || QUICK_TABLES[0]).m;   // zu hoch geworden: der nächstniedrigere, der geht
     box.innerHTML = `<div class="pb-head"><b>${k === "raetsel" ? "Rätsel" : esc(MODES[k].name)}</b><small>${esc(tagOf(k))}</small></div>
@@ -158,12 +159,14 @@ export function playMode(k) {
   }
   begin({ modeKey: k, tableIdx: LADDERS[m.ladder].indexOf(t), bots: "passend", playerSeed: seed });
 }
-// ohne Netz: dieselbe Spielart mit demselben Einsatz gegen Bots
-export function playLocal(k) {
+// Gegen Bots gelten dieselben Regeln wie online (mit Stapeln)
+const quickHouse = k => (isQuickMode(k) ? { ...QUICK_HOUSE } : {});
+// ohne Netz oder ohne Mitspieler: dieselbe Spielart mit demselben Einsatz gegen Bots
+export function playLocal(k, names = null) {
   const m = MODES[k]; if (!m?.ladder || P.running) return playMode(k);
   const L = lvl().level, t = QUICK_TABLES.find(x => x.m === quickStake() && L >= x.level && canEnter(P.wallet, x)) || [...QUICK_TABLES].reverse().find(x => L >= x.level && canEnter(P.wallet, x));
-  if (comebackOpen(P.wallet) || !t) return begin({ modeKey: k, comeback: true, bots: "passend", playerSeed: P.settings.playerSeed });
-  begin({ modeKey: k, tableIdx: LADDERS[m.ladder].indexOf(t), bots: "passend", playerSeed: P.settings.playerSeed });
+  if (comebackOpen(P.wallet) || !t) return begin({ modeKey: k, comeback: true, bots: "passend", playerSeed: P.settings.playerSeed, names });
+  begin({ modeKey: k, tableIdx: LADDERS[m.ladder].indexOf(t), bots: "passend", playerSeed: P.settings.playerSeed, house: quickHouse(k), quick: true, names });
 }
 
 // ---------- Labor: eigene Sonderkarten und Hausregeln (ohne Einsatz) ----------
@@ -246,12 +249,14 @@ export function resignRunning() {
 export let starting = false;
 // Mehrfach-Tipp: ein Tipp, der erst ankommt, wenn der Tisch schon steht, öffnete sonst „Partie läuft“ über dem Tisch
 export async function begin(o) { if (starting || document.body.classList.contains("tablemode")) return; starting = true; try { await beginInner(o); } finally { starting = false; } }
-export async function beginInner({ modeKey, tableIdx = 0, comeback = false, house = {}, specials = [], bots = "gemischt", playerSeed = "", tourney = false, daily = null }) {
+export async function beginInner({ modeKey, tableIdx = 0, comeback = false, house = {}, specials = [], bots = "gemischt", playerSeed = "", tourney = false, daily = null, quick = false, names = null }) {
   if (P.running) return runningSheet();
   const lad = MODES[modeKey].ladder ? LADDERS[MODES[modeKey].ladder] : null, L = lvl().level;
   if (L < MODES[modeKey].level || !modeOpen(modeKey)) return;
   if (lad && (!lad[tableIdx] || lad[tableIdx].level > L || !canEnter(P.wallet, lad[tableIdx]))) tableIdx = 0;
   comeback = !!(comeback && lad && !tourney && !daily && comebackOpen(P.wallet));   // nur unter 100 Chips (beim Start geprüft)
+  // Läuft online noch eine Partie mit Einsatz? Dieselben Chips dürfen nicht zweimal auf dem Tisch liegen.
+  if (P.onlinePending && !tourney && !daily && (comeback || lad?.[tableIdx]?.m)) { const c = P.onlinePending.code; if (onlineSaved() === c) return go("online-" + c); onlineSettle({ code: c, left: true }); }
   // Tagesdeck: Seed aus dem Datum (für alle gleich, offen nachrechenbar), feste Bots und Namen, feste Uhr
   const dd = daily ? dailyFair(daily) : null;
   const fair = dd ? { serverSeed: dd.serverSeed, commit: await commitment(dd.serverSeed) } : pendingFair || await freshFair(); pendingFair = null;
@@ -259,11 +264,11 @@ export async function beginInner({ modeKey, tableIdx = 0, comeback = false, hous
   const gameNo = dd ? dd.gameNo : ++P.gameNo;
   const seed = await gameSeed(fair.serverSeed, pseed, gameNo);
   const start = (gameNo * 5) % BOTS.length;
-  const botNames = dd ? dailyNames(daily, BOTS) : [0, 1, 2].map(i => BOTS[(start + i * 4) % BOTS.length]);
+  const botNames = dd ? dailyNames(daily, BOTS) : names?.length === 3 ? names : [0, 1, 2].map(i => BOTS[(start + i * 4) % BOTS.length]);
   const levels = dd ? [null, ...DAILY_DECK.stages] : botLevels(bots, 4, gameNo);
   const players = [{ name: P.name, bot: false }, ...botNames.map((nm, i) => ({ name: nm, bot: levels[i + 1] }))];
   const cfg = buildConfig(modeKey, { house, specials, players, matchTime: dd ? DAILY_DECK.matchTime : tourney ? TOURNEY.time : P.settings.matchTime, handSize: tourney ? TOURNEY.hand : 0 });
-  P.running = { mode: modeKey, tableIdx, comeback, ladder: MODES[modeKey].ladder, cfg, seed, serverSeed: fair.serverSeed, commit: fair.commit, playerSeed: pseed, gameNo, chips0: P.wallet.chips, log: [], names: [P.name, ...botNames], levels: [P.settings.botLevel, ...levels.slice(1)], tourney, started: Date.now(),
+  P.running = { mode: modeKey, tableIdx, comeback, ladder: MODES[modeKey].ladder, cfg, seed, serverSeed: fair.serverSeed, commit: fair.commit, playerSeed: pseed, gameNo, chips0: P.wallet.chips, log: [], names: [P.name, ...botNames], levels: [P.settings.botLevel, ...levels.slice(1)], tourney, started: Date.now(), ...(quick ? { quick: true } : {}),
     ...(dd ? { daily, counted: !P.daily.days[daily] } : {}) };
   save();
   go("tisch");
@@ -295,6 +300,8 @@ export function openTable() {
       run.clockLeft = tableClock(); save();
     },
     onEnd: s => finishGame(s),
+    // Gegen Bots wartet die Partie: zurück ins Menü, dort steht „Fortsetzen“
+    onLater: () => { const d = tableSave(); if (d && P.running === run) { const { log, ...room } = d; run.log = log; run.room = room; run.clockLeft = tableClock(); save(); } if (tischPushed) history.back(); else redirect("lobby"); },
     // Münzfluss am Tischende genau wie die Abrechnung: wer zahlt, wer bekommt (am Vierertisch auch Platz 2)
     payout: s => t.m ? settle({ ranking: s.ranking, points: s.hands.map((_, q) => handPoints(s, q)), table: t, balances: [Math.min(P.wallet.chips, run.chips0 ?? Infinity), ...Array(s.hands.length - 1).fill(Infinity)], teams: s.cfg.teams, teamOf: q => team(s, q) }) : null,
     onInfo: () => modal.open(`<h2>${esc(m.name)}</h2>${rulesHtml(tableState())}`),
@@ -372,7 +379,7 @@ export function finishGame(s) {
   if (run.tourney && P.tourney) {
     P.tourney = tourneyResult(P.tourney, place);
     tour = { ...P.tourney, prize: tourneyPrize(P.tourney) };
-    if (P.tourney.phase === "done") { P.stats.tournaments++; if (P.tourney.place === 0) P.stats.tournamentWins++; P.wallet.chips += tour.prize; }
+    if (P.tourney.phase === "done") { P.stats.tournaments++; if (P.tourney.place === 0) P.stats.tournamentWins++; P.wallet.chips += tour.prize; r.repaid += repay(P.wallet, tour.prize); }
   }
   // Übungssieg: kleine Chips-Belohnung (Tisch ohne Einsatz, nicht Tagesdeck/Turnier), höchstens 5× am Tag
   const wonGame = !gaveUp && (teams ? r.teamWon : place === 0);
@@ -420,7 +427,7 @@ export function results({ s, st, run, t, before, gain, Lb, La, unlocks, achs, wo
   if (La > Lb) setTimeout(() => snd("level"), 700);
   if (t.m) { fx.countUp(scr.querySelector("#gainv"), 0, st.delta[0], 900, v => (v >= 0 ? "+" : "") + fmt(v)); fx.countUp(scr.querySelector("#balv"), before, P.wallet.chips, 1200); setTimeout(() => snd("chip"), 300); }
   scr.querySelector("[data-verify]").onclick = async () => { const r = await verify(P.fair[0]); scr.querySelector("#vres").innerHTML = verifyText(r); };
-  scr.querySelector("[data-again]").onclick = () => { if (run.tourney) return go("turnier"); if (run.daily) return dailySheet(); playMode(run.mode); };
+  scr.querySelector("[data-again]").onclick = () => { if (run.tourney) return go("turnier"); if (run.daily) return dailySheet(); if (run.quick) return playLocal(run.mode, run.names.slice(1)); playMode(run.mode); };
   scr.querySelector(".dd-res [data-share]")?.addEventListener("click", e => shareText(e.currentTarget, dailyShareText(daily.key, daily)));
 }
 

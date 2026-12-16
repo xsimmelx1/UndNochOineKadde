@@ -9,6 +9,7 @@ for (const [w, h] of [[844, 390], [640, 360], [1280, 720], [390, 844]].filter(x 
   const shot = async n => { if (OUT) await b.shot(`${OUT}/pk-${w}-${n}.png`); };
   const money = () => b.q(`(() => { const p = JSON.parse(localStorage.getItem("fk:profil")); return [p.wallet.chips, p.poker.seat ? p.poker.seat.stacks[0] : 0, p.poker.stats.net, !!p.poker.seat?.hand]; })()`);
   const until = async (e, ms = 20000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await b.q(e)) return true; await sleep(80); } return false; };
+  const menu = async (k, wait) => { await b.tap("[data-menu]", { wait: 350 }); await b.tap(`#modal [data-${k}]`, { wait }); };   // Zahnrad → Eintrag
   const fits = sel => b.q(`[...document.querySelectorAll(${JSON.stringify(sel)})].filter(e => { const r = e.getBoundingClientRect(); return r.width && (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1); }).map(e => e.className + "|" + e.textContent.trim().slice(0, 20))`);
   try {
     await goto(b, URL, 500); await b.q(`localStorage.clear(); localStorage.setItem("fk:profil", ${JSON.stringify(JSON.stringify(PROFILE))}); true`); await goto(b, URL + "?x=1", 900);
@@ -39,7 +40,7 @@ for (const [w, h] of [[844, 390], [640, 360], [1280, 720], [390, 844]].filter(x 
       check(hands >= 6, `${variant}: 6 Hände gespielt (${hands}), ${shows}× aufgedeckt`); check(!over.length, `${variant}: alles im Bild ${JSON.stringify([...new Set(over)].slice(0, 6))}`);
       await until(`!!document.querySelector(".pk-bar [data-a], #modal:not([hidden]) [data-up]")`);
       if (await b.q(`!!document.querySelector("#modal:not([hidden]) [data-up]")`)) await b.tap(`#modal [data-up]`, { wait: 500 });
-      else { await b.tap(`[data-leave]`, { wait: 400 }); if (await b.q(`!document.querySelector("#modal").hidden`)) await b.tap(`#modal [data-y]`, { wait: 500 }); }
+      else { await menu("leave", 400); if (await b.q(`!document.querySelector("#modal").hidden`)) await b.tap(`#modal [data-y]`, { wait: 500 }); }
       const [c1, t1, net] = await money(); check(await b.q(`location.hash === "#poker"`) && !t1, `${variant}: aufgestanden, zurück im Menü`);
       const prev = variant === "draw" && (w === 844 || w === 390) ? globalThis.net0 : 0; check(c1 - c0 === net - prev, `${variant}: Guthaben ${c0} → ${c1} passt zur Statistik (${net - prev})`); globalThis.net0 = net;
     }
@@ -54,16 +55,28 @@ for (const [w, h] of [[844, 390], [640, 360], [1280, 720], [390, 844]].filter(x 
       const mid = async () => { for (let i = 0; i < 60; i++) { if (await b.q(`!!document.querySelector("#modal:not([hidden]) [data-re]")`)) await b.tap("[data-re]", { wait: 200 }); else if (await b.q(`!!document.querySelector("[data-next]")`)) await b.tap("[data-next]", { wait: 200 });
         else if (await b.q(`!!document.querySelector(".pk-bar .btn.green")`)) { await b.tap(".pk-bar .btn.green", { wait: 60 }); if (await b.q(`!document.querySelector(".pk-bar .btn")`)) return true; } else await sleep(120); } return false; };
       let seen = false;
-      for (let i = 0; i < 8 && !seen; i++) { await mid(); await b.tap("[data-leave]", { wait: 500 }); seen = await b.q(`!!document.querySelector("#modal:not([hidden]) [data-y]")`); if (!seen) { await b.tap(`[data-sit], .resume`, { wait: 400 }); } }
+      for (let i = 0; i < 8 && !seen; i++) { await mid(); await menu("leave", 500); seen = await b.q(`!!document.querySelector("#modal:not([hidden]) [data-y]")`); if (!seen) { await b.tap(`[data-sit], .resume`, { wait: 400 }); } }
       check(seen, "Aufstehen mitten in der Hand fragt nach"); await sleep(900); const h1 = await hand(); await sleep(7000); check(await hand() === h1, `offene Frage hält den Tisch an (${h1})`);
       await b.tap("#modal [data-n]", { wait: 200 }); check(await until(`!!document.querySelector(".pk-bar .btn, #modal:not([hidden]) [data-up]")`), "Weiterspielen: Tisch läuft weiter");
       for (let i = 0; i < 30 && !await b.q(`JSON.parse(localStorage.getItem("fk:profil")).poker.seat?.past.length > 0`); i++) await mid();
-      await mid(); await b.tap("[data-fair]", { wait: 700 }); const h2 = await hand(); await sleep(6000); check(await hand() === h2, `Fairness-Fenster hält den Tisch an (${h2})`);
+      await mid(); await menu("fair", 700); const h2 = await hand(); await sleep(6000); check(await hand() === h2, `Fairness-Fenster hält den Tisch an (${h2})`);
       await b.q(`document.querySelectorAll("#modal [data-i]").forEach(x => x.click()); true`); await sleep(1200);
       check(await b.q(`(() => { const o = [...document.querySelectorAll("#modal .pk-past p")]; return o.length > 0 && o.every(x => !x.hidden && !x.textContent.includes("✘")); })()`), "alle letzten Hände nachgerechnet");
       await b.tap("#modal [data-ok]", { wait: 200 }); check(await until(`!!document.querySelector(".pk-bar .btn, #modal:not([hidden]) [data-up]")`), "nach dem Schließen geht es weiter");
+      // Nach dem Passen: „Nächste Hand“ (auch doppelt getippt) rechnet die Hand zu Ende und teilt genau eine neue aus
+      { const no = () => b.q(`JSON.parse(localStorage.getItem("fk:profil")).poker.seat?.no`); let skips = 0;
+        for (let i = 0; i < 14 && skips < 3; i++) { if (!await until(`!!document.querySelector('.pk-bar [data-a="fold"], .pk-bar [data-a="check"], .pk-bar [data-a="draw"], [data-next], #modal:not([hidden]) [data-re]')`)) break;
+          if (await b.q(`!!document.querySelector('.pk-bar [data-a="fold"]')`)) { const n0 = await no(); await b.tap('.pk-bar [data-a="fold"]', { wait: 60 }); if (await until(`!!document.querySelector("[data-skip], [data-next]")`, 3000) && await b.q(`!!document.querySelector("[data-skip]")`)) { const t = Date.now(); await b.q(`(() => { const x = document.querySelector("[data-skip]"); x?.click(); x?.click(); return true; })()`); const ok = await until(`(JSON.parse(localStorage.getItem("fk:profil")).poker.seat?.no) > ${n0}`, 4000); skips++; check(ok && await no() === n0 + 1, `nach dem Passen: neue Hand nach ${Date.now() - t} ms (${n0} → ${await no()})`); await sleep(300); } }
+          else await b.tap('.pk-bar [data-a="check"], .pk-bar [data-a="draw"], [data-next], #modal [data-re]', { wait: 250 }); }
+        check(skips > 0, `„Nächste Hand“ ${skips}× benutzt`); }
+      // Pause: Optionen wirken sofort und bleiben gespeichert; „Später weiter“ lässt Tisch und Hand stehen
+      await mid(); await b.tap("[data-menu]", { wait: 400 }); check((await fits("#modal .sheet, #modal .btn, #modal .og-sw")).length === 0 && await b.q(`(() => { const s = document.querySelector("#modal .sheet"); return s.scrollHeight <= s.clientHeight + 1; })()`), "Pause passt ohne Scrollen");
+      await b.tap('#modal [data-ogspeed="ruhig"]', { wait: 120 }); await b.tap('#modal [data-og="fourColor"]', { wait: 120 }); await b.tap('#modal [data-og="chat"]', { wait: 120 }); await shot("pause");
+      check(await b.q(`(() => { const s = JSON.parse(localStorage.getItem("fk:profil")).settings; return s.speed === "ruhig" && s.fourColor && !s.chat; })()`), "Optionen am Tisch gespeichert");
+      await b.tap('#modal [data-ogspeed="schnell"]', { wait: 120 }); const h3 = await hand(); await b.tap("#modal [data-later]", { wait: 600 }); check(await b.q(`location.hash === "#poker" && !!document.querySelector(".resume")`), "Später weiter: zurück im Menü, Tisch wartet"); await sleep(2500); check(await hand() === h3, `Hand unverändert (${h3})`); await b.tap(".resume", { wait: 600 });
+      await b.tap('[data-foe="1"]', { wait: 400 }); check(await b.q(`!!document.querySelector("#modal .foe")`), "Tipp auf ein Gesicht öffnet die Figur"); await b.tap("#modal [data-ok]", { wait: 300 });
       // Aufstehen: Guthaben + Stapel bleibt gleich (nur das schon Gesetzte fehlt)
-      seen = false; for (let i = 0; i < 8 && !seen; i++) { await mid(); await b.tap("[data-leave]", { wait: 500 }); seen = await b.q(`!!document.querySelector("#modal:not([hidden]) [data-y]")`); if (!seen) await b.tap(`[data-sit], .resume`, { wait: 400 }); }
+      seen = false; for (let i = 0; i < 8 && !seen; i++) { await mid(); await menu("leave", 500); seen = await b.q(`!!document.querySelector("#modal:not([hidden]) [data-y]")`); if (!seen) await b.tap(`[data-sit], .resume`, { wait: 400 }); }
       await sleep(1200); const [c, , net] = await money(); const left = await b.q(`(() => { const s = JSON.parse(localStorage.getItem("fk:profil")).poker.seat; return s.hand ? +(/Die ([\\d.]+) Chips/.exec(document.querySelector("#modal").textContent)?.[1] || "0").replace(".", "") : 0; })()`), st0 = (await money())[1];
       await b.tap("#modal [data-y]", { wait: 600 }); const m2 = await money(); check(!m2[3] && m2[0] - c === st0 - left, `aufgestanden: Stapel ${st0} − gesetzt ${left} zurück im Guthaben (${c} → ${m2[0]}, netto ${net} → ${m2[2]})`);
       // UNOK-Partie mit Einsatz offen: weder hinsetzen noch nachkaufen

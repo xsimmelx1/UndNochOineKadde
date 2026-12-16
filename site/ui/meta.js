@@ -120,12 +120,11 @@ export function questEvent(ev) {
 export function questSheet() {
   if (refreshQuests(P.quests, questCtx())) save();
   const sh = modal.open(`<h2>Wochenaufgaben</h2>
-    <p>Drei kleine Ziele. <b>Sie verfallen nicht</b>: Was du nicht schaffst, bleibt einfach stehen. Jeden Montag gibt es für erledigte Aufgaben neue. Die Chips bekommst du sofort beim Erreichen.</p>
-    <div class="qs">${P.quests.slots.map(x => { const d = questOf(x.k), pct = Math.round(x.p / d.goal * 100);
-      return `<div class="q ${x.done ? "done" : ""}"><div class="q-t"><b>${esc(d.text(d.goal))}</b><small>${x.done ? "✓ geschafft – neue Aufgabe ab Montag" : `${x.p} / ${d.goal}`}</small></div>
-        <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="${d.goal}" aria-valuenow="${x.p}"><i style="width:${pct}%"></i></div><span class="q-r">+${d.reward}</span></div>`; }).join("")}</div>
-    <p class="muted" style="font-size:13px;margin:10px 0 0">Bisher geschafft: ${P.quests.done}</p>
-    <button class="btn gold" data-ok style="width:100%;margin-top:12px">Alles klar</button>`, { center: true });
+    <p class="q-i">Sie verfallen nicht. Für Erledigtes kommt am Montag etwas Neues.</p>
+    <div class="qlist">${P.quests.slots.map(x => { const d = questOf(x.k), pct = Math.round(x.p / d.goal * 100);
+      return `<div class="q ${x.done ? "done" : ""}"><b class="q-n">${esc(d.text(d.goal))}</b><span class="q-r"><span class="chip-ico"></span>+${d.reward}</span>
+        <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="${d.goal}" aria-valuenow="${x.p}"><i style="width:${pct}%"></i></div><small class="q-s">${x.done ? "geschafft" : `${x.p} / ${d.goal}`}</small></div>`; }).join("")}</div>
+    <button class="btn wide" data-ok style="margin-top:12px">Schließen</button>`, { center: true, cls: "quests" });
   sh.querySelector("[data-ok]").onclick = () => modal.close();
 }
 

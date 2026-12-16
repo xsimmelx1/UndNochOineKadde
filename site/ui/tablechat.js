@@ -36,11 +36,7 @@ export function say(p, text) {
 }
 // Bot-Spruch: nur wenn eingeschaltet, mit Wahrscheinlichkeit und eigener Abklingzeit
 // Gesicht reagiert kurz: "ouch" (Schreck) oder "joy" (Freude)
-export function react(p, kind, ms = 1700) {
-  const el = seatEl(p); if (!el) return;
-  el.classList.remove("ouch", "joy"); el.classList.add(kind);
-  clearTimeout(el._react); el._react = setTimeout(() => el.classList.remove(kind), ms);
-}
+export const react = (p, kind, ms) => fx.react(seatEl(p), kind, ms);
 // Blinzeln: alle paar Sekunden ein zufälliges Gesicht, sehr kurz – ohne Dauer-Animation (kostet zwischendurch nichts)
 export function blinkLoop(t) {
   if (!T || T !== t) return;

@@ -73,6 +73,8 @@ export const SPECIALS = [
 ];
 
 // Konfiguration für die Engine bauen
+// Schnelles Spiel (online und gegen Bots gleich): klassisch mit Stapeln (+2 auf +2 usw.) – so erwarten es die meisten
+export const QUICK_HOUSE = { stack: true };
 export function buildConfig(modeKey, opts = {}) {
   const m = MODES[modeKey];
   let extras = [...(m.extras || [])], rules = { ...(m.rules || {}) };

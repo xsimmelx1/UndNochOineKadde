@@ -3,10 +3,13 @@
 // Chips selbst sind nie kaufbar. Freigeschaltet bleibt freigeschaltet (Bedingungen hängen an Werten, die nie sinken;
 // Gekauftes steht in p.owned).
 import { levelOf } from "./progress.js";
+import { CAST } from "./pokercast.js";
 
 const lv = p => levelOf(p.exp || 0).level;
 const st = (p, k) => p.stats?.[k] || 0;
 const R = (text, test) => ({ text, test });
+// Gaunerbuch: alle acht Figuren eines Ortes mindestens einmal am Pokertisch ausgenommen
+const book = (p, at) => CAST.filter(c => c.at === at).every(c => p.poker?.foes?.[c.n]?.out > 0);
 // Shop-Preise: billig früh, teuer erst spät freigegeben – ein einzelner Glückssieg (×80 bringt grob 10.000) kauft nicht alles
 const $ = (price, level) => ({ price, level });
 export const COSMETICS = {
@@ -37,6 +40,9 @@ export const COSMETICS = {
     { key: "gold", name: "Gold", req: R("Erreiche die Gold-Medaille (1.000 Trophäen)", p => (p.trophies?.best || 0) >= 1000) },
     { key: "stern", name: "Sterne", req: R("Hole in 3 Modi alle 3 Sterne", p => st(p, "star3") >= 3) },
     { key: "regenbogen", name: "Regenbogen", req: R("Löse alle 25 Rätsel", p => st(p, "puzzles") >= 25) },
+    { key: "blech", name: "Blech", req: R("Nimm im Hinterhof alle 8 Gauner aus", p => book(p, "hof")) },
+    { key: "messing", name: "Messing", req: R("Nimm im Keller alle 8 Gauner aus", p => book(p, "keller")) },
+    { key: "samt", name: "Samt", req: R("Nimm im Casino alle 8 Gauner aus", p => book(p, "casino")) },
     { key: "kupfer", name: "Kupfer", shop: $(2000, 4) },
     { key: "jade", name: "Jade", shop: $(4000, 6) },
     { key: "rubin", name: "Rubin", shop: $(8000, 8) },

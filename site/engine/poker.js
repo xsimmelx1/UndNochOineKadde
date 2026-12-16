@@ -189,6 +189,19 @@ export function replayHand(table, seed, log) {
   for (const a of log) { if (h.turn !== a.p || !act(h, a)) return null; }
   return h;
 }
+// Gewinnchance je Platz bei offen liegenden Händen (Hold'em): null = nicht mehr dabei. Rechnet nur mit dem, was alle sehen – offene Hände
+// und offene Karten; gepasste Karten und der Stapel gelten als unbekannt. Ab drei offenen Karten werden alle Möglichkeiten gezählt.
+export function chances(hands, board, rnd = Math.random, sims = 2400) {
+  const who = hands.map((x, p) => x ? p : -1).filter(p => p >= 0), out = hands.map(x => x ? 0 : null), seen = new Set([...board, ...who.flatMap(p => hands[p])]), rest = [];
+  for (let c = 0; c < 52; c++) if (!seen.has(c)) rest.push(c);
+  let n = 0; const count = b => { let top = -1, ws = []; for (const p of who) { const v = handValue([...hands[p], ...b]); if (v > top) { top = v; ws = [p]; } else if (v === top) ws.push(p); } n++; for (const p of ws) out[p] += 1 / ws.length; };
+  const miss = 5 - board.length;
+  if (miss <= 0) count(board);
+  else if (miss === 1) for (const c of rest) count([...board, c]);
+  else if (miss === 2) for (let i = 0; i < rest.length; i++) for (let j = i + 1; j < rest.length; j++) count([...board, rest[i], rest[j]]);
+  else for (let s = 0; s < sims; s++) { for (let i = 0; i < miss; i++) { const j = i + Math.floor(rnd() * (rest.length - i)); [rest[i], rest[j]] = [rest[j], rest[i]]; } count([...board, ...rest.slice(0, miss)]); }
+  return out.map(x => x == null ? null : x / n);
+}
 // Was Platz p sehen darf: eigene Karten, offene Karten, Einsätze – sonst nichts (Grundlage für die Bots)
 export const viewOf = (h, p) => ({ variant: h.variant, n: h.n, me: p, hole: [...h.holes[p]], board: [...h.board], street: h.street, drawing: h.drawing, bb: h.bb, pot: potOf(h), cur: h.cur, bets: [...h.bets], put: [...h.put],
   stacks: [...h.stacks], folded: [...h.folded], allin: [...h.allin], button: h.button, raises: h.raises, aggressor: h.aggressor, drew: [...h.drew], last: h.last.map(x => x && { ...x }), legal: h.turn === p ? legal(h) : null });

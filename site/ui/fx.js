@@ -2,12 +2,17 @@
 import { numFmt, t } from "./i18n.js";
 export const reduced = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 let speed = 1;
-export const setSpeed = s => { speed = s === "schnell" ? 0.55 : 1; };
+export const setSpeed = s => { speed = s === "schnell" ? 0.55 : s === "ruhig" ? 1.35 : 1; };
 export const dur = ms => reduced() ? 1 : Math.round(ms * speed);
 // Spieltempo (Bedenkzeit der Bots usw.) – bleibt auch bei „Bewegung reduzieren“ erhalten, sonst wird das Spiel unlesbar
 export const pace = ms => Math.round(ms * speed);
 export const wait = ms => new Promise(r => setTimeout(r, dur(ms)));
 const layer = () => document.getElementById("layer");
+// Gesicht reagiert kurz: "ouch" (Schreck) oder "joy" (Freude). el: das Element mit dem Gesicht darin
+export function react(el, kind, ms = 1700) {
+  if (!el) return; el.classList.remove("ouch", "joy"); el.classList.add(kind);
+  clearTimeout(el._react); el._react = setTimeout(() => el.classList.remove(kind), ms);
+}
 // Ende einer Animation – ältere WebViews kennen Animation.finished nicht
 const done = anim => anim.finished || new Promise(r => { anim.onfinish = r; anim.oncancel = r; });
 

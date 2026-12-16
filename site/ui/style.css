@@ -1199,12 +1199,12 @@ h4.opt { margin: 12px 0 6px; font-size: 13.5px; font-weight: 600; color: var(--i
 }
 /* Wochenaufgaben */
 .lobby .gift.quest svg { stroke: #8a5a2a; }
-.qs { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
-.q { display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; align-items: center; padding: 10px 12px; border-radius: 14px; background: rgba(255,240,215,.08); border: 1px solid rgba(255,220,170,.22); }
-.q-t { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
-.q-t b { font-size: 15px; } .q-t small { flex: none; color: var(--ink3); }
-.q .bar { margin: 0; } .q-r { font-weight: 700; color: #ffd56a; font-size: 14px; }
-.q.done { background: rgba(61,187,108,.16); border-color: rgba(120,230,160,.45); } .q.done .q-t small { color: #b8f5c9; }
+.qlist { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+.q { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px 12px; align-items: center; padding: 11px 13px 12px; border-radius: 14px; background: rgba(255,240,215,.08); border: 1px solid rgba(255,220,170,.22); }
+.q-n { font-size: 15.5px; line-height: 1.25; text-wrap: balance; } .q .bar { margin: 0; } .q-i { margin: 0; font-size: 14px; }
+.q-r { display: inline-flex; align-items: center; gap: 5px; justify-self: end; font-weight: 700; color: #ffd56a; font-size: 15px; white-space: nowrap; } .q-r .chip-ico { width: 16px; height: 16px; }
+.q-s { justify-self: end; min-width: 3.2em; text-align: right; color: var(--ink2); font-weight: 600; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.q.done { background: rgba(61,187,108,.16); border-color: rgba(120,230,160,.45); } .q.done .q-s { color: #b8f5c9; } .q.done .q-n { opacity: .75; }
 /* Modus-Sterne & Rückmeldung */
 .mstars { color: #ffd56a; letter-spacing: 1px; font-style: normal; text-shadow: 0 1px 2px rgba(0,0,0,.5); }
 .mstars i { font-style: normal; color: rgba(255,255,255,.28); }
@@ -1235,6 +1235,8 @@ h4.opt { margin: 12px 0 6px; font-size: 13.5px; font-weight: 600; color: var(--i
 .avatar.fr-stern { --fr1: #b48bff; --fr2: #ffd56a; }
 .avatar.fr-regenbogen { box-shadow: 0 0 0 3px #e23a45, 0 0 0 5px #f2a900, 0 0 0 7px #17a868, 0 0 0 9px #2a6ae6, 0 3px 0 9px rgba(0,0,0,.3); }
 /* Shop-Rahmen */
+.avatar.fr-blech { box-shadow: 0 0 0 3px #aab4bd, 0 0 0 4px #5d666e, 0 0 0 7px #8d979f, 0 3px 0 7px rgba(0,0,0,.3); } .avatar.fr-messing { box-shadow: 0 0 0 3px #e2b95a, 0 0 0 4px #6d4b12, 0 0 0 7px #b98a2e, 0 3px 0 7px rgba(0,0,0,.3); }
+.avatar.fr-samt { box-shadow: 0 0 0 4px #8e1230, 0 0 0 5px #f0c763, 0 0 0 8px #5c0c1c, 0 3px 0 8px rgba(0,0,0,.3); }
 .avatar.fr-kupfer { --fr1: #e08a5a; --fr2: #8a3a1a; } .avatar.fr-jade { --fr1: #6fe0a8; --fr2: #1a7a4e; }
 .avatar.fr-rubin { --fr1: #ff5a72; --fr2: #8a0f24; } .avatar.fr-saphir { --fr1: #6aa8ff; --fr2: #1a3a9a; }
 .avatar.fr-diamant { box-shadow: 0 0 0 3px #fff, 0 0 0 5px #9ec8ff, 0 0 0 7px #fff, 0 0 12px 7px rgba(170,215,255,.75), 0 3px 0 7px rgba(0,0,0,.3); }
@@ -1452,3 +1454,17 @@ p.ok { color: #3ad06a; } p.bad { color: #ff6b6b; }
   #modal.center .sheet:has(.ka) { width: min(720px, 95vw); max-width: none; padding: 12px 16px; } .sheet:has(.ka) > h2 { margin: 0 0 2px; font-size: 19px; }
   .ka { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 16px; align-items: center; } .ka .ka-loan { margin: 0 0 10px; grid-template-columns: 50px 1fr; font-size: 14.5px; line-height: 1.3; } .ka .ka-shark { width: 50px; height: 50px; }
   .ka-list dt { white-space: nowrap; } .ka-loan .btn { min-height: 44px; padding-block: 8px; } }
+
+/* ---------- Pause und Optionen am Tisch (UNOK und Poker) ---------- */
+.sheet.ingame .hint-s { margin: 0 0 10px; } .ig { display: grid; gap: 14px; } .ig-go { display: grid; gap: 9px; align-content: end; } .ig-go .btn small { display: block; font-size: 12px; font-weight: 500; opacity: .8; line-height: 1.2; }
+.ig-go .btn.wide { flex-direction: column; gap: 0; } .row.two > .btn { flex: 1 1 0; min-width: 0; }
+.og { display: grid; gap: 2px; align-content: start; } .og-sw { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; padding: 4px 2px; font-size: 15.5px; font-weight: 600; text-align: left; border-bottom: 1px solid var(--line); }
+.og-sw .sw { flex: none; } .og-sw.on .sw { background: var(--good); } .og-sw.on .sw::after { transform: translateX(18px); } .og > .og-sw:last-child { border-bottom: 0; }
+.og-vol { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 14px; border-bottom: 1px solid var(--line); } .og-vol .og-sw { width: auto; border: 0; gap: 10px; } .og-vol input { width: 100%; min-width: 0; height: 36px; accent-color: #ffc23d; } .og-vol input:disabled { opacity: .35; }
+.og-seg { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 14px; padding: 6px 2px; border-bottom: 1px solid var(--line); font-size: 15.5px; font-weight: 600; } .og-seg .seg button { padding: 8px 4px; }
+@media (orientation: landscape) and (max-height: 560px) {
+  #modal.center .sheet.ingame { width: min(720px, 94vw); max-width: none; padding: 12px 16px; } .sheet.ingame > h2 { margin: 0; font-size: 19px; } .sheet.ingame .hint-s { margin: 0 0 6px; font-size: 12.5px; }
+  .ig { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 20px; } .og-sw { min-height: 40px; font-size: 14.5px; } .og-seg { padding: 4px 2px; font-size: 14.5px; } .og-seg .seg button { padding: 7px 3px; font-size: 13px; } .ig-go .btn { min-height: 44px; padding-block: 6px; }
+  #modal.center .sheet.quests { width: min(760px, 94vw); max-width: none; padding: 14px 16px; } .sheet.quests .qlist { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); } .sheet.quests .q { grid-template-rows: 1fr auto; align-items: start; } .sheet.quests .q > .bar, .sheet.quests .q-s { align-self: center; }
+}
+@media (orientation: landscape) and (max-height: 370px) { .og-sw { min-height: 36px; } .ig-go { gap: 7px; } .ig-go .btn { min-height: 40px; } }

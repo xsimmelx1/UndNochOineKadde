@@ -2,15 +2,15 @@
 // Fassung (fk-version) wie dieser Speicher, kommen alle übrigen Dateien sofort aus dem Speicher – sonst aus dem Netz. So kommen
 // Updates weiter sofort an, ohne bei jedem Start über 50 Dateien einzeln nachzufragen. Ohne Verbindung: alles aus dem Speicher.
 // Beim Installieren wird alles frisch vom Server geholt (nicht aus dem HTTP-Cache), damit kein alter Stand eingefroren wird.
-const V = "fk-0.45.0";
+const V = "fk-0.46.0";
 const FACES = "fk-faces-2";                    // gespeicherte Kartenbilder (wie in ui/scene3d.js)
 // three.js liegt in einem eigenen Cache, der nur mit einer neuen three.js-Version wechselt – sonst lüde jedes
 // App-Update die Bibliothek neu. Neue three.js-Version → Namen ändern.
 // three.min.js: nur die genutzten Teile, verkleinert (590 KB statt 2,1 MB; gepackt 148 statt 419 KB) – Bau siehe vendor/three/BAU.txt
 const THREE_C = "fk-three-r187-min";
 const THREE_FILES = ["vendor/three/three.min.js", "vendor/three/LICENSE.txt"];
-const FILES = ["./", "index.html", "manifest.webmanifest", "ui/style.css", "ui/poker.css", "ui/app.js", "ui/shell.js", "ui/home.js", "ui/poker.js", "ui/pokerart.js", "ui/gauner.js", "ui/kasse.js", "ui/pokerscene.js", "ui/pokerrooms.js", "assets/poker/hof.webp", "assets/poker/keller.webp", "assets/poker/casino.webp", "ui/puzzles.js", "ui/meta.js", "ui/pages.js", "ui/settings.js", "ui/table.js", "ui/tableview.js", "ui/tablegl.js", "ui/tablechat.js", "ui/tableanim.js", "ui/online.js", "ui/cardart.js", "ui/fx.js", "ui/sound.js", "ui/soundpacks.js", "ui/i18n.js", "ui/lang/en.js", "ui/recorder.js", "ui/store.js", "ui/modal.js", "ui/avatar.js", "ui/scene3d.js",
-  "engine/game.js", "engine/cards.js", "engine/rng.js", "engine/bots.js", "engine/modes.js", "engine/economy.js", "engine/progress.js", "engine/skill.js", "engine/daily.js", "engine/puzzle.js", "engine/quests.js", "engine/review.js", "engine/cosmetics.js", "engine/room.js", "engine/net.js", "engine/link.js", "engine/client.js", "engine/remote.js", "engine/result.js", "engine/poker.js", "engine/pokerbots.js", "engine/pokerseat.js",
+const FILES = ["./", "index.html", "manifest.webmanifest", "ui/style.css", "ui/poker.css", "ui/app.js", "ui/shell.js", "ui/home.js", "ui/poker.js", "ui/pokerart.js", "ui/gauner.js", "ui/ingame.js", "ui/kasse.js", "ui/pokerscene.js", "ui/pokerrooms.js", "assets/poker/hof.webp", "assets/poker/keller.webp", "assets/poker/casino.webp", "ui/puzzles.js", "ui/meta.js", "ui/pages.js", "ui/settings.js", "ui/table.js", "ui/tableview.js", "ui/tablegl.js", "ui/tablechat.js", "ui/tableanim.js", "ui/online.js", "ui/cardart.js", "ui/fx.js", "ui/sound.js", "ui/soundpacks.js", "ui/i18n.js", "ui/lang/en.js", "ui/recorder.js", "ui/store.js", "ui/modal.js", "ui/avatar.js", "ui/scene3d.js",
+  "engine/game.js", "engine/cards.js", "engine/rng.js", "engine/bots.js", "engine/modes.js", "engine/economy.js", "engine/progress.js", "engine/skill.js", "engine/daily.js", "engine/puzzle.js", "engine/quests.js", "engine/review.js", "engine/cosmetics.js", "engine/room.js", "engine/net.js", "engine/link.js", "engine/client.js", "engine/remote.js", "engine/result.js", "engine/poker.js", "engine/pokerbots.js", "engine/pokercast.js", "engine/pokerseat.js",
   "assets/fonts/fredoka-latin.woff2", "assets/fonts/fredoka-latin-ext.woff2", "assets/icon.svg", "assets/icon-192.png", "assets/icon-512.png", "assets/icon-maskable-512.png",
   "assets/LIZENZEN.txt", "assets/fonts/OFL.txt",
   ...["card1", "card2", "card3", "slide1", "slide2", "slide3", "slide4", "shove", "riffle", "chip1", "chip2", "chip3", "clock"].map(n => `assets/sfx/${n}.mp3`)];
@@ -21,10 +21,16 @@ self.addEventListener("install", e => {
   ]).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", e => {
-  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== V && k !== FACES && k !== THREE_C).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== V && k !== FACES && k !== THREE_C && k !== CLIENTS).map(k => caches.delete(k)))).then(() => tidy().catch(() => { })).then(() => self.clients.claim()));
 });
 // Seiten, die aus dem Cache geladen wurden (langsames Netz/offline): ihre Dateien auch aus dem Cache – ein Stand je Seite
-const fromCache = new Set();
+// Der Browser beendet einen untätigen Service Worker nach etwa 30 s. Deshalb steht der Merker zusätzlich in einem kleinen Cache – sonst
+// ginge nach einer Minute im Menü jede weitere Datei (Poker, 3D, Klänge) wieder zuerst ins Netz.
+const CLIENTS = "fk-clients", seen = new Set(), keyOf = id => new Request(`__c/${V}/${id}`);
+const fromCache = { add(id) { seen.add(id); return caches.open(CLIENTS).then(c => c.put(keyOf(id), new Response("1"))).catch(() => { }); },
+  async has(id) { if (!id) return false; if (seen.has(id)) return true; try { const hit = await (await caches.open(CLIENTS)).match(keyOf(id)); if (hit) seen.add(id); return !!hit; } catch { return false; } } };
+// alte Merker: andere Fassung oder Seite längst zu
+async function tidy() { const c = await caches.open(CLIENTS), open = new Set((await self.clients.matchAll({ includeUncontrolled: true })).map(x => x.id)); for (const r of await c.keys()) { const [, v, id] = r.url.match(/__c\/([^/]+)\/(.+)$/) || []; if (v !== V || !open.has(id)) await c.delete(r); } }
 // Kurz nach einer Veröffentlichung kann ein Zwischenserver einzelne Dateien noch alt ausliefern. Darum wird der Speicher
 // frühestens 15 Minuten nach dem Einrichten einmal im Hintergrund komplett nachgeprüft – danach nie wieder für diese Fassung.
 async function recheck() {
@@ -54,7 +60,7 @@ self.addEventListener("fetch", e => {
     // länger aufs Netz (alt und neu gemischt hieße: fehlender Export → weißer Bildschirm).
     const nav = e.request.mode === "navigate", script = e.request.destination === "script";
     const cached = async () => (await (await caches.open(V)).match(e.request, { ignoreSearch: true })) || caches.match(e.request, { ignoreSearch: true });
-    if (!nav && fromCache.has(e.clientId)) { const hit = await cached(); if (hit) return hit; }
+    if (!nav && await fromCache.has(e.clientId)) { const hit = await cached(); if (hit) return hit; }
     const net = fetch(e.request, { cache: "no-cache" }).then(async res => {
       if (res.ok) {
         const c = await caches.open(V);

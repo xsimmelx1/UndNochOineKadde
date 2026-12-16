@@ -212,6 +212,8 @@ export function createRoom({ cfg, seed, botSeed = seed, now = 0, turnTime = 0, t
       R.adraw[p] = !!on; if (s.finished) return [];
       plan(now); return room.tick(now);
     },
+    // Spieltempo mitten in der Partie geändert: gilt ab dem nächsten geplanten Zug
+    setTimes(t) { Object.assign(T, t); },
     get humans() { return levels.map((x, q) => (x ? -1 : q)).filter(q => q >= 0); },
     nextAt() { let t = Infinity; for (const j of R.jobs.values()) if (j.kind !== "none" && j.at < t) t = j.at; return t; },
     outFor: (ev, p) => eventsFor(ev, s, p),

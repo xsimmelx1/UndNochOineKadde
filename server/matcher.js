@@ -10,8 +10,8 @@
 // ticket: Eintrittskarte für genau diesen Raum – nur damit bekommt man dort einen Platz (Code allein reicht nicht).
 // commit: Fingerabdruck des Server-Seeds – so kann die App ihren eigenen Seed gleich mit „hello“ schicken (Fairness:
 // der Fingerabdruck steht vorher fest), und der Raum startet nicht ohne ihn.
-// Regeln: klassisch mit Stapeln (+2 auf +2 usw.) – so erwarten es die meisten.
-export const QUICK_HOUSE = { stack: true };
+import { QUICK_HOUSE } from "../site/engine/modes.js";
+export { QUICK_HOUSE };
 import { QUICK_STAKES, QUICK_MODES } from "../site/engine/economy.js";
 import { randomHex } from "../site/engine/rng.js";
 import { MIN_PROTOCOL } from "./hub.js";

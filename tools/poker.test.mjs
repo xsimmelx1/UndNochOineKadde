@@ -1,7 +1,7 @@
 // Poker-Regeln: Handwerte, Einsatzrunden, Nebentöpfe, Nachspielen, Bots ohne fremdes Wissen
 import test from "node:test";
 import assert from "node:assert/strict";
-import { handValue, handCat, handText, bestFive, newHand, act, legal, potsOf, replayHand, viewOf, potOf, POKER_BLINDS } from "../site/engine/poker.js";
+import { handValue, handCat, handText, bestFive, newHand, act, legal, potsOf, replayHand, viewOf, potOf, POKER_BLINDS, chances } from "../site/engine/poker.js";
 import { botMove, STYLE_KEYS, drawDiscards } from "../site/engine/pokerbots.js";
 import { makeRng } from "../site/engine/rng.js";
 
@@ -85,13 +85,13 @@ for (const variant of ["holdem", "draw"]) test(`3.000 Bot-Hände ${variant}: imm
 });
 test("Stärke: Profi gewinnt auf Dauer gegen Lockere", () => {
   const r = makeRng(seed(5)); let net = 0;
-  for (let i = 0; i < 2500; i++) { const h = newHand(table({ button: i % 5 }), seed(i + 9000)); while (!h.done) act(h, botMove(viewOf(h, h.turn), h.turn ? "locker" : "profi", r.float)); net += h.result.delta[0]; }
+  for (let i = 0; i < 2500; i++) { const h = newHand(table({ button: i % 5 }), seed(i + 9000)); while (!h.done) act(h, botMove(viewOf(h, h.turn), h.turn ? "klette" : "profi", r.float)); net += h.result.delta[0]; }
   assert.ok(net > 0, `netto ${net}`);
 });
 test("Blinds: Einkauf ist 50 große Blinds", () => { for (const [m, entry] of [[1, 100], [4, 400], [20, 1500], [80, 6000]]) assert.equal(entry / POKER_BLINDS[m][1], 50); });
 
 // ---------- Platz am Tisch: Einkauf, Aufstehen, Neuladen ----------
-const { newPoker, sitDown, dealHand, openHand, play, standUp, rebuy, cleanPoker, verifyHand } = await import("../site/engine/pokerseat.js");
+const { newPoker, sitDown, dealHand, openHand, play, standUp, rebuy, cleanPoker, verifyHand, fillSeats, loudness, seatMove, canSit, bookOf, pokerTable } = await import("../site/engine/pokerseat.js");
 const { commitment, randomHex } = await import("../site/engine/rng.js");
 const { comebackOpen, loanOpen } = await import("../site/engine/economy.js");
 const prof = chips => ({ wallet: { chips, supplies: [], table: 0 }, poker: newPoker() });
@@ -117,7 +117,7 @@ test("Guthaben + Tisch stimmt über 600 Hände, Neuladen mitten in der Hand, Nac
       const total = P.wallet.chips + P.wallet.table; let h = await dealHand(P, await fairNow(), "x" + i), k = 0;
       while (!h.done) {
         if (++k === 4) { P = JSON.parse(JSON.stringify(P)); P.poker = cleanPoker(P.poker, P.wallet); h = openHand(P); assert.ok(h); }
-        const s = P.poker.seat; assert.ok(play(P, h, botMove(viewOf(h, h.turn), s.styles[h.turn] || "mutig", r.float)));
+        const s = P.poker.seat; assert.ok(play(P, h, botMove(viewOf(h, h.turn), s.styles[h.turn] || "profi", r.float)));
       }
       net += h.result.delta[0]; assert.equal(P.wallet.chips + P.wallet.table, total + h.result.delta[0]); assert.equal(P.poker.seat.hand, null);
       if (i % 40 === 0) { const v = await verifyHand(P.poker.seat, P.poker.seat.past[0]); assert.ok(v.commitOk && v.runOk);
@@ -134,4 +134,38 @@ test("Aufstehen mitten in der Hand: nur der Einsatz ist weg; nach All-in wird zu
 test("Kaputter Spielstand: nichts stürzt ab, Chips am Tisch bleiben erhalten", () => {
   for (const x of [null, 5, {}, { seat: {} }, { seat: { stacks: [1, 2] } }, { seat: { stacks: "x" }, stats: { net: "a" } }]) { const w = { chips: 10 }; const p = cleanPoker(x, w); assert.equal(p.seat, null); assert.equal(w.chips, 10); }
   const w = { chips: 10 }; assert.equal(cleanPoker({ seat: { variant: "gibtsnicht", m: 1, stacks: [90, 1, 1, 1, 1] } }, w).seat, null); assert.equal(w.chips, 100);
+});
+
+test("Gewinnchancen: bekannte Fälle, Summe 100 %, Ausgestiegene ohne Zahl", () => {
+  const r = makeRng(seed(3)), sum = x => x.reduce((a, b) => a + (b || 0), 0);
+  const a = chances([C("Ac Ad"), C("Kc Kd"), null], [], r.float); assert.ok(a[0] > .78 && a[0] < .86, String(a[0])); assert.equal(a[2], null); assert.ok(Math.abs(sum(a) - 1) < 1e-9);
+  const b = chances([C("Ac Kc"), C("2d 2h")], C("2c 7c 9s Jd"), r.float); assert.ok(b[0] < .25 && b[0] > 0); assert.ok(Math.abs(sum(b) - 1) < 1e-9);
+  assert.deepEqual(chances([C("Ac Ad"), C("Kc Kd")], C("Ah As 2c 3d 9h"), r.float), [1, 0]);
+});
+const { CAST, crew, castAt, typeOf } = await import("../site/engine/pokercast.js");
+test("Figuren: 24 verschiedene, je Ort 8, jede mit eigener Spielweise und fünf Sprüchen", () => {
+  assert.equal(new Set(CAST.map(c => c.n)).size, 24); for (const k of ["hof", "keller", "casino"]) assert.equal(castAt(k).length, 8);
+  for (const c of CAST) { assert.ok(STYLE_KEYS.includes(c.type), c.n); for (const k of ["raise", "fold", "win", "lose", "bye"]) assert.ok(c.say[k]); }
+  const l = crew("hof", Math.random, { not: ["Ratte"], first: n => n === "Kippe" }); assert.equal(l.length, 4); assert.ok(!l.includes("Ratte")); assert.equal(l[0], "Kippe");
+});
+test("Wer pleite ist, geht: neue Figur mit vollem Einkauf, niemand doppelt; ausgenommen steht im Buch", async () => {
+  const r = makeRng(seed(123)), P = prof(1e6); sitDown(P, "holdem", 4, crew("hof"), Math.random, "hof"); let swaps = 0;
+  for (let i = 0; i < 250; i++) {
+    if (!P.poker.seat.stacks[0]) rebuy(P); const gone = fillSeats(P); swaps += gone.length;
+    for (const g of gone) { assert.equal(P.poker.seat.names[g.p], g.next); assert.equal(P.poker.seat.stacks[g.p], 400); }
+    const s = P.poker.seat; assert.equal(new Set(s.names.slice(1)).size, 4); s.names.forEach((n, p) => p && assert.equal(s.styles[p], typeOf(n))); assert.ok(s.stacks.slice(1).every(x => x >= 8));
+    const h = await dealHand(P, await fairNow(), "z" + i); while (!h.done) assert.ok(play(P, h, h.turn ? seatMove(s, h, h.turn, r.float) : botMove(viewOf(h, 0), "profi", r.float)));
+  }
+  const f = Object.values(P.poker.foes), took = P.poker.seat.took.length; assert.ok(swaps > 0); assert.equal(f.reduce((a, x) => a + x.out, 0), took); assert.ok(f.every(x => x.r <= x.v && x.v <= x.n)); assert.ok(bookOf(P, "hof").n <= 8);
+  const Q = { poker: cleanPoker(JSON.parse(JSON.stringify(P.poker)), { chips: 0 }) }; assert.deepEqual(Q.poker.foes, P.poker.foes);
+});
+test("Dauernd alles setzen lohnt nicht: Der Ruf steigt, und es wird öfter mitgegangen", () => {
+  const s = { m: 4, past: [] }, big = { log: [{ p: 0, t: "raise", to: 400 }] }, small = { log: [{ p: 0, t: "raise", to: 24 }] };
+  assert.equal(loudness(s), 0); s.past = Array(8).fill(small); assert.equal(loudness(s), 0); s.past = [big]; assert.equal(loudness(s), 0); s.past = Array(8).fill(big); assert.equal(loudness(s), 1);
+  const steal = wild => { const r = makeRng(seed(wild ? 8 : 9)); let won = 0; for (let i = 0; i < 500; i++) { const h = newHand(table({ button: i % 5 }), seed(i + 50000)), st = i % 2 ? "klette" : "rechner"; while (!h.done) { if (h.turn === 0) { act(h, h.street || h.allin[0] ? { t: "check" } : { t: "raise", to: 100 }) || act(h, { t: "call" }); } else act(h, botMove(viewOf(h, h.turn), st, r.float, { wild: [wild] })); } if (!h.result.show && h.result.win[0]) won++; } return won / 500; };
+  const a = steal(0), b = steal(1); assert.ok(b < a - .15, `${a} → ${b}`); assert.ok(a < .7, `beim ersten Mal ${a}`); assert.ok(b < .35, `bei schlechtem Ruf ${b}`);
+});
+test("Tische: kein Level nötig, nur Guthaben und keine Schulden", () => {
+  assert.ok(canSit(prof(6000), pokerTable(80))); assert.ok(!canSit(prof(5999), pokerTable(80))); assert.ok(canSit(prof(0), pokerTable(0)));
+  const P = prof(9000); P.wallet.debt = 100; assert.ok(!canSit(P, pokerTable(20))); assert.ok(canSit(P, pokerTable(4)));
 });

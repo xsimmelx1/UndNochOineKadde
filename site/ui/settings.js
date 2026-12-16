@@ -7,6 +7,7 @@ import { PACKS } from "./soundpacks.js";
 import { play as snd, setSound, setPack, SOUNDS, OWN_MAX_MB, OWN_MAX_S, sfxState, setOwnFile, setSfx, clearOwnSounds, preview, SOUND_KEYS, setLive, SFX_GROUPS, setVolume } from "./sound.js";
 import { MIC, ICON, P, $, esc, topbar, screen, backLink, save, fsReq, fsApp, enterFs, exitFs } from "./shell.js";
 import { go } from "./app.js";
+import { SPEEDS } from "./ingame.js";
 import { locale, t, LANGS, setLang } from "./i18n.js";
 // ---------- Klänge anpassen ----------
 export const SFX_HIDDEN = new Set();                                      // Klänge, die auf der Klänge-Seite nicht aufgeführt werden
@@ -159,9 +160,12 @@ export function settings() {
       ${fsReq && !fsApp() ? `<button class="tg ${st.fullscreen ? "on" : ""}" aria-pressed="${!!st.fullscreen}" data-k="fullscreen"><div><b>Vollbild</b><small>Im Handy-Browser ohne Adress- und Statusleiste, quer festgehalten</small></div><span class="sw"></span></button>` : ""}
     </div>
     ${!fsReq && !fsApp() && !navigator.standalone ? `<p class="hint-s">Vollbild auf dem iPhone: in Safari „Teilen“ → „Zum Home-Bildschirm“, dann startet UNOK ohne Browserleiste.</p>` : ""}
-    <h3>Tisch</h3><h4 class="opt">Kulisse</h4><div class="seg" data-seg="theme">${[["stube", "Wohnzimmer"], ["wiese", "Wiese"], ["arena", "Arena"], ["nacht", "Nacht"]].map(([v, l]) => `<button class="${st.theme === v ? "sel" : ""}" data-v="${v}">${l}</button>`).join("")}</div>
+    <h3>Tisch</h3><div class="toggles">
+      <button class="tg ${st.fourColor ? "on" : ""}" aria-pressed="${!!st.fourColor}" data-k="fourColor"><div><b>Vierfarbige Pokerkarten</b><small>Karo blau und Kreuz grün – so verwechselst du die Farben nicht</small></div><span class="sw"></span></button>
+      <button class="tg ${st.ambient ? "on" : ""}" aria-pressed="${!!st.ambient}" data-k="ambient"><div><b>Bewegter Raum beim Poker</b><small>Feuer, Neonlicht und Walzen. Aus spart Akku</small></div><span class="sw"></span></button>
+    </div><h4 class="opt">Kulisse</h4><div class="seg" data-seg="theme">${[["stube", "Wohnzimmer"], ["wiese", "Wiese"], ["arena", "Arena"], ["nacht", "Nacht"]].map(([v, l]) => `<button class="${st.theme === v ? "sel" : ""}" data-v="${v}">${l}</button>`).join("")}</div>
     <p class="hint-s">Der Tisch steht im Wohnzimmer, im Garten, in der Arena oder bei Nacht unter einer Lampe.</p>
-    <h3>Tempo & Zeit</h3><h4 class="opt">Animationen</h4><div class="seg" data-seg="speed">${["normal", "schnell"].map(v => `<button class="${st.speed === v ? "sel" : ""}" data-v="${v}">${v[0].toUpperCase() + v.slice(1)}</button>`).join("")}</div>
+    <h3>Tempo & Zeit</h3><h4 class="opt">Animationen</h4><div class="seg" data-seg="speed">${SPEEDS.map(([v, l]) => `<button class="${st.speed === v ? "sel" : ""}" data-v="${v}">${l}</button>`).join("")}</div>
     <h4 class="opt">Partie-Uhr</h4><div class="seg" data-seg="matchTime">${[[180, "3 min"], [300, "5 min"], [0, "Aus"]].map(([v, l]) => `<button class="${st.matchTime === v ? "sel" : ""}" data-v="${v}">${l}</button>`).join("")}</div>
     <p class="hint-s">Wie im Original: Ist die Zeit um, gewinnt die Hand mit den wenigsten Punkten. In der letzten Minute ist die Zugzeit kürzer (höchstens 6 s). Turnierpartien dauern immer 90 s.</p>
     <h4 class="opt">Zugzeit</h4><div class="seg" data-seg="turnTime">${[[10, "10 s"], [15, "15 s"], [25, "25 s"], [0, "Aus"]].map(([v, l]) => `<button class="${st.turnTime === v ? "sel" : ""}" data-v="${v}"${!v && st.matchTime ? " disabled" : ""}>${l}</button>`).join("")}</div>
@@ -173,7 +177,7 @@ export function settings() {
     <input type="file" id="file" accept="application/json,.json" hidden>
     <h3>Über UNOK</h3><p><b>Datenschutz:</b> UNOK sammelt keine Daten, hat keine Werbung und kein Tracking. Es gibt kein Konto. Der Spielstand bleibt im Speicher dieses Browsers bzw. dieser App.</p>
     <p><b>Lizenzen:</b> Eigener Code und eigene Grafik. Schrift „Fredoka“ unter SIL Open Font License 1.1. Klänge: Aufnahmen von Kenney (kenney.nl) unter CC0; die übrigen Soundpakete erzeugt UNOK selbst.</p><p><button class="btn ghost small" data-lic>Lizenztexte anzeigen</button></p>
-    <p class="note">UNOK – UndNochOineKadde · Version 0.45.0</p>`);
+    <p class="note">UNOK – UndNochOineKadde · Version 0.46.0</p>`);
   s.querySelector("[data-lic]").onclick = async () => {
     let txt = "";
     for (const f of ["assets/LIZENZEN.txt", "assets/fonts/OFL.txt"]) { try { txt += (await (await fetch(f)).text()) + "\n\n"; } catch { /* offline ohne Cache */ } }
