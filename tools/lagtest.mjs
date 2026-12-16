@@ -7,7 +7,7 @@ const secs = +(process.argv[2] || 60), rate = +(process.argv[3] || 4), dpr = +(p
 const b = await open({ w: 915, h: 412, dpr, gpu: true, port: 9480 });
 let res = null;
 try {
-  await goto(b, "http://127.0.0.1:8765/index.html", 600);
+  await goto(b, "http://127.0.0.1:8765/index.html#lobby", 600);
   const settings = { sound: false, speed: "normal", turnTime: 0, matchTime: 0, fullscreen: false, ...(theme ? { theme } : {}) };
   await b.q(`localStorage.clear(); localStorage.setItem("fk:profil", JSON.stringify({ v: 3, name: "Lag", wallet: { chips: 5000, supplies: [] }, exp: 2000, settings: ${JSON.stringify(settings)} })); history.replaceState(null, "", "#lobby"); true`);
   await b.cmd("Page.reload", { ignoreCache: true }); await sleep(1500);

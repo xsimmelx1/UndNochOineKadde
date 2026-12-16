@@ -41,7 +41,7 @@ const CLOCKS = [0, 120, 180, 300, 600];
 const SAY_CD = 3000;
 const SEED_WAIT = 3000;
 // online spielbar: alles außer Tagesdeck/Tagesregeln/Woche (hängen am Datum des Geräts) – Teams brauchen vier Plätze
-export const ONLINE_MODES = Object.keys(MODES).filter(k => !MODES[k].daily && !MODES[k].dailyDeck && !MODES[k].weekly);
+export const ONLINE_MODES = Object.keys(MODES).filter(k => !MODES[k].daily && !MODES[k].dailyDeck && !MODES[k].weekly && !MODES[k].weekend);
 
 const clean = (x, max) => (typeof x === "string" ? x.replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, max) : "");
 const isHex = (x, n) => typeof x === "string" && new RegExp(`^[0-9a-f]{${n}}$`).test(x);

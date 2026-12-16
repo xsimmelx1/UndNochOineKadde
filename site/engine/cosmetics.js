@@ -23,6 +23,10 @@ export const COSMETICS = {
     { key: "ozean", name: "Ozean", shop: $(3000, 5) },
     { key: "lava", name: "Lava", shop: $(6000, 7) },
     { key: "karo", name: "Karo", shop: $(9000, 9) },
+    { key: "taverne", name: "Taverne", shop: $(4000, 6) },
+    { key: "lofi", name: "Lofi", shop: $(5000, 6) },
+    { key: "spielhalle", name: "Spielhalle", shop: $(12000, 9) },
+    { key: "weltall", name: "Weltall", shop: $(18000, 11) },
     { key: "neon", name: "Neon", shop: $(20000, 12) },
     { key: "diamant", name: "Diamant", shop: $(50000, 16) },
   ],
@@ -50,12 +54,17 @@ export const COSMETICS = {
     { key: "tuerkis", name: "Türkis", shop: $(1200, 3) },
     { key: "pink", name: "Pink", shop: $(1500, 4) },
     { key: "schiefer", name: "Schiefer", shop: $(2500, 6) },
+    { key: "taverne", name: "Taverne", shop: $(1800, 4) },
+    { key: "lofi", name: "Lofi", shop: $(2200, 5) },
+    { key: "spielhalle", name: "Spielhalle", shop: $(3500, 7) },
+    { key: "weltall", name: "Weltall", shop: $(5000, 8) },
     { key: "gold", name: "Gold", shop: $(12000, 10) },
   ],
 };
 // Mattenfarben (innen, außen) – hier statt in scene3d.js, damit die Sammlung sie ohne 3D-Code zeigen kann
 export const MAT_COLORS = { gruen: ["#3aa66a", "#17633a"], blau: ["#4a8be8", "#1d4a9a"], rot: ["#d24656", "#7a1424"], lila: ["#9562dc", "#4a2788"], nachtblau: ["#33467a", "#0f1730"],
-  orange: ["#f08a2c", "#9a4a0c"], tuerkis: ["#2cc4b8", "#0d6e68"], pink: ["#ee6aa8", "#94244f"], schiefer: ["#66707e", "#2c323b"], gold: ["#e8c45a", "#8a6414"] };
+  orange: ["#f08a2c", "#9a4a0c"], tuerkis: ["#2cc4b8", "#0d6e68"], pink: ["#ee6aa8", "#94244f"], schiefer: ["#66707e", "#2c323b"], gold: ["#e8c45a", "#8a6414"],
+  taverne: ["#9a5a2c", "#4a2410"], lofi: ["#c9a6c8", "#6a5486"], spielhalle: ["#3a3f9c", "#12123c"], weltall: ["#3d3a78", "#0b0a24"] };
 export const FACES = 12;                                           // Gesicht 0 = aus deinem Namen, 1–11 feste Varianten
 export const faceSeed = (name, i) => (i ? "Gesicht-" + i : name);
 export const LOOK_DEFAULT = { back: "klassik", frame: "none", mat: "none", face: 0 };

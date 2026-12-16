@@ -129,14 +129,14 @@ export function renderSnap(sn) {
       // Oberkante steigt zur Mitte an, Breite ×0,6); die Reihe läuft lang von hinten innen nach vorn außen,
       // vordere Karten etwas größer; links liegen die hinteren Karten oben
       c.style.transformOrigin = held ? "50% 190%" : "";
-      c.style.zIndex = side < 0 ? show - i : "";
+      c.style.zIndex = side < 0 ? show - i : ""; c.rotDeg = side ? 0 : (i - (show - 1) / 2) * (held ? hstep : spread);
       c.style.transform = side ? `translate(${(side * (t * 200 - 110)).toFixed(1)}%, ${(t * 160).toFixed(1)}%) matrix(0.548, ${(side * 0.244).toFixed(3)}, ${(side * 0.259).toFixed(3)}, 0.966, 0, 0) scale(${(1.25 + t * 0.4).toFixed(3)})`
         : held ? `rotate(${((i - (show - 1) / 2) * hstep).toFixed(1)}deg)`
         : `rotate(${((i - (show - 1) / 2) * spread).toFixed(1)}deg)`;
       if (partner && c.dataset.id !== String(ids[i])) { c.dataset.id = ids[i]; c.innerHTML = faceHtml(ids[i]); }
     });
     if (partner) { fan.setAttribute("role", "img"); fan.setAttribute("aria-label", `Karten von ${T.opts.names[p]}: ` + ids.map(id => cardLabel(T.s.cards[id])).join(", ")); }
-    if (T.ready) added.forEach(fx.popIn);
+    if (T.ready && !partner) added.forEach(fx.popIn);              // Partner: die neue Karte liegt sortiert irgendwo dazwischen, nicht rechts außen
   }
   $("#meinfo").classList.toggle("turn", sn.cur === ME && !s.finished && !T.dealing);   // beim Austeilen ist noch niemand dran
   const mc = $("#meinfo .cnt"), mk = sn.hands[ME].length;

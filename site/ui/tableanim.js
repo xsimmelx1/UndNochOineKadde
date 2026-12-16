@@ -49,13 +49,21 @@ function spinDir(sn) {
   const dir = $(".dirring");
   if (dir && !matchMedia("(prefers-reduced-motion: reduce)").matches) dir.animate([{ opacity: 0.45, rotate: "0deg" }, { opacity: 1, offset: .3 }, { opacity: 0.45, rotate: `${sn.dir < 0 ? -360 : 360}deg` }], { duration: fx.dur(950), easing: "cubic-bezier(.2,.7,.3,1)" });
 }
+// Wo die Karten eines Mitspielers wirklich liegen (nicht: mitten auf seinem Gesicht): 3D-Fächer bzw. sichtbarer Fächer im Bild
+function handSpot(p, k = .5) {
+  if (T.gl && !isPartner(p)) { const q = T.gl.fanPoint(seatPos(p)); if (q) return cardRectAt(new DOMRect(q.x - 1, q.y - 1, 2, 2), k); }
+  const f = $(`.seat[data-seat="${p}"] .fan`), r = fx.rectOf(f?.children[f.childElementCount >> 1] || f); return cardRectAt(r && r.width && (!T.gl || isPartner(p)) ? r : seatRect(p), k);
+}
+// Platz einer Karte im sichtbaren Fächer: Rechteck ohne die Drehung, dazu der Winkel
+const slotOf = el => { const r = fx.rectOf(el), w = el.offsetWidth, h = el.offsetHeight; return r && w ? Object.assign(fx.centerRect(r, w, h), { rot: el.rotDeg || 0 }) : null; };
+const fanCard = (p, id) => document.querySelector(`.seat[data-seat="${p}"] .fan [data-id="${id}"]`);
 export async function animate(e) {
   const t0 = T;                                                    // anderer Tisch inzwischen (zurück und neu begonnen): nicht weitermachen
   window.__fkEv = e.e;                                             // für Ruckel-Messungen (tools/lagtest.mjs): welches Ereignis läuft
   const sn = e.snap, D = $("#discard"), P = $("#drawpile");
   const dr = () => fx.rectOf(D), pr = () => T?.gl ? T.gl.drawRect() : fx.rectOf(P.querySelector(".c"));   // 3D: Karte startet in Stapelgröße
   const handTarget = () => { const r = fx.rectOf($("#hand")); return r && cardRectAt(new DOMRect(r.left + r.width / 2 - 1, r.top + r.height / 2 - 1, 2, 2), 1.22); };
-  const target = p => p === ME ? handTarget() : cardRectAt(seatRect(p), 0.5);
+  const target = p => p === ME ? handTarget() : handSpot(p);
   // 3D-Tisch noch im Aufbau (z. B. gleich nach dem Fortsetzen): kurz warten, sonst liefe der Zug am flachen Tisch
   // und die fertige Szene zeigte danach den Stand von vorher (Austeilen wartet selbst, erst nach der Startanzeige)
   if (e.e !== "deal" && T.glP && !T.gl) { await Promise.race([T.glP, new Promise(r => setTimeout(r, 4000))]); if (T !== t0) return; }
@@ -72,7 +80,14 @@ export async function animate(e) {
       if (T !== t0) return;
       const per = sn.hands[0].length, jobs = [], S = T.gl, got = Array(T.n).fill(0);
       // 3D-Tisch: eigene Hand schon auslegen, aber unsichtbar – jede Karte fliegt genau auf ihren Platz und erscheint dort
-      if (S) { renderSnap({ ...empty, hands: empty.hands.map((h, i) => i === ME ? sn.hands[ME] : h) }); T.handEls.forEach(el => { el.style.visibility = "hidden"; }); }
+      // Offene Partnerkarten (und am flachen Tisch jeder Fächer): schon ausgelegt, aber unsichtbar – jede Karte fliegt genau an ihren Platz
+      const open = [...Array(T.n).keys()].filter(p => p !== ME && (isPartner(p) || !S));
+      renderSnap({ ...empty, hands: empty.hands.map((h, i) => open.includes(i) || i === ME ? sn.hands[i] : h) });
+      T.handEls.forEach(el => { el.style.visibility = "hidden"; });
+      for (const p of open) document.querySelectorAll(`.seat[data-seat="${p}"] .fan i`).forEach(c => { c.style.visibility = "hidden"; });
+      // Kartenzahlen zählen beim Austeilen mit
+      const dealt = Array(T.n).fill(0), cntEl = p => p === ME ? $("#meinfo .cnt") : $(`.seat[data-seat="${p}"] .cnt`), count = p => { const c = T && cntEl(p); if (c) c.textContent = ++dealt[p]; };
+      for (let p = 0; p < T.n; p++) { const c = cntEl(p); if (c) c.textContent = "0"; }
       T.ready = true;
       let pile = sn.drawN + per * T.n; if (S) { S.setDraw(pile); T.glDraw = pile; }
       for (let r = 0; r < per; r++) for (let i = 0; i < T.n; i++) {
@@ -83,17 +98,23 @@ export async function animate(e) {
           const pos = seatPos(p);
           jobs.push(fx.wait(k * 34).then(() => { if (T?.gl !== S) return;
             pile--; if (k % 4 === 3) { S.setDraw(pile); T.glDraw = pile; }
-            return S.dealTo(pos, fx.dur(420)).then(() => { if (T?.gl !== S) return; const show = Math.min(++got[p], 12); if (T.glSeat[p] !== show) { T.glSeat[p] = show; S.setSeat(pos, T.glAngle[pos] ?? 0, show); } }); }));
+            return S.dealTo(pos, fx.dur(420)).then(() => { if (T?.gl !== S) return; count(p); const show = Math.min(++got[p], 12); if (T.glSeat[p] !== show) { T.glSeat[p] = show; S.setSeat(pos, T.glAngle[pos] ?? 0, show); } }); }));
           continue;
         }
         if (S) jobs.push(fx.wait(k * 34).then(() => { pile--; if (k % 4 === 3 && T?.gl === S) { S.setDraw(pile); T.glDraw = pile; } }));
         // eigene Karten: fliegen in der Szene vom Stapel zur Hand und drehen sich dabei um
-        if (S && p === ME) { const id = sn.hands[ME][r], el = T.handEls.get(id);
-          jobs.push(fx.wait(k * 34).then(() => T?.gl === S && S.fly({ pile: true }, { rect: el ? above(fx.rectOf(el), DROP) : handTarget() }, T.s.cards[id], fx.dur(420), { onLand: () => dropIn(el, DROP) }))); continue; }
-        jobs.push(fx.fly(BACK_SVG, pr(), target(p), { ms: 420, delay: k * 34, arc: -70, rot0: ((k * 47) % 70) - 35, rot: p === ME ? 0 : 10, flipTo: p === ME ? faceHtml(sn.hands[ME][r]) : null }));
+        if (p === ME) { const id = sn.hands[ME][r], el = T.handEls.get(id), down = () => { count(ME); dropIn(el, DROP); }, spot = () => el ? above(fx.rectOf(el), DROP) : handTarget();
+          if (!S) { jobs.push(fx.wait(k * 34).then(() => T === t0 && fx.fly(BACK_SVG, pr(), spot(), { ms: 420, arc: -60, rot0: ((k * 47) % 70) - 35, flipTo: faceHtml(id) }).then(down))); continue; }
+          jobs.push(fx.wait(k * 34).then(() => T?.gl === S && S.fly({ pile: true }, { rect: spot() }, T.s.cards[id], fx.dur(420), { onLand: down }))); continue; }
+        // offene Partnerkarte (3D) bzw. Fächer am flachen Tisch: auf den eigenen Platz, dort erscheint sie
+        const mate = isPartner(p), id = sn.hands[p][r], kids = mate ? null : $(`.seat[data-seat="${p}"] .fan`)?.children;
+        const el = mate ? fanCard(p, id) : kids?.[Math.min(r, kids.length - 1)], show = () => { count(p); if (el) el.style.visibility = ""; };
+        jobs.push(fx.wait(k * 34).then(() => { if (T !== t0) return; const to = (mate && el && slotOf(el)) || target(p);
+          return (S && T.gl === S ? S.fly({ pile: true }, { rect: to, rot: to.rot || 0 }, T.s.cards[id], fx.dur(420), { onLand: show })
+            : fx.fly(BACK_SVG, pr(), to, { ms: 420, arc: -50, rot0: ((k * 47) % 70) - 35, rot: to.rot || 0, flipTo: mate ? faceHtml(id) : null }).then(show)); }));
       }
       await Promise.all(jobs);
-      if (S && T) T.handEls.forEach(el => { el.style.visibility = ""; });
+      if (T === t0) { T.handEls.forEach(el => { el.style.visibility = ""; }); document.querySelectorAll(".seat .fan i").forEach(c => { c.style.visibility = ""; }); }
       if (T && T.s.cfg.rules?.draft) { T.dealing = false; syncLink(); }   // Startauswahl: gleich geht's mit dem Angebot los
       break;
     }
@@ -108,7 +129,7 @@ export async function animate(e) {
       const el = e.p === ME ? T.handEls.get(e.id) : null, S = T.gl, at = Math.max(0, sn.top.lastIndexOf(e.id));
       // Partner (offene Karten): die Karte startet genau dort in seinem Fächer, offen, und verschwindet dort beim Abflug
       const pel = !el && isPartner(e.p) ? document.querySelector(`.seat[data-seat="${e.p}"] .fan [data-id="${e.id}"]`) : null;
-      const from = el ? fx.rectOf(el) : pel ? fx.rectOf(pel) : cardRectAt(seatRect(e.p), 0.5);
+      const from = el ? fx.rectOf(el) : pel ? slotOf(pel) : handSpot(e.p);
       const leave = () => pel && pel.animate([{ opacity: 1 }, { opacity: 0 }], { duration: fx.dur(110), fill: "forwards" }).finished.then(() => pel.remove(), () => pel.remove());
       if (el && !S) el.style.visibility = "hidden";
       // letzte Karte der Hand: holt hoch aus, fliegt langsamer und schlägt mit voller Wucht ein
@@ -121,24 +142,24 @@ export async function animate(e) {
         const fan = e.p !== ME && T.glSeat[e.p] > 0, pos = seatPos(e.p);
         if (fan) { const show = Math.min(sn.hands[e.p].length, 12); T.glSeat[e.p] = show; S.setSeat(pos, T.glAngle[pos] ?? 0, show); }
         let src = from; if (el) { await liftOut(el); if (T !== t0) return; src = fx.rectOf(el); }
-        await S.fly(el ? { rect: src } : fan ? { seat: pos } : pel ? { rect: from } : { rect: from, back: true }, { disc: { ...discPose(e.id), i: at } }, T.s.cards[e.id], fx.dur(ms), { keep: true, lift: last ? (el ? 1.15 : 1.6) : 1, heavy, onHit: impact, onStart: () => { fadeOut(el); leave(); } });
+        await S.fly(el ? { rect: src } : fan ? { seat: pos } : pel ? { rect: from, rot: from.rot } : { rect: from, back: true }, { disc: { ...discPose(e.id), i: at } }, T.s.cards[e.id], fx.dur(ms), { keep: true, lift: last ? (el ? 1.15 : 1.6) : 1, heavy, onHit: impact, onStart: () => { fadeOut(el); leave(); } });
       }
       // eigene Karte: kommt groß zur Kamera und klappt dann flach auf den Stapel
       else { setTimeout(impact, fx.dur(ms * .72));                   // flacher Tisch: Karte setzt bei gut 70 % der Flugzeit auf
         if (el || pel) { leave(); await fx.fly(faceHtml(e.id), from, discTarget(e.id), { ms, rot: discPose(e.id).rot, arc: last ? -110 : -46, pop: last ? 1.6 : 1.35, lay: fx.TILT }); }
         else await fx.fly(BACK_SVG, from, discTarget(e.id), { ms, rot: discPose(e.id).rot, rot0: -30, arc: last ? -120 : -60, flipTo: faceHtml(e.id), pop: last ? 1.5 : 1.25, lay: fx.TILT }); }
       if (T !== t0) return;
-      impact(); if (last) await fx.wait(420);
+      impact(); if (last) await fx.wait(220);
       break;
     }
     case "clear": {
       e.ids.forEach(id => T.discFrom.set(id, e.p === ME ? 180 : SEAT_DEG[seatPos(e.p)] ?? 0));
       // Karten fliegen einzeln (im 3D-Tisch in der Szene, aus Hand bzw. Fächer) auf die Ablage, jede mit Ton beim Aufsetzen
       const S = T.gl, ids = e.ids.slice(0, 10), at = Math.max(0, sn.top.length - 1), pos = seatPos(e.p);
-      const src = cardRectAt(seatRect(e.p), 0.5), fan = S && e.p !== ME && T.glSeat[e.p] > 0, els = ids.map(id => e.p === ME ? T.handEls.get(id) : null);
+      const src = handSpot(e.p), fan = S && e.p !== ME && T.glSeat[e.p] > 0, els = ids.map(id => e.p === ME ? T.handEls.get(id) : isPartner(e.p) ? fanCard(e.p, id) : null);
       await Promise.all(ids.map((id, i) => fx.wait(i * 90).then(() => {
-        if (T !== t0) return; const el = els[i], from = el ? fx.rectOf(el) : src, hide = () => { if (el) el.style.visibility = "hidden"; };
-        if (S && T.gl === S) return S.fly(el ? { rect: from } : fan ? { seat: pos } : { rect: from, back: true }, { disc: { ...discPose(id), i: at } }, T.s.cards[id], fx.dur(340), { onStart: hide, onHit: () => T && snd("card", cardSub(id, e.p)) });
+        if (T !== t0) return; const el = els[i], from = el ? (e.p === ME ? fx.rectOf(el) : slotOf(el)) : src, hide = () => { if (el) el.style.visibility = "hidden"; };
+        if (S && T.gl === S) return S.fly(el ? { rect: from, rot: from.rot || 0 } : fan ? { seat: pos } : { rect: from, back: true }, { disc: { ...discPose(id), i: at } }, T.s.cards[id], fx.dur(340), { onStart: hide, onHit: () => T && snd("card", cardSub(id, e.p)) });
         hide(); setTimeout(() => T && snd("card", cardSub(id, e.p)), fx.dur(340 * .72));
         return fx.fly(faceHtml(id), from, discTarget(id), { ms: 340, rot: discPose(id).rot, lay: fx.TILT });
       })));
@@ -175,7 +196,19 @@ export async function animate(e) {
         let shown = T.glSeat[e.p] ?? 0;
         await Promise.all(ids.map((id, i) => fx.wait(i * 60).then(() => T?.gl !== S ? null : S.dealTo(pos, fx.dur(280)).then(() => { if (T?.gl !== S || shown >= 12) return; T.glSeat[e.p] = ++shown; S.setSeat(pos, T.glAngle[pos] ?? 0, shown); }))));
       }
-      else await Promise.all(ids.map((id, i) => fx.fly(BACK_SVG, pr(), to, { ms: 300, delay: i * 60, arc: -25, flipTo: isPartner(e.p) ? faceHtml(id) : null })));
+      else if (isPartner(e.p)) {
+        // offene Hand des Partners: Lücke öffnen, jede Karte fliegt an ihren sortierten Platz
+        renderSnap(sn);
+        const els = ids.map(id => fanCard(e.p, id)); els.forEach(el => el && (el.style.visibility = "hidden"));
+        try {
+          await Promise.all(ids.map((id, i) => fx.wait(i * 60).then(() => {
+            if (T !== t0) return; const el = els[i], r = (el && slotOf(el)) || to, show = () => { if (el) el.style.visibility = ""; };
+            if (S && T.gl === S) return S.fly({ pile: true }, { rect: r, rot: r.rot || 0 }, T.s.cards[id], fx.dur(300), { onLand: show });
+            return fx.fly(BACK_SVG, pr(), r, { ms: 300, arc: -25, rot: r.rot || 0, flipTo: faceHtml(id) }).then(show);
+          })));
+        } finally { els.forEach(el => el && (el.style.visibility = "")); }
+      }
+      else await Promise.all(ids.map((id, i) => fx.fly(BACK_SVG, pr(), to, { ms: 300, delay: i * 60, arc: -25 })));
       if (e.ids.length >= 3) fx.bubble("+" + e.ids.length, seatRect(e.p), "red");
       break;
     }
@@ -228,7 +261,9 @@ export async function animate(e) {
       const pairs = e.e === "swap" ? [[e.a, e.b], [e.b, e.a]] : e.e === "give" ? e.given.slice(0, 8).map(g => [e.p, g.to]) : [...Array(T.n).keys()].filter(q => !sn.out[q]).map(q => [q, (q + e.dir + T.n) % T.n]);
       snd("swap", { sub: e.e });
       fx.bubble(e.e === "swap" ? "Handtausch!" : e.e === "give" ? "Karten verteilt" : "Alle Hände weiter!", dr(), "gold");
-      await Promise.all(pairs.map(([a, b], i) => fx.fly(BACK_SVG, cardRectAt(seatRect(a), 0.5), cardRectAt(seatRect(b), 0.5), { ms: 450, delay: i * 60 })));
+      // ein kleiner Packen je Richtung, von Fächer zu Fächer (nicht von Gesicht zu Gesicht); beim Verteilen einzelne Karten
+      const m = e.e === "give" ? 1 : 3, spot = p => p === ME ? handTarget() : handSpot(p, .62);
+      await Promise.all(pairs.flatMap(([a, b], i) => Array.from({ length: m }, (_, j) => fx.fly(BACK_SVG, spot(a), spot(b), { ms: 480, delay: (e.e === "give" ? i * 60 : 0) + j * 70, rot0: (j - 1) * 8, rot: (j - 1) * 8, arc: i % 2 ? -70 : -30 }))));
       break;
     }
     case "caught": snd("caught", { p: e.p, sub: e.p === ME ? "me" : null }); fx.burst(seatRect(e.p), "#ff5a6a", 12); fx.bubble("Erwischt! +2", seatRect(e.p), "red", 1300); react(e.p, "ouch"); fx.shake(seatEl(e.p)); await fx.wait(350);
@@ -283,49 +318,56 @@ export function spreadRects(p, n) {
 export async function reveal(e, sn) {
   const t0 = T;                                                    // anderer Tisch inzwischen (zurück und neu begonnen): nicht weitermachen
   const tbl = $(".table"); if (!tbl || e.reason === "resign") return;
-  $("#autoplay").hidden = true; $("#timer").hidden = true; $("#mypts").hidden = true;
-  if (e.reason === "deck") { snd("boom", { sub: "deck" }); fx.stamp(`<b>Stapel leer!</b>`, fx.rectOf($("#discard")), { cls: "red", size: 150, ms: 1300 }); await fx.wait(700); if (T !== t0) return; }
-  if (e.reason === "time") { snd("boom", { sub: "time" }); fx.stamp(`<span class="num">0:00</span><b>Zeit!</b>`, fx.rectOf($("#discard")), { cls: "red", size: 150, ms: 1300 }); await fx.wait(700); if (T !== t0) return; }
-  // 3D-Tisch noch im Aufbau (Partie endet gleich nach dem Fortsetzen): kurz warten, damit die Hände in der Szene aufgedeckt werden
-  if (T.glP && !T.gl) { await Promise.race([T.glP, new Promise(r => setTimeout(r, 4000))]); if (T !== t0) return; syncGl(sn); }
-  // Letzte Karte liegt: der Sieger leuchtet auf (im 3D-Tisch blitzt die ganze Szene kurz hell)
-  const S = T.gl, w = e.winner;
-  if (w >= 0) {
-    const r = seatRect(w);
-    if (w === ME) snd("win"); if (!T.slammed) S?.flash();
-    fx.stamp(`<b>${w === ME ? "Gewonnen!" : "Fertig!"}</b>`, r, { cls: "gold", size: 120, ms: 1100 }); fx.burst(r, "#ffc23d", 18, 1.3); fx.pulse(seatEl(w), 1.15);
-    await fx.wait(750); if (T !== t0) return;
-  }
-  // Danach Platz für Platz: die Hand liegt offen auf dem Tisch (3D: Karten fliegen aus dem Fächer vor den Spieler),
-  // dann erscheinen Platz und Punkte und zählen hoch
-  const order = [...Array(T.n).keys()].map(i => (Math.max(0, w) + i) % T.n), spreads = [];
-  for (const p of order) {
-    const seat = p === ME ? $("#meinfo") : $(`.seat[data-seat="${p}"]`); if (!seat) continue;
-    let laid = false;
-    // Platz und Punkte: bei Bots anstelle des Bot-Schilds (bleibt so immer im Bild), bei dir über dem eigenen Bild.
-    // Schon jetzt einsetzen (noch unsichtbar), damit die aufgedeckte Reihe unter Punkte und Chip-Betrag passt
-    const rank = e.ranking.indexOf(p);
-    const b = p === ME ? document.createElement("div") : seat.querySelector(".badge");
-    b.className = (p === ME ? "pts" : "badge pts") + (rank === 0 ? " best" : ""); b.innerHTML = `<b>${rank + 1}.</b> <span>0</span> Pkt`;
-    b.style.visibility = "hidden"; if (p === ME) seat.appendChild(b);
-    if (p !== ME && !sn.out[p] && sn.hands[p].length) {
-      const ids = sortHand(sn.hands[p]), fan = seat.querySelector(".fan"), pos = seatPos(p);
-      seat.classList.add("revealed");
-      if (S && T.glSeat[p] > 0 && !isPartner(p)) {
-        seat.classList.add("laid"); laid = true;
-        spreads.push(S.spread(pos, ids.map(id => T.s.cards[id]), spreadRects(p, ids.length), { ms: fx.dur(420), gap: fx.dur(Math.max(18, 60 - ids.length * 2)), onStart: () => { T.glSeat[p] = 0; S.setSeat(pos, T.glAngle[pos] ?? 0, 0); } }));
-        snd("deal");
-      } else [...fan.children].forEach((c, i) => { if (ids[i] != null && c.dataset.id !== String(ids[i])) { c.dataset.id = ids[i]; c.innerHTML = faceHtml(ids[i]); fx.popIn(c); } });
-      fan.setAttribute("role", "img"); fan.setAttribute("aria-label", `Karten von ${T.opts.names[p]}: ` + ids.map(id => cardLabel(T.s.cards[id])).join(", "));
+  // Tippen überspringt den Rest jederzeit. Kurz gesperrt, damit der Tipp auf die letzte Karte (Doppeltipp) nicht gleich alles abbricht
+  let skipped = false, skip; const tapped = new Promise(r => { skip = () => { skipped = true; r(); }; });
+  const arm = setTimeout(() => tbl.addEventListener("click", skip, { once: true }), 350);
+  const wait = ms => Promise.race([fx.wait(ms), tapped]), off = () => skipped || T !== t0;
+  try {
+    $("#autoplay").hidden = true; $("#timer").hidden = true; $("#mypts").hidden = true;
+    if (e.reason === "deck") { snd("boom", { sub: "deck" }); fx.stamp(`<b>Stapel leer!</b>`, fx.rectOf($("#discard")), { cls: "red", size: 150, ms: 1300 }); await wait(550); if (off()) return; }
+    if (e.reason === "time") { snd("boom", { sub: "time" }); fx.stamp(`<span class="num">0:00</span><b>Zeit!</b>`, fx.rectOf($("#discard")), { cls: "red", size: 150, ms: 1300 }); await wait(550); if (off()) return; }
+    // 3D-Tisch noch im Aufbau (Partie endet gleich nach dem Fortsetzen): kurz warten, damit die Hände in der Szene aufgedeckt werden
+    if (T.glP && !T.gl) { await Promise.race([T.glP, tapped, new Promise(r => setTimeout(r, 1500))]); if (off()) return; syncGl(sn); }
+    // Letzte Karte liegt: der Sieger leuchtet auf (im 3D-Tisch blitzt die ganze Szene kurz hell)
+    const S = T.gl, w = e.winner;
+    if (w >= 0) {
+      const r = seatRect(w);
+      if (w === ME) snd("win"); if (!T.slammed) S?.flash();
+      fx.stamp(`<b>${w === ME ? "Gewonnen!" : "Fertig!"}</b>`, r, { cls: "gold", size: 120, ms: 1100 }); fx.burst(r, "#ffc23d", 18, 1.3); fx.pulse(seatEl(w), 1.15);
+      await wait(350); if (off()) return;
     }
-    if (laid) await fx.wait(380); if (T !== t0) return;
-    b.style.visibility = ""; fx.popIn(b); fx.countUp(b.querySelector("span"), 0, e.points[p], 650);
-    await fx.wait(laid ? 260 : 180); if (T !== t0) return;
-  }
-  await Promise.all(spreads); if (T !== t0) return;
-  syncGl(sn);
-  chipRain(e);
-  await Promise.race([new Promise(r => setTimeout(r, fx.pace(e.reason === "time" || e.reason === "deck" ? 2900 : 2200))), new Promise(r => { tbl.addEventListener("click", r, { once: true }); })]);
+    // Danach decken alle fast gleichzeitig auf (3D: Karten fliegen aus dem Fächer vor den Spieler), Platz und Punkte zählen hoch
+    // und die Chips fliegen. Früher lief das Platz für Platz nacheinander – bis zum Ergebnis vergingen rund 7 Sekunden.
+    const order = [...Array(T.n).keys()].map(i => (Math.max(0, w) + i) % T.n), spreads = [];
+    for (const p of order) {
+      const seat = p === ME ? $("#meinfo") : $(`.seat[data-seat="${p}"]`); if (!seat) continue;
+      let laid = false;
+      // Platz und Punkte: bei Bots anstelle des Bot-Schilds (bleibt so immer im Bild), bei dir über dem eigenen Bild.
+      // Schon jetzt einsetzen (noch unsichtbar), damit die aufgedeckte Reihe unter Punkte und Chip-Betrag passt
+      const rank = e.ranking.indexOf(p);
+      const b = p === ME ? document.createElement("div") : seat.querySelector(".badge");
+      b.className = (p === ME ? "pts" : "badge pts") + (rank === 0 ? " best" : ""); b.innerHTML = `<b>${rank + 1}.</b> <span>0</span> Pkt`;
+      b.style.visibility = "hidden"; if (p === ME) seat.appendChild(b);
+      if (p !== ME && !sn.out[p] && sn.hands[p].length) {
+        const ids = sortHand(sn.hands[p]), fan = seat.querySelector(".fan"), pos = seatPos(p);
+        seat.classList.add("revealed");
+        if (S && T.glSeat[p] > 0 && !isPartner(p)) {
+          seat.classList.add("laid"); laid = true;
+          // höchstens 0,4 s für den ganzen Fächer, auch bei sehr vielen Karten
+          spreads.push(S.spread(pos, ids.map(id => T.s.cards[id]), spreadRects(p, ids.length), { ms: fx.dur(380), gap: fx.dur(Math.min(45, 400 / ids.length)), onStart: () => { T.glSeat[p] = 0; S.setSeat(pos, T.glAngle[pos] ?? 0, 0); } }));
+          snd("deal");
+        } else [...fan.children].forEach((c, i) => { if (ids[i] != null && c.dataset.id !== String(ids[i])) { c.dataset.id = ids[i]; c.innerHTML = faceHtml(ids[i]); fx.popIn(c); } });
+        fan.setAttribute("role", "img"); fan.setAttribute("aria-label", `Karten von ${T.opts.names[p]}: ` + ids.map(id => cardLabel(T.s.cards[id])).join(", "));
+      }
+      b.style.visibility = ""; fx.popIn(b); fx.countUp(b.querySelector("span"), 0, e.points[p], 600);
+      await wait(laid ? 110 : 60); if (off()) return;
+    }
+    chipRain(e);
+    await Promise.race([Promise.all(spreads), tapped]); if (off()) return;
+    syncGl(sn);
+    // Zeit zum Anschauen: ohne Sieger entscheiden die Punkte, dann etwas länger
+    await Promise.race([new Promise(r => setTimeout(r, fx.pace(w >= 0 ? 1100 : 1700))), tapped]);
+  } finally { clearTimeout(arm); tbl.removeEventListener("click", skip); }
 }
 // Chips fliegen von jedem anderen Platz zum Sieger (Menge nach Handpunkten) und stapeln sich dort
 // Chips fliegen genau so, wie abgerechnet wird: von jedem, der zahlt, anteilig zu jedem, der bekommt
@@ -335,7 +377,7 @@ export async function chipRain(e) {
   let st = null; try { st = T.opts.payout?.(full()); } catch { st = null; }
   const g = st?.gain, shown = st?.delta;                          // Beträge wie auf der Ergebnisseite (nach Tischgebühr)
   if (!g || !shown?.some(x => x)) return;
-  await fx.wait(450); if (T !== t0) return;
+  await fx.wait(150); if (T !== t0) return;
   if (!g.some(x => x)) { shown.forEach((v, p) => v && chipDelta(p, v)); return; }
   const payers = g.map((v, p) => v < 0 ? p : -1).filter(p => p >= 0), takers = g.map((v, p) => v > 0 ? p : -1).filter(p => p >= 0);
   const big = Math.max(...g.map(Math.abs)), got = takers.map(() => 0), want = takers.map(p => g[p]);
@@ -348,7 +390,7 @@ export async function chipRain(e) {
       // nächster Chip an den, dessen Anteil am wenigsten erfüllt ist
       let j = 0; takers.forEach((_, x) => { if (got[x] / want[x] < got[j] / want[j]) j = x; }); got[j] += -g[p] / m;
       const to = seatRect(takers[j]); if (!to) continue;
-      jobs.push(fx.chip(from, to, { delay: k * 55 + p * 30 }).then(() => { const t = performance.now(); if (t - last > 90) { last = t; snd("chip", { sub: "end" }); } }));
+      jobs.push(fx.chip(from, to, { delay: k * 40 + p * 20 }).then(() => { const t = performance.now(); if (t - last > 90) { last = t; snd("chip", { sub: "end" }); } }));
     }
   }
   await Promise.all(jobs); if (T !== t0) return;

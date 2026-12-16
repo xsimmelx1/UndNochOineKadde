@@ -26,7 +26,9 @@ export const QUICK_MODES = ["grund", "doppel", "paar", "startwahl", "eskalation"
 // Comeback-Tisch: nur unter 100 Chips. ×20 ohne Gebühr; du verlierst höchstens, was du hast,
 // die Bots zahlen bis zum Deckel (400 je Platz) – ein Sieg bringt dich zurück an die Tische mit Einsatz.
 export const COMEBACK = { below: 100, m: 20, entry: 400, level: 1, noFee: true, comeback: true };
-export const comebackOpen = wallet => wallet.chips < COMEBACK.below;
+// Chips, die gerade am Pokertisch liegen (wallet.table), zählen beim „zu wenig Chips“ mit – sonst gäbe es Nachschub fürs Hinsetzen
+export const ownedChips = wallet => wallet.chips + (wallet.table || 0);
+export const comebackOpen = wallet => ownedChips(wallet) < COMEBACK.below;
 export const fee = m => FEE_FACTOR * m;
 const feeOf = table => table.noFee ? 0 : fee(table.m);
 // Verlust ist auf den Einlass gedeckelt – so steht der maximale Verlust vor der Partie fest
@@ -76,7 +78,7 @@ export function settle({ ranking, points, table, balances, teams = null, teamOf 
 // Nachschub: unter 300 Chips gibt es 300, höchstens 2× in 24 Stunden. Keine Werbung, keine Bedingung.
 export function supplyState(wallet, now = Date.now()) {
   const recent = (wallet.supplies || []).filter(t => now - t < SUPPLY.windowMs);
-  const eligible = wallet.chips < SUPPLY.below && recent.length < SUPPLY.perDay;
+  const eligible = ownedChips(wallet) < SUPPLY.below && recent.length < SUPPLY.perDay;
   const nextAt = recent.length >= SUPPLY.perDay ? Math.min(...recent) + SUPPLY.windowMs : null;
   return { eligible, left: SUPPLY.perDay - recent.length, nextAt };
 }

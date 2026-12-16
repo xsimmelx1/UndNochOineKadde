@@ -44,11 +44,14 @@ export function react(p, kind, ms = 1700) {
 // Blinzeln: alle paar Sekunden ein zufälliges Gesicht, sehr kurz – ohne Dauer-Animation (kostet zwischendurch nichts)
 export function blinkLoop(t) {
   if (!T || T !== t) return;
-  t.blinking = true;
+  t.blinking = true; clearTimeout(t.blinkT);
+  if (t.paused) return;                                            // weiter geht es mit dem Ende der Pause (pause in table.js)
+  // lange nichts passiert (du überlegst): auch das Blinzeln ruht
+  const idle = !t.busy && Date.now() - (t.evAt || 0) > 12000;
   const all = [...document.querySelectorAll(".table .avatar")].filter(a => !a.classList.contains("ouch"));
   const el = all[Math.floor(Math.random() * all.length)];
-  if (el && !fx.reduced()) { el.classList.add("blink"); setTimeout(() => el.classList.remove("blink"), 140); }
-  setTimeout(() => blinkLoop(t), 700 + Math.random() * 1600);
+  if (el && !idle && !fx.reduced()) { el.classList.add("blink"); setTimeout(() => el.classList.remove("blink"), 140); }
+  t.blinkT = setTimeout(() => blinkLoop(t), 700 + Math.random() * 1600);
 }
 export function botSay(p, list, prob = 0.35) {
   if (!T || p === ME || !T.opts.levels[p] || T.s.out[p] || T.opts.settings?.chat === false) return;
@@ -59,7 +62,7 @@ export function botSay(p, list, prob = 0.35) {
 // ---------- Partie-Uhr ----------
 export const finalMinute = () => !!T?.s.cfg.matchTime && T.clockLeft <= 60000;
 export function startClock() {
-  let last = Date.now(), lastSec = -1;
+  let last = Date.now(), lastSec = T.clockSec ?? -1;             // nach einer Pause dieselbe Sekunde nicht noch einmal ansagen
   renderClock();
   T.clockTimer = setInterval(() => {
     // höchstens ein kurzer Schritt: im Hintergrund friert das Handy den Takt ein – beim Zurückkommen zählt die Zeit
@@ -72,7 +75,7 @@ export function startClock() {
     if (before > 60000 && T.clockLeft <= 60000 && T.s.cfg.matchTime > 60) { fx.bubble("Letzte Minute!", fx.rectOf($("#clock")), "red", 1600); snd("minute"); }
     const sec = Math.ceil(T.clockLeft / 1000);
     if (sec <= 10 && sec !== lastSec && sec > 0) { snd("clock", { sub: "match" }); fx.stamp(`<span class="num">${sec}</span>`, fx.rectOf($("#discard")), { cls: "ghost" + (sec <= 3 ? " red" : ""), size: sec <= 3 ? 150 : 120, ms: 900 }); }
-    lastSec = sec;
+    lastSec = T.clockSec = sec;
   }, 250);
 }
 export function renderClock() {

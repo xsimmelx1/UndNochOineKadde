@@ -7,7 +7,7 @@ let fails = 0;
 const check = (ok, msg) => { console.log((ok ? "  ✔ " : "  ✘ ") + msg); if (!ok) fails++; };
 const prof = () => b.q(`JSON.parse(localStorage.getItem("fk:profil"))`);
 try {
-  await goto(b, "http://127.0.0.1:8765/index.html", 800);
+  await goto(b, "http://127.0.0.1:8765/index.html#lobby", 800);
   await b.q(`localStorage.clear(); localStorage.setItem("fk:profil", JSON.stringify({ v: 2, name: "Test", wallet: { chips: 2000, supplies: [] }, exp: 400,
     trophies: { cur: 98, best: 98 }, settings: { sound: false, speed: "schnell", turnTime: 0, matchTime: 180, chat: true } })); true`);
   await b.cmd("Page.reload", { ignoreCache: true }); await sleep(1200);

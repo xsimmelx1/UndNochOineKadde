@@ -11,7 +11,7 @@ import { decide, wantsCall, wantsCatch, wantsJump, stageOf } from "./bots.js";
 import { makeRng } from "./rng.js";
 import { seatView, eventsFor } from "./net.js";
 
-export const ROOM_TIMES = { intro: 4000, think: [500, 1000], jumpHuman: [1500, 2700], jumpBot: [300, 600], lapse: 3000, autoDraw: 900, auto: 1600, grace: 1500, finalTurn: 6, turn: 15 };
+export const ROOM_TIMES = { intro: 4000, think: [500, 1000], jumpHuman: [1500, 2700], jumpBot: [300, 600], jumpWait: 1700, lapse: 3000, autoDraw: 900, auto: 1600, grace: 1500, finalTurn: 6, turn: 15 };
 // Erwischen: Stufe 1: 1,7–2,9 s · 4: 1,3–2,5 s · 7: 0,9–2,0 s (wie am Tisch)
 const catchDelay = (lv, r) => { const k = stageOf(lv) - 1, lo = 1700 - k * 800 / 6, hi = 2900 - k * 150; return lo + r * (hi - lo); };
 const INT = x => Number.isInteger(x);
@@ -106,7 +106,9 @@ export function createRoom({ cfg, seed, botSeed = seed, now = 0, turnTime = 0, t
           return null;
         });
         // nichts zu entscheiden (keine Karte passt bzw. gerade gezogen): nur halb so lange „überlegen“ – sonst wartet man nur
-        if (isBot(p)) keep(`bot:${tk}:${s.log.length}`, () => ({ kind: "bot", p, at: base + between(T.think) * (s.pend?.type === "drawn" || (!s.pend && !s.stack && !playable(s, p).length) ? .5 : 1) }));
+        // kann ein Mensch gerade reinwerfen, wartet der Bot etwas länger – in einer halben Sekunde schafft das niemand
+        const canJump = () => !!cfg.rules?.jumpIn && !s.pend && !s.stack && s.hands.some((_, q) => q !== p && !s.out[q] && !isBot(q) && !R.auto[q] && legal(s, q).some(a => a.t === "jump"));
+        if (isBot(p)) keep(`bot:${tk}:${s.log.length}`, () => ({ kind: "bot", p, at: base + Math.max(canJump() ? T.jumpWait : 0, between(T.think) * (s.pend?.type === "drawn" || (!s.pend && !s.stack && !playable(s, p).length) ? .5 : 1)) }));
         else if (R.auto[p]) keep(`auto:${tk}:${s.log.length}`, () => ({ kind: "auto", p, at: base + T.auto }));
         else {
           if (R.adraw[p] && !s.pend && !s.stack && !playable(s, p).length) keep(`adraw:${s.log.length}`, () => ({ kind: "act", a: { t: "draw", p }, at: base + T.autoDraw }));

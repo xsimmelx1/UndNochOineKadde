@@ -60,7 +60,7 @@ for (const [w, h, size] of SIZES) {
     if (await b.q(`!!document.querySelector("#modal [data-close]")`)) await b.tap("#modal [data-close]"); else await b.tapAt(6, 6); await sleep(350); } };
   const step = async (label, f) => { try { await f(); } catch (e) { findings.push(`${size} · ${label}: Abbruch – ${e.message}`); console.log("  ✘ " + label + ": " + e.message); } };
   try {
-    await goto(b, URL, 600);
+    await goto(b, URL + "#lobby", 600);
     await step("Neuling", async () => { await setProfile({ v: 2, name: "Du" }); await snap("lobby-neuling"); });
     await step("Lobby", async () => {
       await setProfile(prof());

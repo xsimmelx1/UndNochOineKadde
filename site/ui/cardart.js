@@ -123,6 +123,9 @@ export function installDefs(doc = document) { if (!doc.getElementById("kartendef
 const W = { ray: "#fff", rayO: ".07", dash: "rgba(255,255,255,.28)" };
 const dots = (n, col, seed) => { let x = seed, out = ""; const r = () => (x = (x * 16807) % 2147483647) / 2147483647; for (let i = 0; i < n; i++) { const s = .5 + r() * 1.3; out += `<path transform="translate(${(8 + r() * 84).toFixed(1)} ${(8 + r() * 134).toFixed(1)}) scale(${s.toFixed(2)})" d="M0 -2L.6 -.6L2 0L.6 .6L0 2L-.6 .6L-2 0L-.6 -.6Z" fill="${col}" opacity="${(.35 + r() * .5).toFixed(2)}"/>`; } return out; };
 const waves = col => Array.from({ length: 9 }, (_, i) => `<path d="M5 ${20 + i * 15}q11 -6 22 0t22 0t22 0t22 0" stroke="${col}" stroke-opacity=".22" stroke-width="2" fill="none"/>`).join("");
+// Pixelmuster (Spielhalle): kleine Figuren aus Kästchen
+const pixels = cols => { const F = ["01110111111010111111010", "0011001111111011111101101"]; let o = ""; for (let r = 0; r < 6; r++) for (let q = 0; q < 4; q++) { const f = F[(r + q) % 2], x0 = 10 + q * 21 + (r % 2) * 5, y0 = 12 + r * 22; for (let i = 0; i < f.length; i++) if (f[i] === "1") o += `<rect x="${x0 + (i % 5) * 2.2}" y="${y0 + Math.floor(i / 5) * 2.2}" width="2.2" height="2.2" fill="${cols[(r + q) % cols.length]}" opacity=".55"/>`; } return o; };
+const rings = col => [[26, 34, 11], [74, 112, 15], [78, 26, 6]].map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${col}" opacity=".4"/><ellipse cx="${x}" cy="${y}" rx="${r * 1.8}" ry="${r * .45}" transform="rotate(-18 ${x} ${y})" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="1.4"/>`).join("");
 const checks = col => { let o = ""; for (let y = 0; y < 14; y++) for (let x = 0; x < 9; x++) if ((x + y) % 2) o += `<rect x="${5 + x * 10}" y="${5 + y * 10}" width="10" height="10" fill="${col}"/>`; return o; };
 const grain = () => Array.from({ length: 14 }, (_, i) => `<path d="M${8 + i * 6.3} 5c${(i % 3) - 1} 40 ${2 - (i % 4)} 90 ${(i % 2) * 2 - 1} 140" stroke="rgba(40,18,4,.22)" stroke-width="${(.6 + (i * 7 % 5) * .25).toFixed(2)}" fill="none"/>`).join("");
 export const BACK_STYLES = {
@@ -139,6 +142,11 @@ export const BACK_STYLES = {
   ozean: { ray: "#bff4ff", rayO: ".1", dash: "rgba(191,244,255,.45)", ink: "#06324a", grad: RAD("#3fd0e0", "#1477a8", "#06324a"), extra: waves("#bff4ff") },
   lava: { ray: "#ffd27a", rayO: ".1", dash: "rgba(255,170,60,.55)", ink: "#2a0804", grad: RAD("#ff8a2a", "#c22a0c", "#2a0804"), extra: dots(14, "#ffcf5a", 23) },
   karo: { ...W, rayO: ".04", ink: "#1a2a4a", grad: RAD("#5a7ac8", "#2e4a8a", "#1a2a4a"), extra: checks("rgba(255,255,255,.13)") },
+  // passend zu den Soundpaketen
+  taverne: { ray: "#ffd9a0", rayO: ".07", dash: "rgba(240,196,120,.7)", ink: "#2c1206", grad: RAD("#a3602e", "#6b3514", "#2c1206"), extra: grain() },
+  lofi: { ray: "#fff", rayO: ".1", dash: "rgba(255,255,255,.45)", ink: "#43335f", grad: RAD("#f3b8a8", "#b583b5", "#5b4a86"), extra: waves("#fff") },
+  spielhalle: { ray: "#6df0ff", rayO: ".05", dash: "rgba(109,240,255,.7)", ink: "#080a2a", grad: RAD("#2a2f8c", "#171a58", "#080a2a"), extra: pixels(["#6df0ff", "#ff5fb0", "#ffe45a"]) },
+  weltall: { ray: "#cfc4ff", rayO: ".07", dash: "rgba(207,196,255,.5)", ink: "#06051a", grad: RAD("#4a3f9a", "#1c1850", "#06051a"), extra: dots(30, "#fff", 17) + rings("#a98bff") },
   neon: { ray: "#3dffd8", rayO: ".09", dash: "rgba(61,255,216,.75)", ink: "#090616", grad: RAD("#2a1458", "#130a2c", "#090616"), extra: dots(18, "#ff4fd8", 31) },
   diamant: { ray: "#fff", rayO: ".18", dash: "rgba(255,255,255,.75)", ink: "#2a3c5a", grad: RAD("#ffffff", "#bcd2ee", "#6a86b0"), extra: dots(22, "#ffffff", 41) },
 };

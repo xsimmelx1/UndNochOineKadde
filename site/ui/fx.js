@@ -16,6 +16,8 @@ export const TILT = 48;                                        // Neigung der Ti
 export const LAND = () => matchMedia("(orientation: landscape)").matches;
 export function fly(html, a, b, { ms = 380, rot = 0, rot0 = 0, arc = -40, delay = 0, scale1 = 1, flipTo = null, lay = 0, pop = 1.1 } = {}) {
   if (!a || !b) return Promise.resolve();
+  // Verzögerte Flüge erst bauen, wenn sie losgehen: sonst lagen alle wartenden Karten als großer Packen auf dem Stapel
+  if (delay > 0) return wait(delay).then(() => fly(html, a, b, { ms, rot, rot0, arc, scale1, flipTo, lay, pop }));
   const el = document.createElement("div");
   el.className = "fly"; el.innerHTML = html;
   el.style.width = a.width + "px"; el.style.height = a.height + "px";
@@ -30,8 +32,8 @@ export function fly(html, a, b, { ms = 380, rot = 0, rot0 = 0, arc = -40, delay 
     { transform: t(dx * 0.5, dy * 0.5 + arc, (rot0 + rot) / 2, (1 + sx) / 2 * pop, (1 + sy) / 2 * pop, -16, ry), offset: 0.5 },
     ...(lx ? [{ transform: t(dx * 0.92, dy * 0.92 - 6, rot, sx * 1.06, sy * 1.06, lx * 0.55, 0), offset: 0.8 }] : []),
     { transform: t(dx, dy, rot, sx, sy, lx, 0) },
-  ], { duration: dur(ms), delay: dur(delay), easing: "cubic-bezier(.3,.7,.4,1)", fill: "both" });
-  if (flipTo) setTimeout(() => { el.innerHTML = flipTo; }, dur(delay + ms * 0.5));
+  ], { duration: dur(ms), easing: "cubic-bezier(.3,.7,.4,1)", fill: "both" });
+  if (flipTo) setTimeout(() => { el.innerHTML = flipTo; }, dur(ms * 0.5));
   return done(anim).then(() => el.remove(), () => el.remove());
 }
 export const rectOf = el => el ? el.getBoundingClientRect() : null;

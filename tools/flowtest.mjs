@@ -12,7 +12,7 @@ const title = () => b.q(`document.querySelector("#modal:not([hidden]) .sheet h2"
 const base = { v: 2, name: "Test", wallet: { chips: 5000, supplies: [], dailyLast: null, dailyCount: 0 }, exp: 2000, settings: { sound: false, speed: "schnell", turnTime: 0, botLevel: "gemischt", playerSeed: "" } };
 const ctrlA = async () => { for (const type of ["keyDown", "keyUp"]) await b.cmd("Input.dispatchKeyEvent", { type, key: "a", code: "KeyA", windowsVirtualKeyCode: 65, modifiers: 2 }); };
 const settingsPage = () => b.tap(`#topbar [data-go="einst"]`, { wait: 600 });
-const lobbyPage = () => b.tap(`#topbar [data-go="lobby"]`, { wait: 600 });
+const lobbyPage = async () => { await b.tap(`#topbar .logo`, { wait: 600 }); await b.tap(`.game[data-go="lobby"]`, { wait: 600 }); };
 try {
   await goto(b, "http://127.0.0.1:8765/index.html#lobby", 800);
   await b.q(`localStorage.clear(); localStorage.setItem("fk:profil", ${JSON.stringify(JSON.stringify(base))}); true`);

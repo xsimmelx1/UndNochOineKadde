@@ -306,18 +306,20 @@ function resultPage(ui) {
   const nm = q => (q === me ? "Du" : esc(r.names[q]));
   const head = won ? (teams ? "Dein Team gewinnt!" : "Du gewinnst!") : teams ? `${winners.map(nm).join(" & ")} gewinnen!` : `${nm(winners[0])} gewinnt!`;
   const prize = dl ? winners.reduce((a, q) => a + Math.max(0, dl[q]), 0) : 0;
-  const s = ui.screen(`${ui.backLink}<div class="owin ${won ? "me" : ""}">
+  // Aufbau wie das Ergebnis gegen Bots: links Sieger und Gewinn, rechts Rangliste, Knöpfe immer fest im Bild
+  const s = ui.screen(`<div class="result on"><div class="res-l"><div class="owin ${won ? "me" : ""}">
       <div class="ow-faces">${winners.map((q, i) => `<div class="ow-f" style="--i:${i}"><span class="ow-crown" aria-hidden="true">♛</span><span class="avatar big">${face(q)}</span></div>`).join("")}</div>
       <h2>${head}</h2>
       <p class="ow-prize">${dl ? `${winners.length > 1 ? "zusammen " : ""}<b>+<span id="owp">${fmt(prize)}</span></b> Chips` : `alle Karten los`}${r.levels[winners[0]] ? " · Bot" : ""}</p>
     </div>
     ${mo?.stake ? `<div class="gain"><span class="chip-ico"></span><span id="owg" class="${mo.delta >= 0 ? "pos" : "neg"}">${mo.delta > 0 ? "+" : ""}${fmt(mo.delta)}</span></div>` : ""}
     ${mo ? `<p style="text-align:center"><small>${mo.stake ? `Guthaben: ${fmt(mo.after)} Chips` : ""}${mo.trophies ? ` · Trophäen ${mo.trophies > 0 ? "+" : ""}${mo.trophies}` : ""}${mo.gain ? `${mo.stake ? " · " : ""}+${mo.gain} EXP` : ""}${mo.levelUp ? ` · Level ${mo.levelUp}!` : ""}${mo.skill ? ` · Spielstärke ${fmt(Math.round(mo.skill.r))}` : ""}</small></p>
-      <div class="unlocks">${mo.lines}</div>` : ""}
-    <ol class="oresult">${rank.map((q, i) => `<li class="${q === me ? "me" : ""} ${winners.includes(q) ? "win" : ""}" style="--i:${i}"><span class="avatar sm">${face(q)}</span><span class="or-n"><b>${esc(r.names[q])}</b>${q === me ? " (du)" : ""}${r.levels[q] ? ` <span class="badge">Bot</span>` : ""}<small>${pts[q]} Punkte</small></span>${dl ? `<span class="dl ${dl[q] >= 0 ? "pos" : "neg"}">${dl[q] > 0 ? "+" : ""}${fmt(dl[q])}</span>` : ""}</li>`).join("")}</ol>
-    <p class="${r.verified ? "ok" : "bad"}">${r.verified === null || r.verified === undefined ? "Nachrechnen läuft …" : r.verified ? "✔ Nachgerechnet: Deck und alle Züge stimmen mit dem offengelegten Seed überein." : "✘ Nachrechnen fehlgeschlagen – diese Partie ist nicht bestätigt."}</p>
-    ${r.stake ? "" : `<p class="hint-s">Partien mit Freunden zählen für Statistik, Erfahrung, Aufgaben und Erfolge – nur nicht für Chips und Trophäen.</p>`}
-    <div class="row"><button class="btn" style="flex:1" data-lobby>Zur Lobby</button><button class="btn green" style="flex:1" data-new>${r.stake ? "Nochmal" : "Neuer Raum"}</button></div>`);
+` : ""}</div>
+    <div class="res-r"><ol class="oresult">${rank.map((q, i) => `<li class="${q === me ? "me" : ""} ${winners.includes(q) ? "win" : ""}" style="--i:${i}"><span class="avatar sm">${face(q)}</span><span class="or-n"><b>${esc(r.names[q])}</b>${q === me ? " (du)" : ""}${r.levels[q] ? ` <span class="badge">Bot</span>` : ""}<small>${pts[q]} Punkte</small></span>${dl ? `<span class="dl ${dl[q] >= 0 ? "pos" : "neg"}">${dl[q] > 0 ? "+" : ""}${fmt(dl[q])}</span>` : ""}</li>`).join("")}</ol>
+    <p class="${r.verified ? "ok" : "bad"}">${r.verified === null || r.verified === undefined ? "Nachrechnen läuft …" : r.verified ? "✔ Nachgerechnet: Deck und alle Züge stimmen mit dem offengelegten Seed überein." : "✘ Nachrechnen fehlgeschlagen – diese Partie ist nicht bestätigt."}</p></div>
+    <div class="res-m">${mo ? `<div class="unlocks">${mo.lines}</div>` : ""}
+    ${r.stake ? "" : `<p class="hint-s">Partien mit Freunden zählen für Statistik, Erfahrung, Aufgaben und Erfolge – nur nicht für Chips und Trophäen.</p>`}</div>
+    <div class="row res-btns"><button class="btn" style="flex:1" data-lobby>Zur Lobby</button><button class="btn green" style="flex:1" data-new>${r.stake ? "Nochmal" : "Neuer Raum"}</button></div></div>`, "resultscr");
   s.querySelector("[data-lobby]").onclick = () => { result = null; R?.close(); R = null; ui.go("lobby"); };
   s.querySelector("[data-new]").onclick = () => {
     const again = !!r.stake; result = null; R?.close(); R = null;

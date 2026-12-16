@@ -5,7 +5,7 @@ import { faceSeed, lookOf } from "../engine/cosmetics.js";
 import * as store from "./store.js";
 import * as fx from "./fx.js";
 import { faceSvg } from "./avatar.js";
-import { setSound, setPack } from "./sound.js";
+import { setSound, setVolume, setPack } from "./sound.js";
 import { setLang, numFmt } from "./i18n.js";
 import { go } from "./app.js";
 export const MIC = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>`;
@@ -26,12 +26,15 @@ export const MODE_ART = {
   paar: [["#19b884", "#0b7a72"], [{ k: "d2", c: 2 }, { k: "n", c: 2, v: 5 }]],
   startwahl: [["#2fa4ff", "#2948c9"], [{ k: "n", c: 1, v: 9 }, { k: "w", c: -1 }]],
   woche: [["#ffb020", "#e2541c"], [{ k: "punch", c: -1 }, { k: "fuse", c: 0 }]],
+  wochenende: [["#ff8a1f", "#b0246a"], [{ k: "w6", c: -1 }, { k: "n", c: 1, v: 7 }]],
   eskalation: [["#ff4d6d", "#9b1b5a"], [{ k: "w6", c: -1 }, { k: "wr4", c: -1 }]],
   nachbar: [["#00c2b8", "#1d6fa3"], [{ k: "rev", c: 3 }, { k: "skip", c: 0 }]],
   ueberleben: [["#7d8590", "#2d3340"], [{ k: "swap", c: -1 }, { k: "half", c: -1 }]],
   labor: [["#c56bff", "#6a2bc9"], [{ k: "trick", c: -1 }, { k: "press", c: -1 }]],
 };
 export const ICON = {
+  note: `<svg viewBox="0 0 24 24" fill="none" stroke="#8ec5ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg>`,
+  gearw: `<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg>`,
   gear: `<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>`,
   cup: `<svg viewBox="0 0 24 24" fill="none" stroke="#ffc23d" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3M12 14v4M8 21h8M9 18h6"/></svg>`,
   user: `<svg viewBox="0 0 24 24" fill="none" stroke="#9ff5c8" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4.5-6 8-6s7 2 8 6"/></svg>`,
@@ -54,7 +57,7 @@ export function topbar(mode = "app") {
   if (mode === "none") { tb.hidden = true; return; }
   tb.hidden = false;
   const L = lvl();
-  tb.innerHTML = `<button class="logo" data-go="lobby" aria-label="Lobby">${LOGO_SVG(30)}<span>UNOK</span></button>
+  tb.innerHTML = `<button class="logo" data-go="home" aria-label="Startseite">${location.hash && location.hash !== "#home" ? `<span class="up" aria-hidden="true">‹</span>` : ""}${LOGO_SVG(30)}<span translate="no">UNOK</span></button>
     <button class="mechip" data-go="profil" aria-label="Profil: ${esc(P.name)}, Level ${L.level}"><span class="avatar ${frameCls()}">${myFace()}</span><span class="mc-t"><b>${esc(P.name)}</b><span class="mc-bar"><i style="width:${(L.into / L.need * 100).toFixed(0)}%"></i></span></span><span class="mc-lv">${L.level}</span></button><div class="grow"></div>
     <button class="pill tro" data-go="trophaeen" aria-label="Trophäen: ${fmt(P.trophies.cur)}">${ICON.cup}<span>${fmt(P.trophies.cur)}</span></button>
     <div class="pill"><span class="chip-ico"></span><span id="chips">${fmt(P.wallet.chips)}</span></div>
@@ -62,11 +65,14 @@ export function topbar(mode = "app") {
     <button class="icon-btn" data-go="einst" aria-label="Einstellungen">${ICON.gear}</button>`;
   bindGo(tb);
 }
-export function bindGo(root) { root.querySelectorAll("[data-go]").forEach(b => b.onclick = () => go(b.dataset.go)); }
+// Menü, aus dem man zuletzt kam (Startseite, UNOK, Poker): dorthin führt „Zurück“ auf den gemeinsamen Seiten
+let hub = "home";
+export const setHub = h => { hub = h; };
+export function bindGo(root) { root.querySelectorAll("[data-go]").forEach(b => b.onclick = () => go(b.dataset.go === "hub" ? hub : b.dataset.go)); }
 export const pl = (n, one, many) => `${fmt(n)} ${n === 1 ? one : many}`;
 // Scrollposition VOR dem Austausch zurücksetzen: danach gesetzt, erzwang sie ein sofortiges Layout der neuen Seite – und
 // pageLayout() verschob gleich darauf alles wieder (zweites Layout)
-export function screen(html, cls = "") { const s = $("#screen"); s.scrollTop = 0; s.className = cls; s.innerHTML = html; if (!cls) pageLayout(s); bindGo(s); return s; }
+export function screen(html, cls = "") { const s = $("#screen"); s.scrollTop = 0; s.className = cls + (document.body.dataset.slide ? " to-" + document.body.dataset.slide : ""); document.body.dataset.slide = ""; s.innerHTML = html; if (!cls) pageLayout(s); bindGo(s); return s; }
 // Einheitlicher Aufbau aller Unterseiten: „Zurück“ + Titel in einer Kopfzeile; jeder Abschnitt (ab h3 bzw. weiterem h2)
 // in einer Papier-Karte. Elemente werden nur umgehängt (nicht neu erzeugt) – Verweise und Ereignisse bleiben gültig.
 export function pageLayout(s) {
@@ -80,7 +86,7 @@ export function pageLayout(s) {
     if (card) card.append(el);
   }
 }
-export const backLink = `<button class="back" data-go="lobby">‹ Zurück</button>`;
+export const backLink = `<button class="back" data-go="hub">‹ Zurück</button>`;
 export let saveWarned = false;
 export function save() { if (store.save()) { saveWarned = false; return; } if (!saveWarned) { saveWarned = true; fx.toast("Speichern im Browser nicht möglich – Spielstand geht beim Schließen verloren.", 5000); } }
 
@@ -101,7 +107,7 @@ export function enterFs() {
 }
 export function exitFs() { if (!fsOn()) return; try { Promise.resolve((document.exitFullscreen || document.webkitExitFullscreen).call(document)).catch(() => {}); } catch { /* egal */ } }
 if (fsReq && fsTouch) document.addEventListener("pointerup", e => { if (P.settings.fullscreen && !e.target.closest?.('[data-k="fullscreen"]')) enterFs(); }, true);   // der Schalter selbst entscheidet
-setSound(P.settings.sound); setPack(P.settings.soundPack); fx.setSpeed(P.settings.speed);
+setSound(P.settings.sound); setVolume(P.settings.volume, P.settings.groupVol); setPack(P.settings.soundPack); fx.setSpeed(P.settings.speed);
 
 export const myFace = () => faceSvg(faceSeed(P.name, lookOf(P).face));
 export const frameCls = () => { const f = lookOf(P).frame; return f === "none" ? "" : "fr fr-" + f; };

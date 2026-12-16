@@ -1,7 +1,7 @@
 // App-Hülle: Router, Lobby, Tischwahl, Abrechnung (gegen Bots und online), Partie-Ende, Start.
-import { MODES, WEEKLY, HOUSE_RULES, SPECIALS, buildConfig, weekIndex, DAY_RULES, DAY_NAMES, dayIndex, dayRulesText } from "../engine/modes.js";
+import { MODES, WEEKLY, HOUSE_RULES, SPECIALS, buildConfig, weekIndex, DAY_RULES, DAY_NAMES, dayIndex, dayRulesText, modeOpen } from "../engine/modes.js";
 import { pickStages } from "../engine/skill.js";
-import { LADDERS, QUICK_TABLES, fee, maxLoss, settle, supplyState, claimSupply, dailyState, claimDaily, canEnter, MIN_LOSS, SUPPLY, COMEBACK, comebackOpen, PRACTICE, practiceState, claimPractice } from "../engine/economy.js";
+import { LADDERS, QUICK_TABLES, fee, maxLoss, settle, canEnter, MIN_LOSS, COMEBACK, comebackOpen, PRACTICE, practiceState, claimPractice } from "../engine/economy.js";
 import { unlocked, TOURNEY, tourneyResult, tourneyPrize, TROPHY } from "../engine/progress.js";
 import { newGame, apply, team, handPoints } from "../engine/game.js";
 import { questOf, refreshQuests } from "../engine/quests.js";
@@ -20,11 +20,13 @@ import * as fx from "./fx.js";
 import * as modal from "./modal.js";
 import { faceSvg } from "./avatar.js";
 import { play as snd, unlock } from "./sound.js";
-import { P, $, esc, fmt, lvl, BOTS, MODE_ART, ICON, topbar, pl, screen, backLink, save, myFace, frameCls, bindGo } from "./shell.js";
+import { P, $, esc, fmt, lvl, BOTS, MODE_ART, ICON, topbar, pl, screen, backLink, save, myFace, frameCls, bindGo, setHub } from "./shell.js";
 import { puzzleList, puzzleView } from "./puzzles.js";
-import { cosLines, collection, shop, starStr, feedbackHtml, questCtx, QUEST_SLOTS_DONE, questSheet, dailyLobbyText, dailyShareText, shareText, dailySheet } from "./meta.js";
+import { cosLines, collection, shop, starStr, feedbackHtml, questCtx, dailyLobbyText, dailyShareText, shareText, dailySheet } from "./meta.js";
 import { verify, verifyText, fairness, profil, regeln, trophaeen, tourneyLabel, turnier } from "./pages.js";
 import { sounds, settings } from "./settings.js";
+import { home, giftsHtml, bindGifts } from "./home.js";
+import { pokerMenu, pokerTablePage, pokerRules, stopPoker } from "./poker.js";
 import { locale, t } from "./i18n.js";
 // tischPushed: der Tisch wurde von einer App-Seite aus als neuer Verlaufseintrag geöffnet → nach der Partie per „Zurück“ dorthin
 export let tischPushed = false, pendingResult = null;
@@ -40,18 +42,31 @@ export const ui = { screen: (...a) => screen(...a), topbar: (...a) => topbar(...
 // Zweiter Tab/zweites Fenster hat gespeichert: neu laden, damit kein alter Stand zurückgeschrieben wird
 addEventListener("storage", e => { if (e.key === store.STORE_KEY) location.reload(); });
 window.addEventListener("hashchange", route);
-document.addEventListener("pointerdown", unlock, { once: true });
+document.addEventListener("pointerdown", unlock, { passive: true });     // jeder Tipp: Tonkanal rechtzeitig wieder öffnen
 export function route() {
   if (pendingResult) { const d = pendingResult; pendingResult = null; stopTable(); modal.close(); results(d); return; }
-  const r = (location.hash || "#lobby").slice(1);
+  const r = (location.hash || "#home").slice(1);
+  slide(r);
+  if (r !== "pokertisch") stopPoker();
   if (r !== "tisch") { stopTable(); modal.close(); tischPushed = false; }
   onlineRoute(r);                                         // Online-Zustand aufräumen, wenn man die Online-Seiten verlässt
   if (r.startsWith("raetsel-")) return puzzleView(r.slice(8));
   if (r === "sammlung") return collection();
   if (r === "shop") return shop();
   if (r === "online" || r.startsWith("online-")) return onlinePage(ui, r.slice(6));
-  ({ lobby, profil, regeln, fair: fairness, einst: settings, klaenge: sounds, turnier, trophaeen, raetsel: puzzleList, tisch: () => (tableState() ? null : onlineTable(ui) || onlineRejoin(ui) || resume() || redirect("lobby")) }[r] || lobby)();
+  ({ home, lobby, poker: pokerMenu, pokertisch: pokerTablePage, pokerregeln: pokerRules, profil, regeln, fair: fairness, einst: settings, klaenge: sounds, turnier, trophaeen, raetsel: puzzleList, tisch: () => (tableState() ? null : onlineTable(ui) || onlineRejoin(ui) || resume() || redirect("lobby")) }[r] || home)();
 }
+
+// Startseite ↔ Spielmenü: kurz seitlich rutschen (nur diese Wege, nur einmal – danach ist alles ruhig).
+// „Zurück“ auf gemeinsamen Seiten (Shop, Profil …) führt in das Menü, aus dem man kam (hub).
+let lastHub = null;
+function slide(r) {
+  const isHub = ["home", "lobby", "poker"].includes(r), from = lastHub;
+  document.body.dataset.slide = isHub && from && from !== r && (from === "home" || r === "home") && slideFrom === from ? (r === "home" ? "l" : "r") : "";
+  if (isHub) { lastHub = r; setHub(r); }
+  slideFrom = r;
+}
+let slideFrom = null;
 
 // ---------- Lobby ----------
 export function whenText(t) {
@@ -65,7 +80,7 @@ export function whenText(t) {
 // (freie Plätze füllen Bots nach höchstens 15 s); ohne Netz oder bei Spielarten, die es online nicht gibt, sitzen gleich
 // Bots am Tisch – gleicher Einsatz, gleiche Abrechnung. Nur das Labor (eigene Regeln) hat eine eigene Auswahl, ohne Einsatz.
 const PICK_KEY = "fk:pick";
-const TAG = { grund: "108 Karten", doppel: "160 Karten", paar: "2 gegen 2", startwahl: "Karten wählen", eskalation: "+6 · Wende +4", nachbar: "2 gegen 2 nebeneinander",
+const TAG = { grund: "108 Karten", doppel: "160 Karten", paar: "2 gegen 2", startwahl: "Karten wählen", eskalation: "+6 · Wende +4", wochenende: "Fr bis So · +6, Konter, 0-7", nachbar: "2 gegen 2 nebeneinander",
   ueberleben: "Ab 16 Karten raus", labor: "Eigene Regeln" };
 const tagOf = k => k === "raetsel" ? `${PUZZLES.filter(p => P.puzzles.solved[p.id]).length} von ${PUZZLES.length} gelöst` : MODES[k].dailyDeck ? dailyLobbyText()
   : k === "woche" ? WEEKLY[weekIndex()].name : k === "tag" ? `${DAY_NAMES[dayIndex()]}: ${DAY_RULES[dayIndex()].name}` : TAG[k] || "";
@@ -73,15 +88,15 @@ const online = k => onlineReady() && isQuickMode(k) && navigator.onLine !== fals
 export function lobby() {
   topbar(); warmCards({ theme: P.settings.theme, mat: lookOf(P).mat });
   if (refreshQuests(P.quests, questCtx())) save();
-  const L = lvl(), sup = supplyState(P.wallet), day = dailyState(P.wallet), qDone = QUEST_SLOTS_DONE();
+  const L = lvl();
   const keys = [...Object.keys(MODES).filter(k => k !== "labor"), "raetsel", "labor"];
-  let pick = store.lsGet(PICK_KEY); if (!keys.includes(pick) || pick !== "raetsel" && L.level < MODES[pick].level) pick = "grund";
+  let pick = store.lsGet(PICK_KEY); if (!keys.includes(pick) || pick !== "raetsel" && (L.level < MODES[pick].level || !modeOpen(pick))) pick = "grund";
   const mini = (cards, x = "") => cards.map((c, i) => `<div class="mini" style="right:${8 + i * 26}px;top:${10 + i * 6}px;transform:rotate(${i ? -14 : 12}deg)">${cardSvg({ v: 0, ...c })}</div>`).join("") + x;
   const card = k => {
     if (k === "raetsel") return `<button class="mode pzmode" data-mode="raetsel" style="--m1:#2fd3c0;--m2:#1667a8"><div class="art">${mini([{ k: "n", c: 2, v: 4 }, { k: "skip", c: 2 }], `<span class="pzq" aria-hidden="true">?</span>`)}</div><b>Rätsel</b></button>`;
-    const m = MODES[k], [g, cards] = MODE_ART[k], lock = L.level < m.level;
+    const m = MODES[k], [g, cards] = MODE_ART[k], shut = !modeOpen(k), lock = L.level < m.level || shut;
     return `<button class="mode ${lock ? "locked" : ""}" data-mode="${k}" style="--m1:${g[0]};--m2:${g[1]}">
-      ${lock ? `<span class="lock">ab Level ${m.level}</span>` : P.stars[k] ? `<span class="mstars" aria-label="${P.stars[k]} von 3 Sternen">${starStr(P.stars[k])}</span>` : ""}
+      ${lock ? `<span class="lock">${L.level < m.level ? `ab Level ${m.level}` : "Fr bis So"}</span>` : P.stars[k] ? `<span class="mstars" aria-label="${P.stars[k]} von 3 Sternen">${starStr(P.stars[k])}</span>` : ""}
       ${online(k) ? `<span class="mnet" title="online">${ICON.globe}</span>` : ""}
       <div class="art">${mini(cards)}</div><b class="${m.name.length > 12 ? "long" : ""}">${m.name}</b></button>`;
   };
@@ -89,11 +104,7 @@ export function lobby() {
     ${P.running ? `<button class="hero resume" data-resume><b>Partie läuft</b><small>${P.running.tourney ? "Turnier" : esc(MODES[P.running.mode]?.name)} · weiterspielen</small></button>` : ""}
     <div class="modes" role="group" aria-label="Spielart">${keys.map(card).join("")}</div>
     <section class="playbox" aria-live="polite"></section>
-    <div class="gifts">
-      <button class="gift ${day.can && unlocked(L.level, "daily") ? "on" : ""}" data-daily aria-label="Tagesbonus">${ICON.gift}<b>Bonus</b>${day.can && unlocked(L.level, "daily") ? `<i class="dot">+${day.amount}</i>` : ""}</button>
-      <button class="gift quest" data-quests aria-label="Wochenaufgaben: ${qDone} von 3">${ICON.flag}<b>Aufgaben</b><i class="cnt">${qDone}/3</i></button>
-      <button class="gift ${sup.eligible ? "on" : ""}" data-supply aria-label="Nachschub">${ICON.coins}<b>Nachschub</b>${sup.eligible ? `<i class="dot">+${SUPPLY.amount}</i>` : ""}</button>
-    </div>
+    ${giftsHtml()}
     <nav class="tiles" aria-label="Bereiche">
       <button class="tile" data-go="shop">${ICON.bag}Shop</button>
       <button class="tile" data-go="turnier">${ICON.cup}Turnier</button>
@@ -119,6 +130,7 @@ export function lobby() {
   };
   const select = (k, scroll) => {
     if (k !== "raetsel" && L.level < MODES[k].level) { const b = s.querySelector(`[data-mode="${k}"]`); fx.shake(b); fx.toast(`${MODES[k].name} wird mit Level ${MODES[k].level} frei.`); return; }
+    if (k !== "raetsel" && !modeOpen(k)) { fx.shake(s.querySelector(`[data-mode="${k}"]`)); fx.toast(`${MODES[k].name} ist von Freitag bis Sonntag offen.`); return; }
     pick = k; store.lsSet(PICK_KEY, k);
     s.querySelectorAll(".modes [data-mode]").forEach(b => { const on = b.dataset.mode === k; b.classList.toggle("pick", on); b.setAttribute("aria-pressed", String(on)); });
     if (scroll) s.querySelector(`[data-mode="${k}"]`)?.scrollIntoView({ block: "nearest", inline: "center", behavior: scroll === "smooth" ? "smooth" : "auto" });
@@ -127,30 +139,21 @@ export function lobby() {
   s.querySelectorAll(".modes [data-mode]").forEach(b => b.onclick = () => select(b.dataset.mode, "smooth"));
   select(pick, true);
   s.querySelector("[data-resume]")?.addEventListener("click", () => go("tisch"));
-  s.querySelector("[data-daily]").onclick = e => {
-    if (!unlocked(L.level, "daily")) { fx.toast("Tagesbonus ab Level 3."); return; }
-    const got = claimDaily(P.wallet); if (!got) { fx.toast("Heute schon abgeholt."); return; }
-    save(); snd("chip", { sub: "gift" }); fx.confetti({ n: 40, chips: true, x: e.clientX, y: e.clientY }); lobby();
-  };
-  s.querySelector("[data-quests]").onclick = questSheet;
-  s.querySelector("[data-supply]").onclick = e => {
-    const got = claimSupply(P.wallet);
-    if (!got) { fx.toast(P.wallet.chips < SUPPLY.below ? "Nachschub wieder " + whenText(sup.nextAt) + "." : `Nachschub gibt es unter ${SUPPLY.below} Chips.`); return; }
-    save(); snd("chip", { sub: "gift" }); fx.confetti({ n: 40, chips: true, x: e.clientX, y: e.clientY }); lobby();
-  };
+  bindGifts(s, lobby);
 }
 
 // „Spielen“ (auch „Nochmal“ und „Server nicht erreichbar“): online suchen, sonst gleich gegen Bots – derselbe Einsatz.
 export function playMode(k) {
   if (k === "raetsel") return go("raetsel");
   const m = MODES[k];
+  if (!modeOpen(k)) { fx.toast(`${m.name} ist von Freitag bis Sonntag offen.`); return; }
   if (m.dailyDeck) return dailySheet();
   if (P.running) return runningSheet();
   if (m.custom || !m.ladder) return setupSheet(k);
   const L = lvl().level, ok = t => L >= t.level && P.wallet.chips >= t.entry, seed = P.settings.playerSeed;
   if (comebackOpen(P.wallet)) return begin({ modeKey: k, comeback: true, bots: "passend", playerSeed: seed });   // unter 100 Chips: Comeback gegen Bots
   let t = QUICK_TABLES.find(x => x.m === quickStake());
-  if (!t || !ok(t)) { t = [...QUICK_TABLES].reverse().find(ok); if (!t) return; setQuickStake(t.m); }
+  if (!t || !ok(t)) { t = [...QUICK_TABLES].reverse().find(ok); if (!t) { fx.toast("Deine Chips liegen noch am Pokertisch."); return; } setQuickStake(t.m); }
   if (online(k)) {
     const sv = onlineSaved();
     if (sv && P.onlinePending?.code === sv) return go("online-" + sv);   // Einsatz läuft noch: erst diese Partie zu Ende
@@ -249,7 +252,7 @@ export async function begin(o) { if (starting || document.body.classList.contain
 export async function beginInner({ modeKey, tableIdx = 0, comeback = false, house = {}, specials = [], bots = "gemischt", playerSeed = "", tourney = false, daily = null }) {
   if (P.running) return runningSheet();
   const lad = MODES[modeKey].ladder ? LADDERS[MODES[modeKey].ladder] : null, L = lvl().level;
-  if (L < MODES[modeKey].level) return;
+  if (L < MODES[modeKey].level || !modeOpen(modeKey)) return;
   if (lad && (!lad[tableIdx] || lad[tableIdx].level > L || !canEnter(P.wallet, lad[tableIdx]))) tableIdx = 0;
   comeback = !!(comeback && lad && !tourney && !daily && comebackOpen(P.wallet));   // nur unter 100 Chips (beim Start geprüft)
   // Tagesdeck: Seed aus dem Datum (für alle gleich, offen nachrechenbar), feste Bots und Namen, feste Uhr

@@ -33,7 +33,7 @@ async function resignNow(b) {
     check(await inView(b) === "ok", "Zurücksetzen-Dialog vollständig sichtbar (" + await inView(b) + ")");
     await b.shot(out + "/dlg-reset.png");
     await b.click("#modal [data-n]"); await sleep(200);
-    await b.tap(`#topbar [data-go="lobby"]`, { wait: 700 });
+    await b.tap(`#topbar .logo`, { wait: 600 }); await b.tap(`.game[data-go="lobby"]`, { wait: 700 });
     await b.click(`[data-mode="labor"]`); await sleep(250); await b.click("[data-play]"); await sleep(700); await b.click("#modal [data-start]"); await sleep(3500);
     await b.click("#tMenu"); await sleep(400);
     check(await inView(b) === "ok", "Pause-Menü vollständig sichtbar");

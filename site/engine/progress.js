@@ -98,7 +98,7 @@ export const ACHIEVEMENTS = [
   A("survive", "Überlebender", "Überstehe eine Überleben-Partie", s => s.survivals >= 1, 200),
   A("bigwin", "Großer Pott", "Gewinne 5.000 Chips in einer Partie", s => s.bigWin >= 5000, 500),
   A("bigloss", "Teures Lehrgeld", "Verliere 2.000 Chips in einer Partie", s => s.bigLoss >= 2000, 300),
-  A("modes", "Weltenbummler", "Spiele jeden Modus einmal", s => Object.keys(MODES).every(k => s.modes[k]?.games), 500),
+  A("modes", "Weltenbummler", "Spiele jeden Modus einmal", s => Object.keys(MODES).every(k => MODES[k].weekend || s.modes[k]?.games), 500),
   A("daily1", "Tagesdeck", "Spiele ein gewertetes Tagesdeck", s => s.dailyPlayed >= 1, 100),
   A("dailyWin", "Tagessieger", "Gewinne ein gewertetes Tagesdeck", s => s.dailyWins >= 1, 200),
   A("daily10", "Kalenderblatt", "Spiele 10 gewertete Tagesdecks (beliebige Tage)", s => s.dailyPlayed >= 10, 300),

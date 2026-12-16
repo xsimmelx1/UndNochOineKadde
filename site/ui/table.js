@@ -92,7 +92,7 @@ export function startTable(opts) {
   if (restore?.auto) restore = { ...restore, auto: restore.auto.map((x, q) => q !== ME && x), timeouts: (restore.timeouts || []).map((x, q) => (q === ME ? 0 : x)) };
   // Wartezeiten wie früher am Tisch: mit dem Spieltempo skaliert; Bots denken erst, wenn die Animation fertig ist (link.busy)
   const P = ms => fx.pace(ms);
-  const times = { intro: 0, grace: 0, think: [P(500), P(1000)], jumpHuman: [P(1500), P(2700)], jumpBot: [P(300), P(600)], autoDraw: P(900), auto: P(1600) };
+  const times = { intro: 0, grace: 0, think: [P(500), P(1000)], jumpHuman: [P(1500), P(2700)], jumpBot: [P(300), P(600)], jumpWait: P(1700), autoDraw: P(900), auto: P(1600) };
   // online (opts.link aus engine/remote.js): der Server führt den Raum, sein Platz ist immer Sitz 0 dieses Tisches – die
   // Plätze sind dafür so gedreht, dass der eigene vorne liegt (seatOf/seatIn in app.js)
   const online = !!opts.link;
@@ -147,14 +147,14 @@ export function take(m) {
   // nur die Sicht hat sich geändert (z. B. „Selbst spielen“) und es läuft noch eine Animation: nicht abbrechen –
   // der laufende Ablauf zeichnet am Ende ohnehin den neuen Stand
   if (!ev.length && T.busy) return;
-  clearTimers(); T.gen++;
+  clearTimers(); T.gen++; T.evAt = Date.now();
   if (!T.paused && ev.length) modal.close();                       // Auswahl-Dialoge schließen, Pause-Dialoge nicht
   run(ev);
 }
 export const tableSave = () => T?.link.save();
 export function stopTable() {
   if (!T) return;
-  clearTimers(); T.gen++; clearInterval(T.turnTimer); clearInterval(T.clockTimer); T.link.close(); T.gl?.dispose(); T.handRO?.disconnect(); T = null;
+  clearTimers(); T.gen++; clearInterval(T.turnTimer); clearInterval(T.clockTimer); clearTimeout(T.blinkT); T.link.close(); T.gl?.dispose(); T.handRO?.disconnect(); T = null;
   // erst den Tisch (Hunderte SVG-Teile) aus dem Dokument nehmen, dann die Seitenklasse ändern – sonst rechnet der Browser beim
   // Wechsel zum Ergebnis alle Stile des Tischs noch einmal neu (gemessen ~100 ms am Handy); jeder Aufrufer baut danach neu auf
   document.querySelector(".table")?.remove();
@@ -169,7 +169,11 @@ export function pause(on) {
   T.paused = on; syncLink();
   // offline steht mit der Pause auch die Zugzeit der Bots: der Ring (CSS-Animation) muss mit anhalten
   $(".table")?.classList.toggle("paused", on && !T.online);
+  $(".table")?.classList.toggle("still", on);                     // Leuchten, Hüpfen, Denkpunkte: in der Pause steht alles
   T.gl?.setPaused?.(on);                                          // 3D: in der Pause nichts zeichnen, was sich nicht bewegt
+  // Takte, die in der Pause nur leer liefen (Blinzeln, Partie-Uhr, Zugzeit), ganz anhalten; online laufen die Uhren weiter
+  if (on) { clearTimeout(T.blinkT); if (!T.online) { clearInterval(T.clockTimer); T.clockTimer = null; T.turnHeld = !!T.turnTimer; clearInterval(T.turnTimer); T.turnTimer = null; } }
+  else { if (T.blinking) blinkLoop(T); if (T.cfg.matchTime && !T.clockTimer) startClock(); if (T.turnHeld) { T.turnHeld = false; if (!T.turnTimer) turnClock(T.s); } }
   const now = Date.now();
   if (on) { for (const j of T.timers) { clearTimeout(j.id); j.left = Math.max(0, j.at - now); T.deferred.push(j); } T.timers = []; return; }
   const due = T.deferred.filter(d => d.g === T.gen).sort((a, b) => a.left - b.left); T.deferred = [];
@@ -202,7 +206,7 @@ export const tableState = () => T?.s;
 export const tableClock = () => (T?.cfg.matchTime ? Math.round(T.clockLeft) : undefined);
 
 // ---------- Steuerung ----------
-export function clearTimers() { if (!T) return; $("#meinfo")?.classList.remove("hurry"); T.timers.forEach(j => clearTimeout(j.id)); T.timers = []; T.deferred = []; clearInterval(T.turnTimer); T.turnTimer = null; const tm = $("#timer"); if (tm) tm.hidden = true; }
+export function clearTimers() { if (!T) return; $("#meinfo")?.classList.remove("hurry"); T.timers.forEach(j => clearTimeout(j.id)); T.timers = []; T.deferred = []; clearInterval(T.turnTimer); T.turnTimer = null; T.turnHeld = false; const tm = $("#timer"); if (tm) tm.hidden = true; }
 // Zeitgesteuerte Aufrufe gehören genau zu diesem Tisch und dieser Generation; während der Pause werden sie zurückgestellt
 export function later(ms, f) {
   const t = T, g = t.gen, job = { at: Date.now() + ms, left: ms, f, g, id: 0 };
@@ -245,7 +249,7 @@ export function advance() {
   const { s } = T;
   controls();
   if (T.paused) { T.pendingAdvance = true; return; }
-  if (s.finished) { later(fx.pace(900), () => T.opts.onEnd(full())); return; }
+  if (s.finished) { later(fx.pace(120), () => T.opts.onEnd(full())); return; }
   if (s.lastOpen) return;                                         // „Letzte!“-Fenster: Rufen/Erwischen über den Knopf, Ablauf im Raum
   const actor = s.pend ? s.pend.p : s.cur;
   if (actor === ME) return humanTurn();

@@ -6,7 +6,7 @@ const out = process.argv[2] || process.env.TEMP + "/claude", W = +(process.argv[
 const b = await open({ w: W, h: H });
 let fails = 0; const check = (ok, m) => { console.log((ok ? "  ✔ " : "  ✘ ") + m); if (!ok) fails++; };
 try {
-  await goto(b, "http://127.0.0.1:8765/index.html", 800);
+  await goto(b, "http://127.0.0.1:8765/index.html#lobby", 800);
   await b.q(`localStorage.clear(); localStorage.setItem("fk:profil", JSON.stringify({ v: 2, name: "Test", wallet: { chips: 5000, supplies: [], dailyLast: null, dailyCount: 0 }, exp: 2000, settings: { sound: false, speed: "schnell", turnTime: 0, botLevel: "leicht", playerSeed: "" } })); true`);
   await b.cmd("Page.reload", { ignoreCache: true }); await sleep(1500);
   await b.tap(`[data-mode="grund"]`, { wait: 250 }); await b.tap("[data-play]", { wait: 3500 });

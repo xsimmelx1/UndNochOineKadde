@@ -5,7 +5,7 @@ import { open, goto, sleep } from "./cdp.mjs";
 const rate = +(process.argv[2] || 4), dpr = +(process.argv[3] || 2.6);
 const b = await open({ w: 915, h: 412, dpr, gpu: true, port: 9483 });
 try {
-  await goto(b, "http://127.0.0.1:8765/index.html", 600);
+  await goto(b, "http://127.0.0.1:8765/index.html#lobby", 600);
   await b.q(`localStorage.clear(); localStorage.setItem("fk:profil", JSON.stringify({ v: 3, name: "Menu", wallet: { chips: 25000, supplies: [] }, exp: 9000, settings: { sound: false, fullscreen: false } })); history.replaceState(null, "", "#lobby"); true`);
   await b.cmd("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
   await b.cmd("Emulation.setCPUThrottlingRate", { rate });

@@ -9,7 +9,7 @@ const prof = () => b.q(`JSON.parse(localStorage.getItem("fk:profil"))`);
 const clock = () => b.q(`document.querySelector("#clock")?.textContent || ""`);
 const secs = t => { const m = /(\d+):(\d\d)/.exec(t); return m ? +m[1] * 60 + +m[2] : NaN; };
 try {
-  await goto(b, "http://127.0.0.1:8765/index.html", 800);
+  await goto(b, "http://127.0.0.1:8765/index.html#lobby", 800);
   await b.q(`localStorage.clear(); localStorage.setItem("fk:profil", JSON.stringify({ v: 2, name: "Test", wallet: { chips: 900, supplies: [] }, exp: 0,
     settings: { sound: false, speed: "schnell", turnTime: 10, matchTime: 180 } })); true`);
   await b.cmd("Page.reload", { ignoreCache: true }); await sleep(1200);
@@ -42,6 +42,7 @@ try {
   check(auto, "nach zwei verpassten Zügen Auto-Play an");
   const logA = (await prof()).running?.log.length || 0; await sleep(6000); const logB = (await prof()).running?.log.length || 0;
   check(logB > logA, `Auto-Play spielt weiter (Log ${logA} → ${logB})`);
+  for (let i = 0; i < 60 && await b.q(`!document.querySelector("#modal").hidden`); i++) await sleep(250);   // eine +4-Nachfrage liegt über dem Knopf
   await b.tap("#autoplay", { wait: 400 });
   check(await b.q(`document.querySelector("#autoplay").hidden`), "„Selbst spielen“ schaltet Auto-Play ab");
   // Bis zum Ende selbst spielen; erwartet: Ende durch Zeit (oder vorher leere Hand)

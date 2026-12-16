@@ -14,6 +14,8 @@ export const PACK_KEYS = PACKS.map(p => p[0]);
 const VOICE = [1, .94, 1.07, .9];
 const voiceOf = p => VOICE[(p ?? 0) % 4];
 const rnd = (a = .04) => 1 - a + Math.random() * 2 * a;
+let PITCH = 1;                                                  // Tonhöhe des gerade gespielten Geräuschs (Klänge anpassen)
+export const setPitch = x => { PITCH = x; };
 const hz = m => 440 * 2 ** ((m - 69) / 12);                     // MIDI-Note → Frequenz
 const N = { C3: 48, D3: 50, E3: 52, F3: 53, G3: 55, A3: 57, B3: 59, C4: 60, D4: 62, E4: 64, F4: 65, Fs4: 66, G4: 67, A4: 69, B4: 71,
   C5: 72, D5: 74, E5: 76, F5: 77, Fs5: 78, G5: 79, A5: 81, B5: 83, C6: 84, D6: 86, E6: 88, G6: 91, C7: 96, E7: 100, D2: 38, A2: 45, F2: 41, Eb4: 63 };
@@ -24,7 +26,7 @@ function kit(c, out) {
   // Häufungen (z. B. Mischen ohne Animation) nicht übereinanderlegen
   const gap = (k, min) => { const t = c.currentTime; if (t - (last[k] ?? -1) < min) return true; last[k] = t; return false; };
   function osc(f, dur, { type = "sine", gain = .2, t0 = 0, slide = 0, attack = .005, to = out, detune = 0 } = {}) {
-    const o = c.createOscillator(), g = c.createGain(), t = c.currentTime + t0;
+    const o = c.createOscillator(), g = c.createGain(), t = c.currentTime + t0; f *= PITCH;
     o.type = type; o.frequency.setValueAtTime(f, t); o.detune.value = detune; if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(20, f * slide), t + dur);
     g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(gain, t + attack); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
     o.connect(g).connect(to); o.start(t); o.stop(t + dur + .05); return true;
@@ -32,14 +34,14 @@ function kit(c, out) {
   function nz(dur, { f = 2000, q = 1, gain = .3, type = "bandpass", t0 = 0, sweep = 0, to = out } = {}) {
     const len = Math.max(1, Math.floor(c.sampleRate * dur)), b = c.createBuffer(1, len, c.sampleRate), d = b.getChannelData(0);
     for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
-    const s = c.createBufferSource(), fl = c.createBiquadFilter(), g = c.createGain(), t = c.currentTime + t0;
+    const s = c.createBufferSource(), fl = c.createBiquadFilter(), g = c.createGain(), t = c.currentTime + t0; f *= PITCH;
     s.buffer = b; fl.type = type; fl.frequency.setValueAtTime(f, t); fl.Q.value = q; if (sweep) fl.frequency.exponentialRampToValueAtTime(f * sweep, t + dur);
     g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
     s.connect(fl).connect(g).connect(to); s.start(t); s.stop(t + dur + .05); return true;
   }
   // gezupfte Saite (Karplus-Strong): Rauschstoß, der in einer Verzögerungsschleife zur Saite „einschwingt“
   function pluck(f, { gain = .5, t0 = 0, dur = 1.4, bright = .5, to = out } = {}) {
-    const key = Math.round(f) + "|" + bright;
+    f *= PITCH; const key = Math.round(f) + "|" + bright;
     let b = plucks.get(key);
     if (!b) {
       const sr = c.sampleRate, len = Math.floor(sr * dur), n = Math.max(2, Math.round(sr / f)); b = c.createBuffer(1, len, sr); const d = b.getChannelData(0);
@@ -52,7 +54,7 @@ function kit(c, out) {
   }
   // E-Piano (FM): Träger + Modulator mit abklingendem Index – weich, glockig
   function ep(f, { gain = .14, t0 = 0, dur = 1.6, to = out } = {}) {
-    const t = c.currentTime + t0, car = c.createOscillator(), mod = c.createOscillator(), mg = c.createGain(), g = c.createGain();
+    f *= PITCH; const t = c.currentTime + t0, car = c.createOscillator(), mod = c.createOscillator(), mg = c.createGain(), g = c.createGain();
     car.frequency.value = f; mod.frequency.value = f; mg.gain.setValueAtTime(f * 1.8, t); mg.gain.exponentialRampToValueAtTime(f * .05, t + .6);
     mod.connect(mg).connect(car.frequency);
     g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(gain, t + .01); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
@@ -179,9 +181,11 @@ const BUILD = {
 // Pegel je Paket (gemessen): alle etwa so laut wie die Wohnzimmer-Aufnahmen
 const LEVEL = { taverne: 1, lofi: 1.5, spielhalle: 3.2, weltall: 2.6 };
 const built = new Map();
-export function packHandlers(key, c, out) {
+// vol: Lautstärke dieses Geräuschs (in 5-%-Schritten gemerkt, damit sich gleichzeitige Klänge nicht gegenseitig verstellen)
+export function packHandlers(key, c, out, vol = 1) {
   if (!BUILD[key]) return null;
-  let h = built.get(key);
-  if (!h || h.c !== c) { const g = c.createGain(); g.gain.value = LEVEL[key] ?? 1; g.connect(out); h = { c, fns: BUILD[key](kit(c, g)) }; built.set(key, h); }
+  vol = Math.round(vol * 20) / 20; const id = key + "|" + vol;
+  let h = built.get(id);
+  if (!h || h.c !== c) { const g = c.createGain(); g.gain.value = (LEVEL[key] ?? 1) * vol; g.connect(out); h = { c, fns: BUILD[key](kit(c, g)) }; built.set(id, h); }
   return h.fns;
 }

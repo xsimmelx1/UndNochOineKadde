@@ -48,6 +48,10 @@ export function weekIndex(date = new Date()) {
   return week % WEEKLY.length;
 }
 
+// Wochenend-Modus: nur Freitag bis Sonntag (UTC wie Tages- und Wochenregeln)
+export const weekendOpen = (date = new Date()) => dayIndex(date) >= 4;
+export const modeOpen = (k, date) => !MODES[k]?.weekend || weekendOpen(date);
+
 export const MODES = {
   grund: { name: "Grundspiel", short: "108 Karten, klassische Regeln", deck: "basis", extras: [], rules: {}, houseRules: true, level: 1, ladder: "grund" },
   tagesdeck: { name: "Tagesdeck", short: "Ein Deck für alle – jeden Tag neu", deck: "basis", extras: [], rules: {}, dailyDeck: true, level: 2, ladder: null },
@@ -56,7 +60,8 @@ export const MODES = {
   paar: { name: "Paartisch", short: "2 gegen 2 mit Bot-Partner gegenüber", deck: "basis", extras: [], rules: {}, teams: "gegenueber", houseRules: true, level: 3, ladder: "grund" },
   startwahl: { name: "Startauswahl", short: "3 Karten + 4 Wahlrunden aus offenen Karten", deck: "doppel", extras: ["clear"], rules: { stack: true, draft: true }, level: 5, ladder: "doppel" },
   woche: { name: "Regel der Woche", short: "Wöchentlich wechselnde Sonderkarten", deck: "doppel", weekly: true, level: 6, ladder: "doppel" },
-  eskalation: { name: "Eskalation", short: "224 Karten, +6, Wende +4, 0-7", deck: "eskalation", extras: ["wr4", "w6", "clear"], rules: { stack: true, sevenZero: true }, level: 8, ladder: "doppel" },
+  wochenende: { name: "Wildes Wochenende", short: "Nur Freitag bis Sonntag: Joker +6, Konter, Farbdruck, 0-7, Reinwerfen", deck: "doppel", extras: ["clear", "w6", "punch", "press"], rules: { stack: true, sevenZero: true, jumpIn: true }, weekend: true, level: 5, ladder: "doppel" },
+  eskalation: { name: "Eskalation", short: "224 Karten, +6, 0-7, Reinwerfen", deck: "eskalation", extras: ["wr4", "w6", "clear"], rules: { stack: true, sevenZero: true, jumpIn: true }, level: 8, ladder: "doppel" },
   nachbar: { name: "Nachbarteam", short: "2 gegen 2, Partner sitzt neben dir", deck: "nachbar", extras: [], rules: { stack: true }, teams: "nachbar", level: 9, ladder: "doppel" },
   ueberleben: { name: "Überleben", short: "Ab 16 Karten raus, Countdown-Zwangskarten", deck: "ueberleben", extras: [], rules: { stack: true, survival: true }, noClock: true, level: 9, ladder: "grund" },
   labor: { name: "Sonderkarten-Labor", short: "Stell dir Sonderkarten und Regeln selbst zusammen", deck: "doppel", extras: [], rules: {}, custom: true, houseRules: true, level: 4, ladder: null },

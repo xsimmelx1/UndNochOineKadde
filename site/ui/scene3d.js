@@ -458,12 +458,13 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
   // Zeichen-Takt: in Bewegung jedes Bild, in Ruhe gar keins – er schläft (rest), bis ihn eine Änderung weckt (wake).
   // Vorher drehten sich Ring und Zeiger in Ruhe mit 12–20 Bildern/s weiter: das sparte Rechenzeit, sah aber wie Ruckeln aus,
   // am längsten während du überlegst (Nutzer: „es laggt, wenn ich am Zug bin“). Jede neue Bewegung muss wake() rufen.
-  let loop = null, live = false, raf = 0, nap = 0;
+  let loop = null, live = false, raf = 0, nap = 0, calm = 0;
   const frame = t => { raf = 0; loop(t); if (live && !nap && !raf) raf = requestAnimationFrame(frame); };
   const stopLoop = () => { live = false; cancelAnimationFrame(raf); clearTimeout(nap); raf = nap = 0; };
   const startLoop = () => { stopLoop(); live = true; raf = requestAnimationFrame(frame); };
-  const wake = () => { if (nap) { clearTimeout(nap); nap = 0; if (live && !raf) raf = requestAnimationFrame(frame); } };
-  const rest = ms => { clearTimeout(nap); nap = setTimeout(() => { nap = 0; if (live && !raf) raf = requestAnimationFrame(frame); }, ms); };
+  const wake = () => { calm = 0; if (nap) { clearTimeout(nap); nap = 0; if (live && !raf) raf = requestAnimationFrame(frame); } };
+  // zwei Sicherheitsbilder, danach ganz schlafen (nap = -1), bis wake() kommt
+  const rest = ms => { clearTimeout(nap); if (ms > 100 && ++calm > 2) { nap = -1; return; } nap = setTimeout(() => { nap = 0; if (live && !raf) raf = requestAnimationFrame(frame); }, ms); };
   const reshadow = () => { shadowDue = true; wake(); };
   // Lichter, die nur Unbewegliches beschatten (Fensterlicht der Stube: Sessel, Regal, Lampe): ihr Schattenbild wird nur neu
   // gerechnet, wenn sich daran etwas ändert (Sessel kommen/gehen) – nicht nach jeder Karte (halbiert die Schattenarbeit)
@@ -768,7 +769,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
     const dir = V().set((r.left + r.width / 2 - el.left) / el.width * 2 - 1, 1 - (r.top + r.height / 2 - el.top) / el.height * 2, .5).unproject(camera).sub(camera.position).normalize();
     const dist = Math.max(1.2, dir.y < -.01 ? (camera.position.y - .9) / -dir.y : 12);
     const fwd = camera.getWorldDirection(V()), s = Math.max(8, r.height) * 2 * dist * dir.dot(fwd) * Math.tan(camera.fov * Math.PI / 360) / (CH * el.height);
-    const q = camera.quaternion.clone(); if (o.back) q.multiply(FLIP);
+    const q = camera.quaternion.clone(); if (o.rot) q.multiply(Q().setFromAxisAngle(V().set(0, 0, 1), -o.rot * Math.PI / 180)); if (o.back) q.multiply(FLIP);
     return { p: camera.position.clone().addScaledVector(dir, dist), q, s };
   }
   // Flug einer Karte von Lage zu Lage im flachen Bogen; sie dreht sich dabei auf kürzestem Weg um (z. B. verdeckt → offen).
@@ -1250,7 +1251,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
     for (const tw of tweens) { tw.t0 ??= clock; const k = Math.min(1, (clock - tw.t0) / tw.ms); tw.step(k); if (k >= 1) { tweens.delete(tw); tw.res(); } }
     spin = moving ? Math.min(1, spin + dt * 4) : Math.max(0, spin - dt * 2);
     renderer.render(scene, camera); drew = true;
-    // nichts bewegt sich mehr: schlafen (alle 2 s ein Bild zur Sicherheit; steht noch ein Schatten aus, gleich wieder)
+    // nichts bewegt sich mehr: schlafen (noch zwei Bilder zur Sicherheit; steht noch ein Schatten aus, gleich wieder)
     if (!moving && !spin) { drew = false; rest(shadowDue ? 16 : 2000); }
   };
   if (DEBUG) window.__fkScene = { scene, renderer, camera };      // nur für Messungen (localStorage fk:gldebug)
