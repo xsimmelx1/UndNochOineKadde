@@ -25,7 +25,7 @@ test("Jede Sache: eindeutig, Bedingung mit Text, Grafik vorhanden", () => {
 });
 
 test("Freischalten durch Werte; neu Dazugekommenes wird gemeldet", () => {
-  const a = prof(), b = prof({ wins: 10, games: 30, bestStreak: 3, puzzles: 25, stars: 5, star3: 3, questsDone: 10, dailyPlayed: 5, dailyWins: 1, tournaments: 1 }, { exp: 100000, trophies: { best: 1000 }, poker: { foes: Object.fromEntries(CAST.map(c => [c.n, { out: 1 }])) } });
+  const a = prof(), b = prof({ wins: 10, games: 30, bestStreak: 3, puzzles: 25, stars: 5, star3: 3, questsDone: 10, dailyPlayed: 5, dailyWins: 1, tournaments: 1 }, { exp: 100000, trophies: { best: 1000 }, story: { stars: Array(15).fill(1) }, poker: { foes: Object.fromEntries(CAST.map(c => [c.n, { out: 1 }])) } });
   const all = Object.values(COSMETICS).flat().filter(x => !x.shop).length;   // Shop-Artikel nur durch Kauf (shop.test.mjs)
   assert.equal(unlockedSet(b).size, all, "alles Freispielbare erreichbar");
   const nu = newlyUnlocked(unlockedSet(a), unlockedSet(prof({ wins: 3, games: 5 })));

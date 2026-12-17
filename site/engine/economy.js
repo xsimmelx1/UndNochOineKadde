@@ -5,7 +5,7 @@
 export const START_CHIPS = 500;
 export const FEE_FACTOR = 5;                         // Gebühr = 5 × M (Original: 15 × M)
 export const MIN_LOSS = { third: 40, fourth: 60, team: 40, two: 40 };
-export const LOAN = { below: 100, amount: 300, owe: 400, share: .25, maxM: 4 };   // Kredithai, siehe unten
+export const LOAN = { below: 100, amount: 300, owe: 400, share: .25, maxM: 4, max: 800, keep: 100 };   // Kredithai, siehe unten
 export const DAILY = [50, 50, 50, 50, 50, 50, 300];  // Tag 1–7, danach von vorn; ein verpasster Tag setzt nichts zurück
 
 // Einsätze – wie im Original für alle gleich, ob online oder ohne Netz gegen Bots: ×1, ×4, ×20, ×80 (Einlass = Mindestguthaben).
@@ -76,19 +76,21 @@ export function settle({ ranking, points, table, balances, teams = null, teamOf 
 }
 
 // Kredithai: unter 100 Chips leiht er 300 und will 400 zurück. Von jedem Gewinn (UNOK-Partie, Pokertisch) behält er ein Viertel, bis
-// alles bezahlt ist; mehr wird es nie. Solange du ihm etwas schuldest: kein zweiter Kredit, kein Shop, keine Tische über ×4.
-export const loanOpen = wallet => !wallet.debt && ownedChips(wallet) < LOAN.below;
+// alles bezahlt ist. Wer wieder blank ist, bekommt noch einmal etwas, bis höchstens 800 offen sind. Solange du ihm etwas schuldest:
+// kein Shop, keine Tische über ×4.
+export const loanOpen = wallet => ownedChips(wallet) < LOAN.below && (wallet.debt || 0) + LOAN.owe <= LOAN.max;
 export function takeLoan(wallet) {
   if (!loanOpen(wallet)) return 0;
-  wallet.chips += LOAN.amount; wallet.debt = LOAN.owe; return LOAN.amount;
+  wallet.chips += LOAN.amount; wallet.debt = (wallet.debt || 0) + LOAN.owe; return LOAN.amount;
 }
 // Anteil eines Gewinns abgeben (einzige Stelle dafür: scoreGame und standUp rufen sie auf) – liefert, was er bekommen hat
 export function repay(wallet, win) {
   const n = Math.min(wallet.debt || 0, wallet.chips, Math.ceil(Math.max(0, win) * LOAN.share)); if (!(n > 0)) return 0;
   wallet.chips -= n; wallet.debt -= n; return n;
 }
-// von selbst bezahlen: so viel, wie geht
-export function payDebt(wallet) { const n = Math.min(wallet.debt || 0, wallet.chips); wallet.chips -= n; wallet.debt = (wallet.debt || 0) - n; return n; }
+// von selbst bezahlen: alles – oder einen Teil, aber nie so viel, dass es nicht mehr für den kleinsten Tisch reicht
+export const payable = wallet => { const d = wallet.debt || 0; return wallet.chips >= d ? d : Math.max(0, wallet.chips - LOAN.keep); };
+export function payDebt(wallet) { const n = payable(wallet); wallet.chips -= n; wallet.debt = (wallet.debt || 0) - n; return n; }
 
 // Rang nach Vermögen (Guthaben + Chips am Pokertisch − Schulden). Er steigt und fällt mit dem, was du hast.
 export const RANKS = [[-Infinity, "Abgebrannt"], [100, "Kleingeld"], [1000, "Zocker"], [3000, "Stammgast"], [10000, "Kartenhai"], [30000, "High Roller"], [100000, "Casinoboss"]];

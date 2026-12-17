@@ -34,4 +34,6 @@ export function close() {
   const f = onClose; onClose = null; if (f) f();
   if (root().hidden && back?.isConnected && document.activeElement === document.body) back.focus({ preventScroll: true });
 }
+// Fenster nur zum Lesen: mit „Schließen“ am Ende
+export function info(html, o = {}) { const sh = open(`${html}<button class="btn wide" data-ok style="margin-top:12px">Schließen</button>`, o); sh.querySelector("[data-ok]").onclick = close; return sh; }
 export const isOpen = () => !root().hidden;

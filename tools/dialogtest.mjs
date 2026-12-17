@@ -116,12 +116,13 @@ for (const [w, h, name] of [[390, 844, "hochkant"], [1024, 768, "tablet"], [640,
   try {
     await fresh(b);
     await b.click(`[data-mode="grund"]`); await sleep(250); await b.click("[data-play]"); await sleep(4500);
-    if (name === "hochkant") {
-      const st = await b.q(`({ hint: getComputedStyle(document.querySelector(".rotate-hint")).display, log: JSON.parse(localStorage.getItem("fk:profil")).running.log.length })`);
-      await sleep(3000);
-      const l2 = (await prof(b)).running.log.length;
-      check(st.hint === "grid" && st.log === l2, `Hochkant: Hinweis „quer drehen“ sichtbar, Spiel angehalten (${st.log} → ${l2})`);
-      await b.shot(`${out}/tisch-${name}.png`); errors.push(...b.realErrors(), ...b.tapFails); continue;
+    if (name === "hochkant") {                                        // Standard: hochkant wird gespielt; wer „Quer“ wählt, sieht den Hinweis und die Partie ruht
+      const on = await b.q(`({ hint: getComputedStyle(document.querySelector(".rotate-hint")).display, raus: [...document.querySelectorAll(".seat .avatar, .seat .nm, #bigcall, #meinfo .avatar, #hand .c, .drawpile, .discard")].filter(e => { const r = e.getBoundingClientRect(); return r.width && (r.left < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1); }).map(e => e.className) })`);
+      check(on.hint === "none" && !on.raus.length, `Hochkant: Tisch läuft ohne Hinweis, alles im Bild ${JSON.stringify(on.raus)}`); await b.shot(`${out}/tisch-${name}.png`);
+      await b.q(`import("./ui/shell.js").then(m => { m.P.settings.lage = "quer"; m.hold(); return true; })`); await sleep(600);
+      const st = await b.q(`({ hint: getComputedStyle(document.querySelector(".rotate-hint")).display, log: JSON.parse(localStorage.getItem("fk:profil")).running.log.length })`); await sleep(3000);
+      const l2 = (await prof(b)).running.log.length; check(st.hint === "grid" && st.log === l2, `Ansicht „Quer“: Hinweis sichtbar, Spiel angehalten (${st.log} → ${l2})`);
+      errors.push(...b.realErrors(), ...b.tapFails); continue;
     }
     const ov = await b.q(`(() => { const r = s => document.querySelector(s)?.getBoundingClientRect(); const a = r("#drawpile"), t = r(".tbar"), top = r(".seat.pos-top .avatar") || r(".seat .avatar"), hand = [...document.querySelectorAll("#hand .c")].map(e => e.getBoundingClientRect());
       const hit = (x, y) => x && y && x.left < y.right && y.left < x.right && x.top < y.bottom && y.top < x.bottom;

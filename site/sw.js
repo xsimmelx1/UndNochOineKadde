@@ -2,14 +2,17 @@
 // Fassung (fk-version) wie dieser Speicher, kommen alle übrigen Dateien sofort aus dem Speicher – sonst aus dem Netz. So kommen
 // Updates weiter sofort an, ohne bei jedem Start über 50 Dateien einzeln nachzufragen. Ohne Verbindung: alles aus dem Speicher.
 // Beim Installieren wird alles frisch vom Server geholt (nicht aus dem HTTP-Cache), damit kein alter Stand eingefroren wird.
-const V = "fk-0.46.0";
+const V = "fk-0.47.0";
 const FACES = "fk-faces-2";                    // gespeicherte Kartenbilder (wie in ui/scene3d.js)
 // three.js liegt in einem eigenen Cache, der nur mit einer neuen three.js-Version wechselt – sonst lüde jedes
 // App-Update die Bibliothek neu. Neue three.js-Version → Namen ändern.
 // three.min.js: nur die genutzten Teile, verkleinert (590 KB statt 2,1 MB; gepackt 148 statt 419 KB) – Bau siehe vendor/three/BAU.txt
 const THREE_C = "fk-three-r187-min";
 const THREE_FILES = ["vendor/three/three.min.js", "vendor/three/LICENSE.txt"];
-const FILES = ["./", "index.html", "manifest.webmanifest", "ui/style.css", "ui/poker.css", "ui/app.js", "ui/shell.js", "ui/home.js", "ui/poker.js", "ui/pokerart.js", "ui/gauner.js", "ui/ingame.js", "ui/kasse.js", "ui/pokerscene.js", "ui/pokerrooms.js", "assets/poker/hof.webp", "assets/poker/keller.webp", "assets/poker/casino.webp", "ui/puzzles.js", "ui/meta.js", "ui/pages.js", "ui/settings.js", "ui/table.js", "ui/tableview.js", "ui/tablegl.js", "ui/tablechat.js", "ui/tableanim.js", "ui/online.js", "ui/cardart.js", "ui/fx.js", "ui/sound.js", "ui/soundpacks.js", "ui/i18n.js", "ui/lang/en.js", "ui/recorder.js", "ui/store.js", "ui/modal.js", "ui/avatar.js", "ui/scene3d.js",
+// Pokerräume: große Bilder, ebenfalls in einem eigenen Cache. Neue Bilder → Namen ändern. Videoschleifen und die übrigen Optiken kommen erst beim Spielen dazu.
+const RAUM_C = "fk-raum-1";
+const RAUM_FILES = ["hof", "keller", "casino"].flatMap(p => [`assets/poker/foto/${p}-quer.webp`, `assets/poker/foto/${p}-hoch.webp`, ...["foto", "comic", "spiel", "trick", "strich"].map(l => `assets/poker/${l}/${p}.webp`)]).concat("assets/poker/story.webp");
+const FILES = ["./", "index.html", "manifest.webmanifest", "ui/style.css", "ui/poker.css", "ui/app.js", "ui/shell.js", "ui/home.js", "ui/poker.js", "ui/pokerart.js", "ui/looks.js", "ui/story.js", "engine/story.js", "ui/gauner.js", "ui/ingame.js", "ui/kasse.js", "ui/pokerroom.js", "ui/pokerview.js", "ui/pokerscene.js", "ui/puzzles.js", "ui/meta.js", "ui/pages.js", "ui/settings.js", "ui/table.js", "ui/tableview.js", "ui/tablegl.js", "ui/tablechat.js", "ui/tableanim.js", "ui/online.js", "ui/cardart.js", "ui/fx.js", "ui/sound.js", "ui/soundpacks.js", "ui/i18n.js", "ui/lang/en.js", "ui/recorder.js", "ui/store.js", "ui/modal.js", "ui/avatar.js", "ui/scene3d.js",
   "engine/game.js", "engine/cards.js", "engine/rng.js", "engine/bots.js", "engine/modes.js", "engine/economy.js", "engine/progress.js", "engine/skill.js", "engine/daily.js", "engine/puzzle.js", "engine/quests.js", "engine/review.js", "engine/cosmetics.js", "engine/room.js", "engine/net.js", "engine/link.js", "engine/client.js", "engine/remote.js", "engine/result.js", "engine/poker.js", "engine/pokerbots.js", "engine/pokercast.js", "engine/pokerseat.js",
   "assets/fonts/fredoka-latin.woff2", "assets/fonts/fredoka-latin-ext.woff2", "assets/icon.svg", "assets/icon-192.png", "assets/icon-512.png", "assets/icon-maskable-512.png",
   "assets/LIZENZEN.txt", "assets/fonts/OFL.txt",
@@ -17,11 +20,11 @@ const FILES = ["./", "index.html", "manifest.webmanifest", "ui/style.css", "ui/p
 self.addEventListener("install", e => {
   e.waitUntil(Promise.all([
     caches.open(V).then(async c => { await c.addAll(FILES.map(f => new Request(f, { cache: "reload" }))); await c.put("__zeit", new Response(String(Date.now()))); }),
-    caches.open(THREE_C).then(async c => { const miss = []; for (const f of THREE_FILES) if (!(await c.match(f))) miss.push(f); await c.addAll(miss); }),
+    ...[[THREE_C, THREE_FILES], [RAUM_C, RAUM_FILES]].map(([n, list]) => caches.open(n).then(async c => { const miss = []; for (const f of list) if (!(await c.match(f))) miss.push(f); await c.addAll(miss); })),
   ]).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", e => {
-  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== V && k !== FACES && k !== THREE_C && k !== CLIENTS).map(k => caches.delete(k)))).then(() => tidy().catch(() => { })).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== V && k !== FACES && k !== THREE_C && k !== RAUM_C && k !== CLIENTS).map(k => caches.delete(k)))).then(() => tidy().catch(() => { })).then(() => self.clients.claim()));
 });
 // Seiten, die aus dem Cache geladen wurden (langsames Netz/offline): ihre Dateien auch aus dem Cache – ein Stand je Seite
 // Der Browser beendet einen untätigen Service Worker nach etwa 30 s. Deshalb steht der Merker zusätzlich in einem kleinen Cache – sonst
@@ -44,12 +47,13 @@ async function recheck() {
 }
 self.addEventListener("fetch", e => {
   if (e.request.method !== "GET" || new URL(e.request.url).origin !== location.origin) return;
-  // three.js: aus dem eigenen Cache (ändert sich nur mit dem Cache-Namen)
-  if (new URL(e.request.url).pathname.includes("/vendor/three/")) {
+  // three.js und Pokerräume: aus dem eigenen Cache (ändert sich nur mit dem Cache-Namen)
+  const path = new URL(e.request.url).pathname, own = path.includes("/vendor/three/") ? THREE_C : path.includes("/assets/poker/") ? RAUM_C : "";
+  if (own) {
     e.respondWith((async () => {
-      const c = await caches.open(THREE_C), hit = await c.match(e.request, { ignoreSearch: true });
+      const c = await caches.open(own), hit = await c.match(e.request, { ignoreSearch: true });
       if (hit) return hit;
-      const res = await fetch(e.request); if (res.ok) c.put(e.request, res.clone()); return res;
+      const res = await fetch(e.request); if (res.status === 200) c.put(e.request, res.clone()); return res;
     })());
     return;
   }

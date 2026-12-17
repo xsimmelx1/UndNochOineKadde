@@ -11,7 +11,25 @@ const SUIT = [
 const TWO = ["#1d2430", "#cf1f36", "#cf1f36", "#1d2430"], FOUR = ["#15803d", "#1d5fd0", "#cf1f36", "#1d2430"]; let INK = TWO;
 export const isFour = () => INK === FOUR;
 export function setFour(on) { const x = on ? FOUR : TWO; if (x === INK) return; INK = x; cache.clear(); }
-export const suitSvg = (s, cls = "") => `<svg class="${cls}" viewBox="0 0 24 24" fill="${INK[s]}" aria-hidden="true">${SUIT[s]}</svg>`;
+// Zeichenart der Karten (Optik des Tischs): Papier, Rand und Farben; im Strich sind die Zeichen nur Umrisse
+const ART = {
+  foto: { bg: "#fffdf7", line: "#c9bfa9", w: 1.5 }, spiel: { bg: "#ffffff", line: "#d9cdea", w: 2, two: ["#37306b", "#f0385e"], four: ["#12a56a", "#2f7bf0", "#f0385e", "#37306b"] },
+  comic: { bg: "#fff6dc", line: "#111111", w: 4, two: ["#111111", "#ee1250"], four: ["#008f84", "#1b4fd6", "#ee1250", "#111111"], edge: "#111111" },
+  trick: { bg: "#f7ecd2", line: "#33202c", w: 3, two: ["#3a2b45", "#c94a35"], four: ["#4f8a52", "#3f74b5", "#c94a35", "#3a2b45"] },
+  strich: { bg: "#0a1024", line: "#f4ead2", w: 2, two: ["#f4ead2", "#ff9340"], four: ["#63e09a", "#74b8ff", "#ff9340", "#f4ead2"], out: true },
+}; let A = ART.foto, artKey = "foto";
+export const artNow = () => artKey;
+export function setArt(k) { if (!ART[k]) k = "foto"; if (k === artKey) return; artKey = k; A = ART[k]; cache.clear(); backs.clear(); }
+const ink = s => (INK === FOUR ? A.four || FOUR : A.two ? [A.two[0], A.two[1], A.two[1], A.two[0]] : TWO)[s];
+// Rückseite: die gewählte aus der Sammlung, im Stil des Tischs umrandet; im Strich eine eigene
+const backs = new Map();
+export function pback(svg) {
+  if (artKey === "foto" || artKey === "spiel") return svg; if (backs.has(svg)) return backs.get(svg);
+  const out = artKey === "strich" ? `<svg viewBox="0 0 100 150" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><rect x="2" y="2" width="96" height="146" rx="9" fill="#0a1024" stroke="#f4ead2" stroke-width="4"/><path d="M50 30 80 75 50 120 20 75Z M50 48 68 75 50 102 32 75Z M50 30V14M50 120v16M20 75H10M80 75h10" fill="none" stroke="#f4ead2" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+    : svg.replace(/<\/svg>\s*$/, `<rect x="2.500" y="2.500" width="95" height="145" rx="8" fill="none" stroke="${A.line}" stroke-width="${artKey === "comic" ? 6 : 4.5}"/></svg>`);
+  backs.set(svg, out); return out;
+}
+export const suitSvg = (s, cls = "") => `<svg class="${cls}" viewBox="0 0 24 24" fill="${ink(s)}" aria-hidden="true">${SUIT[s]}</svg>`;
 // Bildkarten: Krone (König), Diadem (Dame), Federhut (Bube) über dem Farbzeichen
 const HEAD = {
   9: `<path d="M19 42c2-9 10-13 19-12 4 .5 7 2 9 5l-6 1c3 1 4 3 4 6z"/><path d="M41 33c3-6 7-8 10-7-1 5-4 8-9 9z" opacity=".55"/>`,
@@ -21,10 +39,11 @@ const HEAD = {
 const cache = new Map();
 export function pcard(c) {
   if (cache.has(c)) return cache.get(c);
-  const r = rankOf(c), s = suitOf(c), k = INK[s], face = r >= 9 && r <= 11;
-  const svg = `<svg class="pcard" viewBox="0 0 64 90" aria-hidden="true"><rect x=".75" y=".75" width="62.500" height="88.500" rx="7" fill="#fffdf7" stroke="#c9bfa9" stroke-width="1.500"/>
+  const r = rankOf(c), s = suitOf(c), k = ink(s), face = r >= 9 && r <= 11;
+  const F = w => A.out ? `fill="${A.bg}" stroke="${k}" stroke-width="${w}" stroke-linejoin="round"` : A.edge && k !== A.edge ? `fill="${k}" stroke="${A.edge}" stroke-width="${w * .75}" stroke-linejoin="round" paint-order="stroke"` : `fill="${k}"`;
+  const svg = `<svg class="pcard" viewBox="0 0 64 90" aria-hidden="true"><rect x="${A.w / 2}" y="${A.w / 2}" width="${64 - A.w}" height="${90 - A.w}" rx="${7.7 - A.w / 2}" fill="${A.bg}" stroke="${A.line}" stroke-width="${A.w}"/>
     <text x="${r === 8 ? 15.5 : 14}" y="25" text-anchor="middle" font-family="Fredoka, system-ui, sans-serif" font-weight="700" font-size="${r === 8 ? 23 : 27}" ${r === 8 ? `letter-spacing="-2"` : ""} fill="${k}">${RANKS[r]}</text>
-    <g transform="translate(6 29) scale(.68)" fill="${k}">${SUIT[s]}</g>
-    ${face ? `<g fill="${k}" transform="translate(13 16) scale(.82)">${HEAD[r]}</g><g transform="translate(22 52) scale(1.420)" fill="${k}">${SUIT[s]}</g>` : `<g transform="translate(${r === 12 ? 17 : 22} ${r === 12 ? 39 : 47}) scale(${r === 12 ? 1.82 : 1.6})" fill="${k}">${SUIT[s]}</g>`}</svg>`;
+    <g transform="translate(6 29) scale(.68)" ${F(2.6)}>${SUIT[s]}</g>
+    ${face ? `<g ${F(2.2)} transform="translate(13 16) scale(.82)">${HEAD[r]}</g><g transform="translate(22 52) scale(1.420)" ${F(1.3)}>${SUIT[s]}</g>` : `<g transform="translate(${r === 12 ? 17 : 22} ${r === 12 ? 39 : 47}) scale(${r === 12 ? 1.82 : 1.6})" ${F(1.2)}>${SUIT[s]}</g>`}</svg>`;
   cache.set(c, svg); return svg;
 }

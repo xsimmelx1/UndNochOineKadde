@@ -43,6 +43,7 @@ export const COSMETICS = {
     { key: "blech", name: "Blech", req: R("Nimm im Hinterhof alle 8 Gauner aus", p => book(p, "hof")) },
     { key: "messing", name: "Messing", req: R("Nimm im Keller alle 8 Gauner aus", p => book(p, "keller")) },
     { key: "samt", name: "Samt", req: R("Nimm im Casino alle 8 Gauner aus", p => book(p, "casino")) },
+    { key: "fuenf", name: "Fünf Asse", req: R("Spiele die Story durch", p => !!p.story?.stars?.every(x => x > 0)) },
     { key: "kupfer", name: "Kupfer", shop: $(2000, 4) },
     { key: "jade", name: "Jade", shop: $(4000, 6) },
     { key: "rubin", name: "Rubin", shop: $(8000, 8) },

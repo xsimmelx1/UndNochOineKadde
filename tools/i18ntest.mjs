@@ -30,8 +30,9 @@ try {
     check(await b.q(`document.documentElement.lang`) === "en" && await playText(b) === "Play", "en-US: Englisch, „Play“");
     check(/12,345/.test(await b.q(`document.querySelector("#topbar").textContent`)), "en-US: Zahlen mit Komma (12,345)");
     // Hauptseiten durchgehen: nichts Unübersetztes
-    for (const r of ["home", "poker", "pokerregeln", "gaunerbuch", "lobby", "online", "regeln", "fair", "profil", "trophaeen", "turnier", "einst", "klaenge", "raetsel", "sammlung", "shop"]) { await b.q(`location.hash = "#${r}"; true`); await sleep(600); }
+    for (const r of ["home", "poker", "story", "pokerregeln", "gaunerbuch", "lobby", "online", "regeln", "fair", "profil", "trophaeen", "turnier", "einst", "klaenge", "raetsel", "sammlung", "shop"]) { await b.q(`location.hash = "#${r}"; true`); await sleep(600); }
     const q = await b.q(`(async () => { const g = await import("/ui/gauner.js"), i = await import("/ui/i18n.js"); return g.ALL_QUIPS.filter(x => x !== "…" && i.t(x) === x); })()`); check(!q.length, "en-US: alle Sprüche am Pokertisch übersetzt " + JSON.stringify(q));
+    const q2 = await b.q(`(async () => { const { WORLDS } = await import("/engine/story.js"), i = await import("/ui/i18n.js"); return WORLDS.flatMap(w => [w.name, ...w.intro, ...w.end, ...w.stages.flatMap(x => [x.t, x.say, x.win])]).filter(x => i.t(x) === x); })()`); check(!q2.length, "en-US: Story vollständig übersetzt " + JSON.stringify(q2));
     const miss = await missing(b);
     check(!miss.length, "en-US: Hauptseiten vollständig übersetzt" + (miss.length ? " – fehlt: " + JSON.stringify(miss.slice(0, 12)) : ""));
     // Umschalten auf Deutsch in den Einstellungen: sofort, und bleibt nach dem Neuladen

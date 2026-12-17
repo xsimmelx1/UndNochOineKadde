@@ -41,7 +41,7 @@ for (const [w, h, size] of SIZES) {
   console.log(`== ${size} (${w}×${h})`);
   const b = await open({ w, h, port: 9340 });
   const shots = (sheets[size] = []);
-  const hoch = size === "handy-hoch";              // hochkant: Tisch zeigt nur „quer drehen“
+  const hoch = size === "handy-hoch";              // 
   const snap = async (name, { scrollBottom = false } = {}) => {
     await sleep(350);
     if (scrollBottom) {                                   // echt wischen (Mausrad) in der Mitte des Dialogs bzw. der Seite

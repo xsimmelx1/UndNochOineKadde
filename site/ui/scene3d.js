@@ -946,7 +946,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
   // leer; ist er leer, wird aus der Ablage neu gemischt (gather + shuffle).
   const DRAW_MAX = 120, PER = .0034;                                   // Kartenzahl höchstens, Höhe je Karte (Szenen-Einheiten)
   function setDraw(n) {
-    groups.draw.position.set(-3.2, 0, -3.5); groups.draw.rotation.y = 0.55; groups.draw.scale.setScalar(1.5);
+    setDrawPos(); groups.draw.rotation.y = 0.55; groups.draw.scale.setScalar(1.5);
     if (!pb) {
       const g = new THREE.Group();
       const inst = new THREE.InstancedMesh(cardGeo, [cardMat(backTex), edgeMat], DRAW_MAX); inst.castShadow = inst.receiveShadow = true; inst.count = 0; g.add(inst);
@@ -1057,7 +1057,7 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
     // gegenüber: Fächer neben dem Bild am Tischrand (SEAT_SHIFT) – weiter vorn stand er als Wand in der Tischmitte, direkt
     // dahinter verdeckte ihn das Bild (Nutzer: „sieht Mist aus“, „soll 3D sein wie die anderen Karten auch“)
     const a = angle * Math.PI / 180, rad = RS * (Math.abs(angle) > 40 ? 0.84 : 0.76);
-    g.position.set(Math.sin(a) * rad, 0, -Math.cos(a) * rad);
+    g.position.set(Math.sin(a) * rad + (id === "top" ? topShift() : 0), 0, -Math.cos(a) * rad);
     // Blickrichtung: seitliche Spieler schauen quer über den Tisch (nicht zur Kamera), ihre Karten erscheinen schmal
     g.rotation.y = -a * (Math.abs(angle) > 40 ? 1.3 : 1);
     const isSide = Math.abs(angle) > 40, s = isSide ? Math.sign(angle) : 0;
@@ -1191,11 +1191,15 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
   }
 
   // Beben (letzte Karte): die Kamera zittert kurz und klingt ab – Teil jedes gezeichneten Bilds, daher ohne Ruckeln
+  // Ziehstapel: quer links hinten neben der Ablage, hochkant links vorn – dort ist Platz, und der Daumen kommt hin
+  const isHoch = () => host.isConnected && host.clientWidth < host.clientHeight, topShift = () => isHoch() ? -1.35 : 0;   // gegenüber: hochkant sitzt der Fächer mittig unter dem Namen
+  function setDrawPos() { const top = groups.seats.get("top"); if (top && top.position.x !== topShift()) { top.position.x = topShift(); refixShadows(); }
+    const p = groups.draw.position, hoch = isHoch(), x = hoch ? -2.7 : -3.2, z = hoch ? 2.5 : -3.5; if (p.x !== x || p.z !== z) { p.set(x, 0, z); refixShadows(); } }
   const camBase = new THREE.Vector3(), shakeOff = new THREE.Vector3(); let shake = null;
   function quake(amp = .14, ms = 800) { if (!shake) camBase.copy(camera.position); shake = { t0: null, amp, ms }; wake(); }
   function resize() {
     // Vorbau in der Lobby (noch nicht im Dokument): gleich in der späteren Tischgröße (quer), sonst würde beim Öffnen alles neu angelegt
-    const off = !host.isConnected, w = off ? Math.max(innerWidth, innerHeight) : host.clientWidth, h = off ? Math.min(innerWidth, innerHeight) : host.clientHeight; if (!w || !h) return;
+    const off = !host.isConnected, frei = document.body.classList.contains("allow-portrait"), w = off ? (frei ? innerWidth : Math.max(innerWidth, innerHeight)) : host.clientWidth, h = off ? (frei ? innerHeight : Math.min(innerWidth, innerHeight)) : host.clientHeight; if (!w || !h) return;
     canvasRect = null;
     // Zeichenfläche nur bei echter Größenänderung neu anlegen: schon das Setzen derselben Breite legt sie neu an, und der
     // Browser wartet dabei auf die Grafikkarte (0,2–0,7 s Stillstand nach „Spielen“)
@@ -1204,7 +1208,12 @@ async function buildScene(host, { theme = "wiese", mat = "none", cam = {}, onSlo
     camera.aspect = w / h;
     // schmalere Bildschirme: Kamera weiter weg, damit der Tisch in die Breite passt
     const k = Math.max(0.85, Math.min(1.35, 2.17 / camera.aspect));
-    camera.position.copy(camPos).sub(camAt).multiplyScalar(k).add(camAt); camera.lookAt(camAt); camBase.copy(camera.position);
+    setDrawPos();
+    if (w < h) {
+      // Hochkant: weiter weg, steiler und mit größerem Blickwinkel – die Plätze links und rechts passen gerade in die Breite, unten bleibt Platz für die Hand
+      camera.fov = 56; const D = Math.max(12.5, Math.min(21, 4.75 / (.5317 * camera.aspect))), at = new THREE.Vector3(0, 0, MID_Z + D * .085);
+      camera.position.set(0, Math.sin(1.1) * D, Math.cos(1.1) * D).add(at); camera.lookAt(at); camBase.copy(camera.position);
+    } else { camera.fov = cam.fov ?? 38; camera.position.copy(camPos).sub(camAt).multiplyScalar(k).add(camAt); camera.lookAt(camAt); camBase.copy(camera.position); }
     camera.updateProjectionMatrix();
     renderer.shadowMap.needsUpdate = true; wake();                        // neue Zeichenfläche: Schatten einmal neu
     onResize?.();                                                  // HTML-Anker neu auf die Szene legen

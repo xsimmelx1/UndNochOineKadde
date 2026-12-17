@@ -8,6 +8,7 @@ import { newDaily, DAILY_DECK } from "../engine/daily.js";
 import { PUZZLES } from "../engine/puzzle.js";
 import { newQuests, questOf, QUEST_SLOTS } from "../engine/quests.js";
 import { newPoker, cleanPoker } from "../engine/pokerseat.js";
+import { newStory, cleanStory } from "../engine/story.js";
 import { COSMETICS, LOOK_DEFAULT, FACES, SHOP_IDS } from "../engine/cosmetics.js";
 import { PACK_KEYS } from "./soundpacks.js";
 // Einzelne Schlüssel lesen/schreiben – nie werfen (Speicher gesperrt, z. B. „alle Cookies blockieren“, oder voll)
@@ -34,8 +35,8 @@ export function randomName(rnd = Math.random, lang = curLang()) {
 export const defaultName = n => !n || n === "Du";
 export function freshProfile() {
   return { v: VERSION, name: randomName(), wallet: newWallet(), exp: 0, stats: newStats(), achievements: {}, trophies: newTrophies(),
-    settings: { lang: "auto", sound: true, volume: 100, groupVol: {}, soundPack: "stube", autoDraw: false, speed: "normal", ambient: true, fourColor: false, turnTime: 10, matchTime: 180, chat: true, botLevel: "passend", playerSeed: "", theme: "stube", fullscreen: true },
-    skill: newSkill(), daily: newDaily(), puzzles: { solved: {} }, quests: newQuests(), stars: {}, look: { ...LOOK_DEFAULT }, owned: [], fair: [], tourney: null, running: null, onlinePending: null, poker: newPoker(), gameNo: 0, last: { mode: "grund", table: {}, house: {}, specials: [] }, created: Date.now() };
+    settings: { lang: "auto", sound: true, volume: 100, groupVol: {}, soundPack: "stube", autoDraw: false, speed: "normal", ambient: true, stil: "foto", lage: "auto", fourColor: false, turnTime: 10, matchTime: 180, chat: true, botLevel: "passend", playerSeed: "", theme: "stube", fullscreen: true },
+    skill: newSkill(), daily: newDaily(), puzzles: { solved: {} }, quests: newQuests(), stars: {}, look: { ...LOOK_DEFAULT }, owned: [], fair: [], tourney: null, running: null, onlinePending: null, poker: newPoker(), story: newStory(), gameNo: 0, last: { mode: "grund", table: {}, house: {}, specials: [] }, created: Date.now() };
 }
 // Es gibt genau ein Profil-Objekt; Import/Zurücksetzen ersetzen seinen Inhalt, nicht das Objekt (die App hält eine Referenz darauf)
 const mem = {};
@@ -71,7 +72,7 @@ function migrate(p) {
   if (!obj(p, null) || !obj(p.wallet, null)) return null;
   const f = freshProfile(), now = Date.now();
   const w = p.wallet;
-  const wallet = { chips: int(w.chips, f.wallet.chips), debt: int(w.debt, 0, 0, LOAN.owe), peak: int(w.peak, int(w.chips)),
+  const wallet = { chips: int(w.chips, f.wallet.chips), debt: int(w.debt, 0, 0, LOAN.max), peak: int(w.peak, int(w.chips)),
     dailyLast: typeof w.dailyLast === "string" ? w.dailyLast.slice(0, 12) : null, dailyCount: int(w.dailyCount),
     practiceDay: typeof w.practiceDay === "string" ? w.practiceDay.slice(0, 12) : null, practiceN: int(w.practiceN, 0, 0, 99) };
   const s0 = obj(p.stats, {}), stats = newStats();
@@ -84,7 +85,7 @@ function migrate(p) {
   const s1 = obj(p.settings, {});
   // Ab Version 2 wie im Original: Zugzeit 10 s und Partie-Uhr 3 Minuten (beides in den Einstellungen abschaltbar)
   const old = int(p.v, 1) < 2;
-  const settings = { lang: oneOf(s1.lang, ["auto", "de", "en"]), sound: typeof s1.sound === "boolean" ? s1.sound : f.settings.sound, volume: int(s1.volume, 100, 0, 150), groupVol: Object.fromEntries(["karten", "aktion", "rufe", "ende", "poker", "menue"].filter(k => typeof obj(s1.groupVol, {})[k] === "number").map(k => [k, int(s1.groupVol[k], 100, 0, 150)])), soundPack: oneOf(s1.soundPack, PACK_KEYS), autoDraw: s1.autoDraw === true, speed: oneOf(s1.speed, ["normal", "schnell", "ruhig"]), ambient: s1.ambient !== false, fourColor: s1.fourColor === true,
+  const settings = { lang: oneOf(s1.lang, ["auto", "de", "en"]), sound: typeof s1.sound === "boolean" ? s1.sound : f.settings.sound, volume: int(s1.volume, 100, 0, 150), groupVol: Object.fromEntries(["karten", "aktion", "rufe", "ende", "poker", "menue"].filter(k => typeof obj(s1.groupVol, {})[k] === "number").map(k => [k, int(s1.groupVol[k], 100, 0, 150)])), soundPack: oneOf(s1.soundPack, PACK_KEYS), autoDraw: s1.autoDraw === true, speed: oneOf(s1.speed, ["normal", "schnell", "ruhig"]), ambient: s1.ambient !== false, stil: oneOf(s1.stil, ["foto", "comic", "spiel", "trick", "strich"]), lage: oneOf(s1.lage, ["auto", "quer", "hoch"]), fourColor: s1.fourColor === true,
     turnTime: old && !s1.turnTime ? 10 : oneOf(s1.turnTime, [10, 0, 15, 25]), matchTime: oneOf(s1.matchTime, [180, 300, 0]), chat: typeof s1.chat === "boolean" ? s1.chat : true, botLevel: oneOf(s1.botLevel, ["gemischt", "leicht", "stark", "passend"]), playerSeed: str(s1.playerSeed), fullscreen: typeof s1.fullscreen === "boolean" ? s1.fullscreen : true, theme: int(p.v, 1) < 3 && (s1.theme ?? "wiese") === "wiese" ? "stube" : oneOf(s1.theme, ["stube", "wiese", "arena", "nacht"]) };   // ab Version 3: Wohnzimmer statt Wiese als Standard
   if (settings.matchTime && !settings.turnTime) settings.turnTime = 10;   // Partie-Uhr nie ohne Zugzeit
   const achievements = {};
@@ -94,7 +95,7 @@ function migrate(p) {
   stats.stars = Object.values(stars).reduce((a, b) => a + b, 0); stats.star3 = Object.values(stars).filter(v => v >= 3).length;
   stats.puzzles = Object.keys(puz.solved).length; stats.puzzlesClean = Object.values(puz.solved).filter(x => !x.hint).length;
   return { ...f, v: VERSION, created: num(p.created, now), name: typeof p.name === "string" && !defaultName(p.name.trim()) ? p.name.trim().slice(0, 16) : f.name, wallet, exp: int(p.exp), stats,
-    achievements, settings, fair, trophies: cleanTrophies(p.trophies), running: cleanRunning(p.running), onlinePending: cleanPending(p.onlinePending), poker: cleanPoker(p.poker, wallet), tourney: cleanTourney(p.tourney), skill: cleanSkill(p.skill), daily: cleanDaily(p.daily), puzzles: puz, quests: cleanQuests(p.quests), stars, look: cleanLook(p.look), owned: Array.isArray(p.owned) ? [...new Set(p.owned.filter(x => SHOP_IDS.includes(x)))] : [], gameNo: int(p.gameNo), last: cleanLast(p.last, f.last) };
+    achievements, settings, fair, trophies: cleanTrophies(p.trophies), running: cleanRunning(p.running), onlinePending: cleanPending(p.onlinePending), poker: cleanPoker(p.poker, wallet), story: cleanStory(p.story), tourney: cleanTourney(p.tourney), skill: cleanSkill(p.skill), daily: cleanDaily(p.daily), puzzles: puz, quests: cleanQuests(p.quests), stars, look: cleanLook(p.look), owned: Array.isArray(p.owned) ? [...new Set(p.owned.filter(x => SHOP_IDS.includes(x)))] : [], gameNo: int(p.gameNo), last: cleanLast(p.last, f.last) };
 }
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 // offener Online-Einsatz (Schnelles Spiel läuft): { code, stake, mode, at }

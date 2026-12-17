@@ -102,7 +102,7 @@ export function regeln() {
     <p>Dazu zahlt jeder die Gebühr ${FEE_FACTOR} × M. Gegen gleich starke Gegner verliert man also im Schnitt genau die Gebühr – mehr nicht.</p>
     ${lad("Einsätze (online wie gegen Bots, alle Spielarten)", LADDERS.grund.filter(x => x.m))}
     <h3>Chips</h3><p>Start: ${START_CHIPS} Chips. Verlorene Chips sind weg – Nachschub geschenkt gibt es nicht.</p>
-    <p><b>Kredithai:</b> Unter ${LOAN.below} Chips leiht er dir in der Kasse ${LOAN.amount} und will ${LOAN.owe} zurück. Er behält ein Viertel von jedem Gewinn, bis alles bezahlt ist; mehr als ${LOAN.owe} wird es nie. Solange du ihm etwas schuldest, gibt es keinen zweiten Kredit, keinen Shop und keine Tische über ×${LOAN.maxM}.</p>
+    <p><b>Kredithai:</b> Unter ${LOAN.below} Chips leiht er dir in der Kasse ${LOAN.amount} und will ${LOAN.owe} zurück. Er behält ein Viertel von jedem Gewinn, bis alles bezahlt ist. Bist du wieder blank, leiht er dir noch einmal etwas, bis höchstens ${LOAN.max} Chips offen sind. Solange du ihm etwas schuldest, gibt es keinen Shop und keine Tische über ×${LOAN.maxM}.</p>
     <p><b>Rang:</b> Dein Vermögen (Guthaben und Chips am Pokertisch, minus Schulden) bestimmt deinen Rang – er steigt und fällt: ${RANKS.slice(1).map(([min, n]) => `${n} ab ${fmt(min)}`).join(", ")}.</p>
     <p>
     <b>Comeback-Tisch:</b> unter ${COMEBACK.below} Chips spielst du in jeder Spielart mit Einsatz am Comeback-Tisch ×${COMEBACK.m} gegen Bots, ohne Gebühr. Du verlierst höchstens, was du hast; die Bots zahlen wie sonst, je Platz höchstens ${COMEBACK.entry} Chips – ein Sieg bringt bis zu ${fmt(2 * COMEBACK.entry)} Chips. Für Trophäen zählt er wie ein ×1-Tisch.

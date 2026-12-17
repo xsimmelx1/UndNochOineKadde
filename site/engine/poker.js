@@ -199,8 +199,15 @@ export function chances(hands, board, rnd = Math.random, sims = 2400) {
   if (miss <= 0) count(board);
   else if (miss === 1) for (const c of rest) count([...board, c]);
   else if (miss === 2) for (let i = 0; i < rest.length; i++) for (let j = i + 1; j < rest.length; j++) count([...board, rest[i], rest[j]]);
-  else for (let s = 0; s < sims; s++) { for (let i = 0; i < miss; i++) { const j = i + Math.floor(rnd() * (rest.length - i)); [rest[i], rest[j]] = [rest[j], rest[i]]; } count([...board, ...rest.slice(0, miss)]); }
+  // höchstens etwa 12 ms: läuft genau in dem Moment, in dem die Hände aufgedeckt werden – auf langsamen Handys sonst ein Ruckler
+  else for (let s = 0, t0 = performance.now(); s < sims && (s < 400 || s % 50 || performance.now() - t0 < 12); s++) { for (let i = 0; i < miss; i++) { const j = i + Math.floor(rnd() * (rest.length - i)); [rest[i], rest[j]] = [rest[j], rest[i]]; } count([...board, ...rest.slice(0, miss)]); }
   return out.map(x => x == null ? null : x / n);
+}
+// Wie gut sind diese Karten gegen eine beliebige andere Hand (0…1)? Für die Sprüche, wenn jemand nach dem Passen aller seine Karten zeigt.
+export function showStrength(hand, board, rnd = Math.random, sims = 240) {
+  const seen = new Set([...hand, ...board]), rest = [...Array(52).keys()].filter(c => !seen.has(c)), n = hand.length, need = n + (n === 2 ? 5 - board.length : 0); let w = 0;
+  for (let s = 0; s < sims; s++) { for (let i = 0; i < need; i++) { const j = i + Math.floor(rnd() * (rest.length - i)); [rest[i], rest[j]] = [rest[j], rest[i]]; } const b = [...board, ...rest.slice(n, need)], x = handValue([...hand, ...b]), y = handValue([...rest.slice(0, n), ...b]); w += x > y ? 1 : x === y ? .5 : 0; }
+  return w / sims;
 }
 // Was Platz p sehen darf: eigene Karten, offene Karten, Einsätze – sonst nichts (Grundlage für die Bots)
 export const viewOf = (h, p) => ({ variant: h.variant, n: h.n, me: p, hole: [...h.holes[p]], board: [...h.board], street: h.street, drawing: h.drawing, bb: h.bb, pot: potOf(h), cur: h.cur, bets: [...h.bets], put: [...h.put],

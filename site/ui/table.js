@@ -201,7 +201,7 @@ export function hold(why, on) {
 }
 document.addEventListener("visibilitychange", () => { autoPause(); if (document.hidden) T?.opts.onSuspend?.(); });
 addEventListener("pagehide", () => T?.opts.onSuspend?.());          // Restzeit der Uhr sichern
-PORTRAIT?.addEventListener?.("change", autoPause);
+PORTRAIT?.addEventListener?.("change", autoPause); addEventListener("fk-lage", autoPause);
 addEventListener("resize", () => { resetCardW(); if (T && !T.busy) renderHand(T.s.hands[ME]); requestAnimationFrame(placeGl); });
 export const tableState = () => T?.s;
 export const tableClock = () => (T?.cfg.matchTime ? Math.round(T.clockLeft) : undefined);

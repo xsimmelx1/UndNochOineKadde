@@ -5,9 +5,10 @@ import * as modal from "./modal.js";
 import { record, canRecord } from "./recorder.js";
 import { PACKS } from "./soundpacks.js";
 import { play as snd, setSound, setPack, SOUNDS, OWN_MAX_MB, OWN_MAX_S, sfxState, setOwnFile, setSfx, clearOwnSounds, preview, SOUND_KEYS, setLive, SFX_GROUPS, setVolume } from "./sound.js";
-import { MIC, ICON, P, $, esc, topbar, screen, backLink, save, fsReq, fsApp, enterFs, exitFs } from "./shell.js";
+import { MIC, ICON, P, $, esc, topbar, screen, backLink, save, fsReq, fsApp, enterFs, exitFs, canTurn, hold } from "./shell.js";
 import { go } from "./app.js";
 import { SPEEDS } from "./ingame.js";
+import { LOOKS, lookSheet } from "./looks.js";
 import { locale, t, LANGS, setLang } from "./i18n.js";
 // ---------- Klänge anpassen ----------
 export const SFX_HIDDEN = new Set();                                      // Klänge, die auf der Klänge-Seite nicht aufgeführt werden
@@ -157,11 +158,13 @@ export function settings() {
       <button class="tg" data-go="klaenge"><div><b>Klänge anpassen</b><small>Jedes Geräusch einzeln: Lautstärke, Tonhöhe, eigene Datei oder aus</small></div><span class="more">›</span></button>
       <button class="tg ${st.autoDraw ? "on" : ""}" aria-pressed="${!!st.autoDraw}" data-k="autoDraw"><div><b>Automatisch ziehen</b><small>Kannst du nichts legen, zieht das Spiel für dich. Aus: du tippst selbst auf den Stapel</small></div><span class="sw"></span></button>
       <button class="tg ${st.chat ? "on" : ""}" aria-pressed="${!!st.chat}" data-k="chat"><div><b>Sprüche der Bots</b><small>Bots kommentieren das Spiel und antworten auf deine Sprüche</small></div><span class="sw"></span></button>
-      ${fsReq && !fsApp() ? `<button class="tg ${st.fullscreen ? "on" : ""}" aria-pressed="${!!st.fullscreen}" data-k="fullscreen"><div><b>Vollbild</b><small>Im Handy-Browser ohne Adress- und Statusleiste, quer festgehalten</small></div><span class="sw"></span></button>` : ""}
+      ${fsReq && !fsApp() ? `<button class="tg ${st.fullscreen ? "on" : ""}" aria-pressed="${!!st.fullscreen}" data-k="fullscreen"><div><b>Vollbild</b><small>Im Handy-Browser ohne Adress- und Statusleiste</small></div><span class="sw"></span></button>` : ""}
     </div>
+    ${canTurn ? `<h4 class="opt">Ansicht</h4><div class="seg" data-seg="lage">${[["auto", "Auto"], ["quer", "Quer"], ["hoch", "Hoch"]].map(([v, l]) => `<button class="${st.lage === v ? "sel" : ""}" data-v="${v}">${l}</button>`).join("")}</div>` : ""}
     ${!fsReq && !fsApp() && !navigator.standalone ? `<p class="hint-s">Vollbild auf dem iPhone: in Safari „Teilen“ → „Zum Home-Bildschirm“, dann startet UNOK ohne Browserleiste.</p>` : ""}
     <h3>Tisch</h3><div class="toggles">
       <button class="tg ${st.fourColor ? "on" : ""}" aria-pressed="${!!st.fourColor}" data-k="fourColor"><div><b>Vierfarbige Pokerkarten</b><small>Karo blau und Kreuz grün – so verwechselst du die Farben nicht</small></div><span class="sw"></span></button>
+      <button class="tg" data-look><div><b>Optik beim Poker</b><small>Foto, Comic, Spielspaß, Zeichentrick oder Strich</small></div><b class="og-val">${LOOKS[st.stil].name} ›</b></button>
       <button class="tg ${st.ambient ? "on" : ""}" aria-pressed="${!!st.ambient}" data-k="ambient"><div><b>Bewegter Raum beim Poker</b><small>Feuer, Neonlicht und Walzen. Aus spart Akku</small></div><span class="sw"></span></button>
     </div><h4 class="opt">Kulisse</h4><div class="seg" data-seg="theme">${[["stube", "Wohnzimmer"], ["wiese", "Wiese"], ["arena", "Arena"], ["nacht", "Nacht"]].map(([v, l]) => `<button class="${st.theme === v ? "sel" : ""}" data-v="${v}">${l}</button>`).join("")}</div>
     <p class="hint-s">Der Tisch steht im Wohnzimmer, im Garten, in der Arena oder bei Nacht unter einer Lampe.</p>
@@ -177,7 +180,7 @@ export function settings() {
     <input type="file" id="file" accept="application/json,.json" hidden>
     <h3>Über UNOK</h3><p><b>Datenschutz:</b> UNOK sammelt keine Daten, hat keine Werbung und kein Tracking. Es gibt kein Konto. Der Spielstand bleibt im Speicher dieses Browsers bzw. dieser App.</p>
     <p><b>Lizenzen:</b> Eigener Code und eigene Grafik. Schrift „Fredoka“ unter SIL Open Font License 1.1. Klänge: Aufnahmen von Kenney (kenney.nl) unter CC0; die übrigen Soundpakete erzeugt UNOK selbst.</p><p><button class="btn ghost small" data-lic>Lizenztexte anzeigen</button></p>
-    <p class="note">UNOK – UndNochOineKadde · Version 0.46.0</p>`);
+    <p class="note">UNOK – UndNochOineKadde · Version 0.47.0</p>`);
   s.querySelector("[data-lic]").onclick = async () => {
     let txt = "";
     for (const f of ["assets/LIZENZEN.txt", "assets/fonts/OFL.txt"]) { try { txt += (await (await fetch(f)).text()) + "\n\n"; } catch { /* offline ohne Cache */ } }
@@ -187,6 +190,7 @@ export function settings() {
   s.querySelector("#nm").oninput = e => { P.name = e.target.value.trim().slice(0, 16) || store.randomName(); save(); topbar(); };
   const vo = s.querySelector("#vol"); vo.oninput = () => { st.volume = +vo.value; vo.nextElementSibling.textContent = vo.value + " %"; setVolume(st.volume, st.groupVol); }; vo.onchange = () => { save(); preview("card"); };
   s.querySelector("#ps").onchange = e => { st.playerSeed = e.target.value.trim(); save(); };
+  s.querySelector("[data-look]").onclick = () => lookSheet(k => { s.querySelector("[data-look] .og-val").textContent = LOOKS[k].name + " ›"; });
   s.querySelectorAll("[data-k]").forEach(b => b.onclick = () => { const k = b.dataset.k; st[k] = !st[k]; b.classList.toggle("on", st[k]); b.setAttribute("aria-pressed", String(st[k])); setSound(st.sound); save(); if (k === "fullscreen") st.fullscreen ? enterFs() : exitFs(); if (st.sound) snd("click"); });
   s.querySelectorAll("[data-seg]").forEach(seg => seg.querySelectorAll("[data-v]").forEach(b => b.onclick = () => {
     const k = seg.dataset.seg, v = k === "turnTime" || k === "matchTime" ? +b.dataset.v : b.dataset.v; st[k] = v;
@@ -196,7 +200,7 @@ export function settings() {
       s.querySelectorAll('[data-seg="turnTime"] [data-v]').forEach(x => { x.classList.toggle("sel", +x.dataset.v === st.turnTime); x.disabled = !+x.dataset.v && !!v; });
     } fx.setSpeed(st.speed); document.body.dataset.theme = st.theme; save();
     if (k === "soundPack") { setPack(v); preview("card"); setTimeout(() => preview("last"), 350); }
-    if (k === "lang") setLang(v); }));
+    if (k === "lang") setLang(v); if (k === "lage") hold(); }));
   // Export: Datei-Download, dazu der Text zum Kopieren (in der Android-App gibt es keinen Browser-Download)
   s.querySelector('[data-x="export"]').onclick = () => {
     const json = store.exportJson();

@@ -233,7 +233,7 @@ function searchPage(ui) {
     const el = document.getElementById("qleft"); if (!el || F !== f) return stopTick();
     // hängt die Verbindung (z. B. WLAN mit Anmeldeseite): nach 20 s über der Zeit aufgeben
     if (Date.now() > (w?.startAt || f.t0 + 5000) + 20000) return local("fail");
-    if (f.wait && solo() && Date.now() > f.t0 + ALONE) return local("alone");
+    if (solo() && Date.now() > f.t0 + (f.wait ? ALONE : 2 * ALONE)) return local("alone");   // antwortet der Server gar nicht, warten wir doppelt so lange
     el.textContent = `Spätestens in ${left()} s geht es los – freie Plätze spielen Bots.`;
   }, 500);
 }
@@ -292,7 +292,7 @@ export function onlineTable(ui) {
       const r = R, money = st.stake ? ui.onlineSettle({ code: r.code, left: true }) : null;
       r.left = true; r.leave(); R = null; forget(); stopTable(); ui.go("lobby");
     },
-    onInfo: () => modal.open(`<h2>${ui.esc(m.name)}</h2>${rulesHtml(tableState())}`),
+    onInfo: () => modal.info(`<h2>${ui.esc(m.name)}</h2>${rulesHtml(tableState())}`),
     onFair: () => modal.open(`<h2>Fairness</h2><p>Das Deck mischt der Server aus seinem geheimen Seed und den Seeds aller Spieler. Fingerabdruck des Server-Seeds:</p><div class="hash">${ui.esc(st.commit)}</div><p>Nach der Partie wird der Seed offengelegt und deine App rechnet die ganze Partie Zug für Zug nach.</p>`, { center: true }),
   });
   return true;

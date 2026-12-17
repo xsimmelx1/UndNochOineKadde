@@ -91,7 +91,7 @@ test("Stärke: Profi gewinnt auf Dauer gegen Lockere", () => {
 test("Blinds: Einkauf ist 50 große Blinds", () => { for (const [m, entry] of [[1, 100], [4, 400], [20, 1500], [80, 6000]]) assert.equal(entry / POKER_BLINDS[m][1], 50); });
 
 // ---------- Platz am Tisch: Einkauf, Aufstehen, Neuladen ----------
-const { newPoker, sitDown, dealHand, openHand, play, standUp, rebuy, cleanPoker, verifyHand, fillSeats, loudness, seatMove, canSit, bookOf, pokerTable } = await import("../site/engine/pokerseat.js");
+const { newPoker, sitDown, dealHand, openHand, play, standUp, rebuy, cleanPoker, verifyHand, fillSeats, RICH, loudness, seatMove, canSit, bookOf, pokerTable } = await import("../site/engine/pokerseat.js");
 const { commitment, randomHex } = await import("../site/engine/rng.js");
 const { comebackOpen, loanOpen } = await import("../site/engine/economy.js");
 const prof = chips => ({ wallet: { chips, supplies: [], table: 0 }, poker: newPoker() });
@@ -148,11 +148,18 @@ test("Figuren: 24 verschiedene, je Ort 8, jede mit eigener Spielweise und fünf 
   for (const c of CAST) { assert.ok(STYLE_KEYS.includes(c.type), c.n); for (const k of ["raise", "fold", "win", "lose", "bye"]) assert.ok(c.say[k]); }
   const l = crew("hof", Math.random, { not: ["Ratte"], first: n => n === "Kippe" }); assert.equal(l.length, 4); assert.ok(!l.includes("Ratte")); assert.equal(l[0], "Kippe");
 });
+test("Wer gegen andere pleitegeht, kauft nach; wen du ausnimmst, der geht – und Gewinner bleiben sitzen", () => {
+  const P = prof(1e6); sitDown(P, "holdem", 4, crew("hof"), Math.random, "hof"); const s = P.poker.seat, n = [...s.names];
+  s.stacks[1] = 0; s.stacks[2] = 400 * 7; assert.deepEqual(fillSeats(P, () => 0), [{ p: 1, again: n[1] }]); assert.equal(s.stacks[1], 400); assert.deepEqual(s.names, n, "niemand geht"); assert.equal(s.stacks[2], 2800);
+  s.stacks[1] = 0; fillSeats(P); s.stacks[1] = 0; assert.equal(fillSeats(P)[0].gone, n[1], "nach zweimal Nachkaufen ist Schluss");
+  s.stacks[3] = 3; s.beat = [3]; assert.equal(fillSeats(P)[0].gone, n[3], "von dir ausgenommen"); assert.deepEqual(s.beat, []);
+  s.stacks[2] = 400 * RICH.at + 1; assert.deepEqual(fillSeats(P, () => .9), []); assert.equal(fillSeats(P, () => 0)[0].rich, true);
+});
 test("Wer pleite ist, geht: neue Figur mit vollem Einkauf, niemand doppelt; ausgenommen steht im Buch", async () => {
   const r = makeRng(seed(123)), P = prof(1e6); sitDown(P, "holdem", 4, crew("hof"), Math.random, "hof"); let swaps = 0;
   for (let i = 0; i < 250; i++) {
     if (!P.poker.seat.stacks[0]) rebuy(P); const gone = fillSeats(P); swaps += gone.length;
-    for (const g of gone) { assert.equal(P.poker.seat.names[g.p], g.next); assert.equal(P.poker.seat.stacks[g.p], 400); }
+    for (const g of gone) { assert.equal(P.poker.seat.names[g.p], g.next ?? g.again); assert.equal(P.poker.seat.stacks[g.p], 400); }
     const s = P.poker.seat; assert.equal(new Set(s.names.slice(1)).size, 4); s.names.forEach((n, p) => p && assert.equal(s.styles[p], typeOf(n))); assert.ok(s.stacks.slice(1).every(x => x >= 8));
     const h = await dealHand(P, await fairNow(), "z" + i); while (!h.done) assert.ok(play(P, h, h.turn ? seatMove(s, h, h.turn, r.float) : botMove(viewOf(h, 0), "profi", r.float)));
   }

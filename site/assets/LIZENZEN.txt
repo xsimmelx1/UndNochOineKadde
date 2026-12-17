@@ -22,5 +22,8 @@ Klänge in assets/sfx/ (zugeschnitten, Lautstärke angeglichen, als MP3 umgewand
       clock ← tick_002
   Lizenz: Creative Commons Zero (CC0 1.0) – http://creativecommons.org/publicdomain/zero/1.0/
 
-Poker-Orte in assets/poker/ (hof.webp, keller.webp, casino.webp)
-  Eigene Bilder, gerendert aus den 3D-Räumen dieses Projekts (ui/pokerrooms.js) – keine fremden Vorlagen
+Poker-Orte in assets/poker/ (hof, keller, casino in fünf Optiken; Bilder und Videoschleifen, dazu story.webp)
+  Räume, Kamera und Licht: eigene 3D-Szenen (tools/raum/ im Repo), darin Modelle und Oberflächen von Poly Haven (https://polyhaven.com),
+  Liste in tools/raum/holen.py – Lizenz: Creative Commons Zero (CC0 1.0)
+  Optiken Foto, Comic, Spielspaß, Zeichentrick und Strich: diese eigenen Renderbilder, mit Google Gemini neu gezeichnet;
+  Bewegung (Feuer, Lichter) eigene Berechnung (tools/raum/stil.py)

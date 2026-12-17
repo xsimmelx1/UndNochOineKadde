@@ -13,7 +13,7 @@ for (const [w, h] of [[844, 390], [640, 360], [1280, 720], [390, 844]].filter(x 
   const fits = sel => b.q(`[...document.querySelectorAll(${JSON.stringify(sel)})].filter(e => { const r = e.getBoundingClientRect(); return r.width && (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1); }).map(e => e.className + "|" + e.textContent.trim().slice(0, 20))`);
   try {
     await goto(b, URL, 500); await b.q(`localStorage.clear(); localStorage.setItem("fk:profil", ${JSON.stringify(JSON.stringify(PROFILE))}); true`); await goto(b, URL + "?x=1", 900);
-    check(await b.q(`document.querySelectorAll(".home .game").length === 2`), `${tag}: Startseite mit zwei Spielen`); await shot("home");
+    check(await b.q(`document.querySelectorAll(".home .game").length === 3`), `${tag}: Startseite mit UNOK, Poker und Story`); await shot("home");
     await b.tap(`[data-go="lobby"].game`, { wait: 500 }); check(await b.q(`location.hash === "#lobby" && !!document.querySelector(".lb2 .modes")`), "UNOK öffnet sein Menü"); await shot("unok");
     await b.tap(`#topbar .logo`, { wait: 500 }); check(await b.q(`!!document.querySelector(".home")`), "Logo führt zur Startseite");
     await b.tap(`[data-go="poker"].game`, { wait: 500 }); check(await b.q(`!!document.querySelector(".pkmenu .play")`), "Poker öffnet sein Menü"); await shot("menu");

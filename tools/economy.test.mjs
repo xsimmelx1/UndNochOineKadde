@@ -51,16 +51,17 @@ test("Übungstisch ×0: keine Chips bewegt", () => {
   assert.deepEqual(r.delta, [0, 0, 0, 0]);
 });
 
-test("Kredithai: nur unter 100 Chips, nur einer, ein Viertel jedes Gewinns, sperrt Shop und hohe Tische", () => {
+test("Kredithai: nur unter 100 Chips, höchstens 800 offen, ein Viertel jedes Gewinns, sperrt Shop und hohe Tische", () => {
   const w = newWallet(); w.chips = 100; assert.equal(takeLoan(w), 0, "100 Chips reichen für den kleinsten Tisch");
   w.chips = 40; w.table = 500; assert.equal(takeLoan(w), 0, "Chips am Pokertisch zählen mit"); w.table = 0;
   assert.equal(takeLoan(w), LOAN.amount); assert.equal(w.chips, 340); assert.equal(w.debt, LOAN.owe);
-  w.chips = 0; assert.equal(loanOpen(w), false); assert.equal(takeLoan(w), 0, "kein zweiter Kredit");
+  w.chips = 0; assert.equal(loanOpen(w), true, "wieder blank: noch einmal"); takeLoan(w); assert.deepEqual([w.chips, w.debt], [300, 800]); w.chips = 0; assert.equal(takeLoan(w), 0, "mehr als 800 gibt es nicht"); w.debt = LOAN.owe;
   w.chips = 5000; assert.equal(canEnter(w, LADDERS.grund[2]), true); assert.equal(canEnter(w, LADDERS.grund[3]), false, "×20 gesperrt");
   assert.equal(repay(w, -80), 0); assert.equal(repay(w, 0), 0);
   assert.equal(repay(w, 200), 50); assert.equal(w.chips, 4950); assert.equal(w.debt, LOAN.owe - 50);
   assert.equal(repay(w, 1e6), LOAN.owe - 50, "nie mehr als die Schuld"); assert.equal(w.debt, 0); assert.equal(canEnter(w, LADDERS.grund[3]), true);
-  const v = { chips: 150, debt: 400 }; assert.equal(payDebt(v), 150); assert.deepEqual(v, { chips: 0, debt: 250 });
+  const v = { chips: 150, debt: 400 }; assert.equal(payDebt(v), 50, "100 Chips bleiben für den kleinsten Tisch"); assert.deepEqual(v, { chips: 100, debt: 350 }); assert.equal(payDebt(v), 0);
+  const all = { chips: 400, debt: 400 }; assert.equal(payDebt(all), 400); assert.deepEqual(all, { chips: 0, debt: 0 }); assert.equal(loanOpen(all), true, "alles bezahlt: er leiht wieder");
 });
 
 test("Rang folgt dem Vermögen – nach oben und nach unten, Schulden zählen dagegen", () => {

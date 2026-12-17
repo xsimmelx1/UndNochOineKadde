@@ -45,7 +45,7 @@ for (const f of walk(root).filter(f => f.endsWith(".js") && !f.includes("vendor"
 {
   const min = readFileSync(join(root, "vendor/three/three.min.js"), "utf8"), tail = min.slice(min.lastIndexOf("export{"));
   const exp = new Set([...tail.matchAll(/ as (\w+)/g)].map(m => m[1]));
-  const used = new Set(["ui/scene3d.js", "ui/pokerscene.js", "ui/pokerrooms.js", "dev/3d.html"].flatMap(f => [...readFileSync(join(root, f), "utf8").matchAll(/THREE\.(\w+)/g)].map(m => m[1])));
+  const used = new Set(["ui/scene3d.js", "ui/pokerscene.js", "dev/3d.html"].flatMap(f => [...readFileSync(join(root, f), "utf8").matchAll(/THREE\.(\w+)/g)].map(m => m[1])));
   for (const u of used) if (!exp.has(u)) { bad++; console.log("three.min.js: fehlt " + u + " (vendor/three/BAU.txt)"); }
   if (exp.size < 20) { bad++; console.log("three.min.js: Exportliste nicht gefunden"); }
 }

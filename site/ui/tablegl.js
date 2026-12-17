@@ -132,12 +132,14 @@ export function placeGl(force = false) {
     seats.push({ el, av, top: seatPos(p) === "top", pt: S.project(S.seatPoint(seatPos(p))) });
   }
   // Lage des Bilds im Platz ohne Verwandlungen (offset…): wer dran ist, wird leicht vergrößert – mitgemessen rutschten die Bilder bei jedem Zug 1–3 px
-  for (const o of seats) { let x = o.av.offsetWidth / 2, y = 0; for (let n = o.av; n && n !== o.el; n = n.offsetParent) { x += n.offsetLeft; y += n.offsetTop; } o.dx = x; o.dy = y; o.h = o.av.offsetHeight; }
+  for (const o of seats) { let x = o.av.offsetWidth / 2, y = 0; for (let n = o.av; n && n !== o.el; n = n.offsetParent) { x += n.offsetLeft; y += n.offsetTop; } o.dx = x; o.dy = y; o.h = o.av.offsetHeight; o.w = o.el.offsetWidth; }
   const d = S.discardRect(), q = S.drawRect();
-  for (const { el, pt, dx, dy, h, top } of seats) {
+  const hoch = ar.width < ar.height;
+  for (const { el, pt, dx, dy, h, w, top } of seats) {
     // gegenüber: Bild immer knapp unter dem oberen Rand (Platz für die Kartenzahl) – darunter folgen der gehaltene Fächer
     // und der Name; je nach Bildformat lag der Platz sonst zu tief (Name auf dem Ablagestapel) oder zu hoch (abgeschnitten)
-    const l = (pt.x - ar.left - dx).toFixed(1) + "px", t = (top ? 22 - dy : pt.y - ar.top - dy - h / 2).toFixed(1) + "px";
+    // hochkant: seitliche Plätze an den Bildrand gerückt, Bild und Name über dem gehaltenen Fächer
+    const x = hoch && !top ? Math.max(8, Math.min(ar.width - w - 8, pt.x - ar.left - dx)) : pt.x - ar.left - dx, l = x.toFixed(1) + "px", t = (top ? (hoch ? -14 : 22) - dy : pt.y - ar.top - dy - h * (hoch ? 1.65 : .5)).toFixed(1) + "px";
     if (el.style.left !== l) el.style.left = l; if (el.style.top !== t) el.style.top = t;
   }
   const mid = $(".mid");

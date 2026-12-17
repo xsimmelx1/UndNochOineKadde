@@ -27,6 +27,7 @@ import { verify, verifyText, fairness, profil, regeln, trophaeen, tourneyLabel, 
 import { sounds, settings } from "./settings.js";
 import { home, giftsHtml, bindGifts } from "./home.js";
 import { pokerMenu, pokerTablePage, pokerRules, pokerBook, stopPoker } from "./poker.js";
+import { story } from "./story.js";
 import { locale, t } from "./i18n.js";
 // tischPushed: der Tisch wurde von einer App-Seite aus als neuer Verlaufseintrag geöffnet → nach der Partie per „Zurück“ dorthin
 export let tischPushed = false, pendingResult = null;
@@ -54,14 +55,14 @@ export function route() {
   if (r === "sammlung") return collection();
   if (r === "shop") return shop();
   if (r === "online" || r.startsWith("online-")) return onlinePage(ui, r.slice(6));
-  ({ home: homePage, lobby, poker: pokerMenu, pokertisch: pokerTablePage, pokerregeln: pokerRules, gaunerbuch: pokerBook, profil, regeln, fair: fairness, einst: settings, klaenge: sounds, turnier, trophaeen, raetsel: puzzleList, tisch: () => (tableState() ? null : onlineTable(ui) || onlineRejoin(ui) || resume() || redirect("lobby")) }[r] || homePage)();
+  ({ home: homePage, lobby, poker: pokerMenu, pokertisch: pokerTablePage, pokerregeln: pokerRules, gaunerbuch: pokerBook, story, profil, regeln, fair: fairness, einst: settings, klaenge: sounds, turnier, trophaeen, raetsel: puzzleList, tisch: () => (tableState() ? null : onlineTable(ui) || onlineRejoin(ui) || resume() || redirect("lobby")) }[r] || homePage)();
 }
 
 // Startseite ↔ Spielmenü: kurz seitlich rutschen (nur diese Wege, nur einmal – danach ist alles ruhig).
 // „Zurück“ auf gemeinsamen Seiten (Shop, Profil …) führt in das Menü, aus dem man kam (hub).
 let lastHub = null;
 function slide(r) {
-  const isHub = ["home", "lobby", "poker"].includes(r), from = lastHub;
+  const isHub = ["home", "lobby", "poker", "story"].includes(r), from = lastHub;
   document.body.dataset.slide = isHub && from && from !== r && (from === "home" || r === "home") && slideFrom === from ? (r === "home" ? "l" : "r") : "";
   if (isHub) { lastHub = r; setHub(r); }
   slideFrom = r;
@@ -304,7 +305,7 @@ export function openTable() {
     onLater: () => { const d = tableSave(); if (d && P.running === run) { const { log, ...room } = d; run.log = log; run.room = room; run.clockLeft = tableClock(); save(); } if (tischPushed) history.back(); else redirect("lobby"); },
     // Münzfluss am Tischende genau wie die Abrechnung: wer zahlt, wer bekommt (am Vierertisch auch Platz 2)
     payout: s => t.m ? settle({ ranking: s.ranking, points: s.hands.map((_, q) => handPoints(s, q)), table: t, balances: [Math.min(P.wallet.chips, run.chips0 ?? Infinity), ...Array(s.hands.length - 1).fill(Infinity)], teams: s.cfg.teams, teamOf: q => team(s, q) }) : null,
-    onInfo: () => modal.open(`<h2>${esc(m.name)}</h2>${rulesHtml(tableState())}`),
+    onInfo: () => modal.info(`<h2>${esc(m.name)}</h2>${rulesHtml(tableState())}`),
     onFair: () => modal.open(`<h2>Fairness</h2><p>Das Deck dieser Partie steht seit dem Start fest. Fingerabdruck (SHA-256 des geheimen Seeds):</p><div class="hash">${esc(run.commit)}</div>
       <p>Dein Seed: <b>${esc(run.playerSeed)}</b> · Partie Nr. ${run.gameNo}</p><p>Nach der Partie wird der geheime Seed gezeigt. Dann lässt sich die komplette Partie Zug für Zug nachrechnen.</p>`, { center: true }),
   });

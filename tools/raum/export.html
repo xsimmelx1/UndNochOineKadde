@@ -1,0 +1,42 @@
+<!doctype html><meta charset="utf-8"><title>Raum-Export</title>
+<script type="module">
+// Baut einen Raum samt Tisch und Stühlen auf und schickt alle Dreiecke, Materialien und Bilder an tools/raum/export.mjs
+import * as THREE from "/site/vendor/three/three.min.js";
+import { FLOOR } from "/site/ui/scene3d.js";
+import { ROOMS } from "./rooms.js";
+import { LAY, R, seatAt, side } from "/site/ui/pokerview.js";
+window.go = async (place, fmt) => {
+  const room = ROOMS[place], lay = LAY[fmt], renderer = new THREE.WebGLRenderer(), root = new THREE.Group(), statics = new THREE.Group(); root.add(statics);
+  const ctx = { room: statics, renderer, fmt };
+  await room.build(ctx); await room.lamp(ctx);
+  const table = new THREE.Group(); root.add(table); table.scale.set(lay.sx, 1, lay.sz);
+  const add = (p, g, m) => { const x = new THREE.Mesh(g, m); p.add(x); return x; };
+  const top = add(table, new THREE.CircleGeometry(R, 160), await room.platte()); top.rotation.x = -Math.PI / 2;
+  const rimMat = await room.rand();
+  add(table, new THREE.LatheGeometry([[R - .02, -.02], [R + .03, .06], [R + .1, .1], [R + .13, .15], [R + .16, .2], [R + .22, .26], [R + .28, .3], [R + .35, .325], [R + .42, .33], [R + .49, .32], [R + .56, .29], [R + .62, .24], [R + .66, .18], [R + .69, .1], [R + .7, .02], [R + .69, -.07], [R + .66, -.16], [R + .56, -.24], [R + .54, -.75], [R + .44, -.85]].map(([x, y]) => new THREE.Vector2(x, y)), 220), rimMat);
+  add(table, new THREE.CylinderGeometry(1.1, 1.7, -FLOOR - .8, 60, 1, true), rimMat).position.y = (FLOOR - .8) / 2;
+  const n = 132, sg = new THREE.SphereGeometry(.045, 14, 8), sm = new THREE.MeshStandardMaterial({ color: room.stud, metalness: .9, roughness: .22 });
+  for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2, s = new THREE.Mesh(sg, sm); s.position.set(Math.sin(a) * (R + .16), .21, Math.cos(a) * (R + .16)); s.scale.set(1 / lay.sx, 1, 1 / lay.sz); table.add(s); }
+  for (let p = 1; p < 5; p++) { const c = await room.stuhl(); const [x, z] = seatAt(lay, p, side(lay, p) ? 1.42 : 1.5), g = new THREE.Group(); g.add(c); g.position.set(x, FLOOR, z); g.rotation.y = -lay.ang[p] * Math.PI / 180 * .86; root.add(g); }
+  const props = new THREE.Group(); root.add(props); await room.top(props, (a, r) => { const b = a * Math.PI / 180; return [Math.sin(b) * R * lay.sx * r, -Math.cos(b) * R * lay.sz * r]; });
+  root.updateMatrixWorld(true);
+  // ---- einsammeln ----
+  const pos = [], nor = [], uv = [], mid = [], mats = [], texs = [], mi = new Map(), ti = new Map();
+  const tex = t => { if (!t?.image) return -1; const key = t.image; if (!ti.has(key)) { const im = t.image, c = document.createElement("canvas"); c.width = im.width; c.height = im.height; const g = c.getContext("2d"); g.drawImage(im, 0, 0); ti.set(key, texs.length); texs.push({ w: c.width, h: c.height, data: g.getImageData(0, 0, c.width, c.height).data }); } return ti.get(key); };
+  const mat = m => { if (mi.has(m)) return mi.get(m); const basic = m.isMeshBasicMaterial, black = basic && m.transparent && m.color.r + m.color.g + m.color.b < .01, add = m.blending === 2;
+    if (m.visible === false || black || add) { mi.set(m, -1); return -1; }   // gemalte Schatten und Lichtscheine: rechnet der Tracer selbst
+    const t = m.map || null, o = { c: [m.color.r, m.color.g, m.color.b], e: basic ? [m.color.r, m.color.g, m.color.b] : m.emissive ? [m.emissive.r, m.emissive.g, m.emissive.b].map(x => x * (m.emissiveIntensity ?? 1)) : [0, 0, 0], basic: !!basic, map: tex(t), rmap: tex(m.roughnessMap), bump: tex(m.bumpMap), bs: m.bumpScale || 0,
+      rep: t ? [t.repeat.x, t.repeat.y, t.offset.x, t.offset.y] : m.roughnessMap ? [m.roughnessMap.repeat.x, m.roughnessMap.repeat.y, 0, 0] : [1, 1, 0, 0], r: m.roughness ?? 1, m: m.metalness || 0, cc: m.clearcoat || 0, cr: m.clearcoatRoughness ?? .1, sh: m.sheen ? [m.sheenColor.r, m.sheenColor.g, m.sheenColor.b].map(x => x * m.sheen) : [0, 0, 0], op: m.transparent ? m.opacity : 1, alpha: !!m.transparent && !!t, side: m.side === 1 ? 1 : 2, ...(m.userData || {}) }; for (const k of ["nmap", "arm", "grime", "wet"]) if (o[k]) o[k] = tex(o[k]); else delete o[k];
+    mi.set(m, mats.length); mats.push(o); return mats.length - 1; };
+  const v = new THREE.Vector3(), N = root.normalMatrix.clone(), M = new THREE.Matrix4(), I = new THREE.Matrix4();
+  root.traverse(o => { if (!o.isMesh || o.visible === false) return; const g = o.geometry, P = g.attributes.position, Q = g.attributes.normal, U = g.attributes.uv, ix = g.index, cnt = ix ? ix.count : P.count, groups = Array.isArray(o.material) ? g.groups : [{ start: 0, count: cnt, materialIndex: 0 }], ms = [].concat(o.material), reps = o.isInstancedMesh ? o.count : 1;
+    for (let r = 0; r < reps; r++) { M.copy(o.matrixWorld); if (o.isInstancedMesh) { o.getMatrixAt(r, I); M.multiply(I); } N.getNormalMatrix(M);
+      for (const gr of groups) { const id = mat(ms[gr.materialIndex || 0]); if (id < 0) continue; for (let k = gr.start; k < Math.min(cnt, gr.start + gr.count); k += 3) { for (let j = 0; j < 3; j++) { const i = ix ? ix.getX(k + j) : k + j; v.fromBufferAttribute(P, i).applyMatrix4(M); pos.push(v.x, v.y, v.z); if (Q) v.fromBufferAttribute(Q, i).applyMatrix3(N).normalize(); else v.set(0, 0, 0); nor.push(v.x, v.y, v.z); uv.push(U ? U.getX(i) : 0, U ? U.getY(i) : 0); } mid.push(id); } } } });
+  const send = (n, b) => fetch("/__put/" + n, { method: "POST", body: b });
+  await send("pos", new Float32Array(pos)); await send("nor", new Float32Array(nor)); await send("uv", new Float32Array(uv)); await send("mid", new Uint16Array(mid));
+  for (let i = 0; i < texs.length; i++) await send("tex" + i, texs[i].data);
+  await send("meta.json", JSON.stringify({ place, fmt, mats, texs: texs.map(t => [t.w, t.h]), cam: lay.cam, at: lay.at, lights: room.lights?.(fmt) || [], sky: room.sky || null }));
+  return { tri: mid.length, mats: mats.length, tex: texs.length };
+};
+window.ready = true;
+</script>

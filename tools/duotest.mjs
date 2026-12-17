@@ -101,8 +101,8 @@ try {
       await sleep(300); continue;
     }
     if (phase === "rotate") {
-      log("B hält das Handy 20 s hochkant");
-      await turn(B, 390, 844); await sleep(1500);
+      log("B hält das Handy 20 s hochkant (Ansicht „Quer“)");
+      await B.q(`import("./ui/shell.js").then(m => { m.P.settings.lage = "quer"; m.hold(); return true; })`); await turn(B, 390, 844); await sleep(1500);   // Ansicht „Quer“: nur dann kommt der Hinweis
       const hint = await B.q(`getComputedStyle(document.querySelector(".rotate-hint")).display !== "none" ? document.querySelector(".rotate-hint").innerText : ""`);
       check(/Online spielen die anderen weiter/.test(hint), "Hochkant-Hinweis sagt online die Wahrheit: " + JSON.stringify(hint.replace(/\s+/g, " ")));
       if (SHOT) await B.shot(SHOT + "/duo-hochkant.png");

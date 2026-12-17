@@ -46,6 +46,7 @@ export const ICON = {
   puzzle: `<svg viewBox="0 0 24 24" fill="none" stroke="#9ef0c4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h4a2 2 0 1 1 4 0h4v4a2 2 0 1 1 0 4v4H4v-4a2 2 0 1 0 0-4z"/></svg>`,
   flag: `<svg viewBox="0 0 24 24" fill="none" stroke="#ffd56a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></svg>`,
   globe: `<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.8 3 2.8 15 0 18M12 3c-2.8 3-2.8 15 0 18"/></svg>`,
+  eye: `<svg viewBox="0 0 24 24" fill="none" stroke="#ffb27a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="3"/></svg>`,
   shield: `<svg viewBox="0 0 24 24" fill="none" stroke="#f7a8ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg>`,
 };
 
@@ -101,9 +102,16 @@ export const FS_APP = matchMedia("(display-mode: fullscreen)").matches && !(docu
 export const fsApp = () => FS_APP;
 export const fsTouch = matchMedia("(pointer: coarse)").matches;
 // window.screen: „screen“ ist in dieser Datei die Seiten-Funktion
+// Lage des Geräts: quer und hochkant gehen beide (Wahl in den Optionen am Tisch: automatisch, quer, hoch). Festhalten geht nur im
+// Vollbild und nicht auf iPhones – dort dreht sich alles mit dem Gerät.
+let lie = "";
+export const canTurn = fsTouch && !!window.screen.orientation?.lock;
+const turn = () => { if (!canTurn || !fsOn() && !fsApp()) return; try { window.screen.orientation.lock(lie)?.catch(() => {}); } catch { /* nicht unterstützt */ } };
+export function hold() { const want = { quer: "landscape", hoch: "portrait" }[P.settings.lage] || "any"; document.body.classList.toggle("allow-portrait", want !== "landscape"); if (want !== lie) { lie = want; turn(); dispatchEvent(new Event("fk-lage")); } }
+hold();
 export function enterFs() {
   if (!fsReq || fsOn() || fsApp()) return;
-  try { Promise.resolve(fsReq.call(fsRoot, { navigationUI: "hide" })).then(() => { try { window.screen.orientation?.lock?.("landscape")?.catch(() => {}); } catch { /* nicht unterstützt */ } }, () => {}); } catch { /* abgelehnt */ }
+  try { Promise.resolve(fsReq.call(fsRoot, { navigationUI: "hide" })).then(turn, () => {}); } catch { /* abgelehnt */ }
 }
 export function exitFs() { if (!fsOn()) return; try { Promise.resolve((document.exitFullscreen || document.webkitExitFullscreen).call(document)).catch(() => {}); } catch { /* egal */ } }
 if (fsReq && fsTouch) document.addEventListener("pointerup", e => { if (P.settings.fullscreen && !e.target.closest?.('[data-k="fullscreen"]')) enterFs(); }, true);   // der Schalter selbst entscheidet

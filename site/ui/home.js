@@ -7,6 +7,7 @@ import { VARIANTS } from "../engine/poker.js";
 import { P, esc, fmt, lvl, ICON, topbar, screen, save } from "./shell.js";
 import { questCtx, questSheet, QUEST_SLOTS_DONE } from "./meta.js";
 import { cardSvg, LOGO_SVG } from "./cardart.js";
+import { STAGES, WORLDS, openTo, doneAll } from "../engine/story.js";
 import { pcard } from "./pokerart.js";
 import { play as snd } from "./sound.js";
 import * as fx from "./fx.js";
@@ -14,13 +15,15 @@ import * as fx from "./fx.js";
 export function home() {
   topbar();
   if (refreshQuests(P.quests, questCtx())) save();
-  const run = P.running, seat = P.poker.seat;
+  const run = P.running, seat = P.poker.seat, at = STAGES[seat?.story?.no ?? openTo(P.story)], all = doneAll(P.story);
   const s = screen(`<div class="lobby home">
     <div class="games">
       <button class="game g-unok" data-go="lobby"><span class="g-art">${[{ k: "n", c: 0, v: 7 }, { k: "w", c: -1 }, { k: "n", c: 3, v: 2 }].map(c => `<i>${cardSvg({ v: 0, ...c })}</i>`).join("")}</span>
         <span class="g-name">${LOGO_SVG(34)}<b translate="no">UNOK</b></span><small>${run ? `Partie läuft · ${esc(run.tourney ? "Turnier" : MODES[run.mode]?.name)}` : "Allein, online oder mit Freunden"}</small></button>
       <button class="game g-poker" data-go="poker"><span class="g-art">${[51, 46, 41].map(c => `<i>${pcard(c)}</i>`).join("")}</span>
-        <span class="g-name"><b>Poker</b></span><small>${seat ? `Dein Tisch wartet · ${fmt(seat.stacks[0])} Chips` : Object.values(VARIANTS).map(v => v.name).join(" · ")}</small></button>
+        <span class="g-name"><b>Poker</b></span><small>${seat && !seat.story ? `Dein Tisch wartet · ${fmt(seat.stacks[0])} Chips` : Object.values(VARIANTS).map(v => v.name).join(" · ")}</small></button>
+      <button class="game g-story" data-go="story"><img src="assets/poker/story.webp" alt="" width="640" height="400" draggable="false">
+        <span class="g-name"><b>Story</b></span><small>${all ? "Fünf Asse" : P.story.stars[0] || seat?.story ? `${WORLDS[at.w].name} · Tisch ${at.i + 1} von 3` : "Fünf Welten, fünf Asse"}</small></button>
     </div>
     ${giftsHtml()}
     <nav class="tiles" aria-label="Bereiche">

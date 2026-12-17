@@ -1,21 +1,26 @@
 // Poker: Menü (#poker) und Tisch (#pokertisch). Regeln in engine/poker.js, Platz und Chips in engine/pokerseat.js.
-// Der Raum mit Tisch, Karten und Chips ist 3D (pokerscene.js, Orte in pokerrooms.js); Gesichter, Schilder, eigene Hand und Knöpfe sind
-// HTML und liegen auf den Punkten der Szene. Ohne 3D (kein Grafikchip, zu langsam, fk:gl=0) bleibt der flache Tisch in HTML/CSS. Bewegt wird nur, was sich ändert – bist du dran, läuft nichts im Hintergrund (kein Takt, keine Schleife).
-import { VARIANTS, legal, potOf, handValue, handText, bestFive, CATS, cardName, chances } from "../engine/poker.js";
-import { POKER_TABLES, PLACES, pokerTable, canSit, sitDown, rebuy, dealHand, openHand, play as playMove, standUp, verifyHand, fillSeats, seatMove, loudness, bookOf } from "../engine/pokerseat.js";
+// Raum und Tisch sind vorab gerechnete Bilder (pokerroom.js), darüber zeichnet pokerscene.js Karten und Chips in 3D; Gesichter, Schilder, eigene Hand und Knöpfe sind
+// HTML und liegen auf denselben Punkten (pokerview.js). Ohne 3D (kein Grafikchip, zu langsam, fk:gl=0) liegen die Karten als HTML auf demselben Bild. Bewegt wird nur, was sich ändert – bist du dran, läuft nichts im Hintergrund (kein Takt, keine Schleife).
+import { VARIANTS, legal, potOf, handValue, handText, bestFive, CATS, cardName, chances, showStrength } from "../engine/poker.js";
+import { endStory, POKER_TABLES, PLACES, pokerTable, canSit, sitDown, rebuy, dealHand, openHand, play as playMove, standUp, verifyHand, fillSeats, seatMove, loudness, bookOf } from "../engine/pokerseat.js";
 import { castAt, castOf, crew } from "../engine/pokercast.js";
 import { randomHex, commitment } from "../engine/rng.js";
-import { debtBlocks, canEnter, loanOpen, takeLoan, payDebt, LOAN } from "../engine/economy.js";
+import { debtBlocks, canEnter, loanOpen, takeLoan, payDebt, payable, LOAN } from "../engine/economy.js";
 import { COSMETICS } from "../engine/cosmetics.js";
 import { P, esc, fmt, ICON, topbar, screen, save, myFace, frameCls, bindGo, backLink } from "./shell.js";
 import { go, redirect, tableOf } from "./app.js";
 import { giftsHtml, bindGifts } from "./home.js";
 import { gaunerSvg, quip } from "./gauner.js";
+import { createRoom, preloadRoom } from "./pokerroom.js";
+import { spot } from "./pokerview.js";
 import { optsHtml, bindOpts } from "./ingame.js";
 import { glWanted } from "./tablegl.js";
 import { lsGet } from "./store.js";
 import { BACK_SVG } from "./cardart.js";
-import { pcard, setFour } from "./pokerart.js";
+import { pback, pcard, setFour } from "./pokerart.js";
+import { storyState } from "../engine/story.js";
+import { goalLine, tellEnd } from "./story.js";
+import { LOOKS, applyLook, lookNow, lookSheet } from "./looks.js";
 import { play as snd } from "./sound.js";
 import * as fx from "./fx.js";
 import * as modal from "./modal.js";
@@ -26,23 +31,23 @@ const unokStake = () => { if (!(P.running && tableOf(P.running).m || P.onlinePen
 const PT = { hof: "Feuertonne, Regenrinne, kleine Einsätze", keller: "Rauch, Tresor und ein klemmendes Schloss", casino: "Kronleuchter, Samt und große Scheine" };
 // Schauplatz im Menü schon bauen, sobald Ruhe ist – dann steht der Tisch beim Hinsetzen sofort da
 let preT = 0;
-const prebuild = place => { clearTimeout(preT); if (!glWanted()) return; preT = setTimeout(() => { if (document.querySelector(".pkmenu")) import("./pokerscene.js").then(m => m.prebuildPoker(place)).catch(() => { }); }, 900); };
+const prebuild = place => { clearTimeout(preT); preT = setTimeout(() => { if (!document.querySelector(".pkmenu")) return; const look = lookNow(P.poker.seat); preloadRoom(place, look); if (glWanted()) import("./pokerscene.js").then(m => m.prebuildPoker(place, look)).catch(() => { }); }, 900); };
 const stakeText = t => t.m ? `×${t.m}` : "Übung";
 
 // ---------- Menü ----------
 export function pokerMenu() {
   topbar(); setFour(P.settings.fourColor);
-  const seat = P.poker.seat, sel = { ...P.poker.last };
+  const seat = P.poker.seat, sel = { ...P.poker.last }, look = P.settings.stil; applyLook(lookNow(seat));
   const s = screen(`<div class="lobby lb2 pkmenu">
-    ${seat ? `<button class="hero resume" data-go="pokertisch"><b>Dein Tisch wartet</b><small>${PLACES[seat.place].name} · ${VARIANTS[seat.variant].name} · ${stakeText(pokerTable(seat.m))} · ${fmt(seat.stacks[0])} Chips am Tisch</small></button>` : ""}
-    <div class="places" role="radiogroup" aria-label="Ort">${Object.entries(PLACES).map(([k, v]) => `<button class="place p-${k}" data-place="${k}" role="radio"><img src="assets/poker/${k}.webp" alt="" width="480" height="300" draggable="false"><span><b>${v.name}</b><small>${v.tables.filter(m => m).map(m => `×${m}`).join(" · ")}</small></span><i class="pl-book" aria-label="Ausgenommen">${bookOf(P, k).n}/${bookOf(P, k).of}</i></button>`).join("")}</div>
+    ${seat ? `<button class="hero resume" data-go="pokertisch"><b>Dein Tisch wartet</b><small>${PLACES[seat.place].name} · ${VARIANTS[seat.variant].name} · ${seat.story ? "Story" : stakeText(pokerTable(seat.m))} · ${fmt(seat.stacks[0])} Chips am Tisch</small></button>` : ""}
+    <div class="places" role="radiogroup" aria-label="Ort">${Object.entries(PLACES).map(([k, v]) => `<button class="place p-${k}" data-place="${k}" role="radio"><img src="assets/poker/${look}/${k}.webp" alt="" width="480" height="300" draggable="false"><span><b>${v.name}</b><small>${v.tables.filter(m => m).map(m => `×${m}`).join(" · ")}</small></span><i class="pl-book" aria-label="Ausgenommen">${bookOf(P, k).n}/${bookOf(P, k).of}</i></button>`).join("")}</div>
     <section class="playbox" aria-live="polite"></section>
     ${giftsHtml()}
     <nav class="tiles" aria-label="Bereiche">
       <button class="tile" data-go="pokerregeln">${ICON.book}Regeln</button>
       <button class="tile" data-stats>${ICON.cup}Statistik</button>
       <button class="tile" data-go="shop">${ICON.bag}Shop</button>
-      <button class="tile" data-go="profil">${ICON.user}Profil</button>
+      <button class="tile" data-look>${ICON.eye}Optik</button>
       <button class="tile" data-go="gaunerbuch">${ICON.star || ICON.flag}Gaunerbuch</button>
     </nav></div>`, "lobbyscr");
   const box = s.querySelector(".playbox"), ok = t => canSit(P, t);
@@ -69,6 +74,7 @@ export function pokerMenu() {
   s.querySelectorAll("[data-place]").forEach(b => b.onclick = () => { if (seat && seat.place !== b.dataset.place) { fx.toast("Erst am offenen Tisch aufstehen."); return; } sel.place = b.dataset.place; snd("click"); draw(); });
   if (seat) Object.assign(sel, { variant: seat.variant, place: seat.place });
   draw(); bindGifts(s, pokerMenu);
+  s.querySelector("[data-look]").onclick = () => lookSheet(() => pokerMenu());
   s.querySelector("[data-stats]").onclick = () => { const x = P.poker.stats, S = (v, l) => `<div class="stat"><b>${v}</b><small>${l}</small></div>`;
     modal.open(`<h2>Poker-Statistik</h2><div class="stats pkstats">${S(fmt(x.hands), "Hände")}${S(fmt(x.won), "gewonnen")}${S(x.hands ? Math.round(x.won / x.hands * 100) + " %" : "–", "Siegquote")}${S((x.net > 0 ? "+" : x.net < 0 ? "−" : "") + fmt(Math.abs(x.net)), "Chips netto")}${S(fmt(x.bigPot), "größter Topf")}${S(x.best >= 0 ? CATS[x.best] : "–", "beste Hand")}</div><button class="btn wide" data-ok style="margin-top:12px">Schließen</button>`, { center: true })
       .querySelector("[data-ok]").onclick = () => modal.close(); };
@@ -97,10 +103,10 @@ export function pokerRules() {
 
 // ---------- Tisch ----------
 let G = null;                                                        // { h, root, bets, shown, fast, wake, fair, sel, raise, S: 3D-Szene oder null }
-export function stopPoker() { if (!G) return; const g = G; G = null; clearTimeout(g.timer); g.wake?.(null); g.S?.dispose(); g.late?.dispose(); g.S = g.late = null; }
+export function stopPoker() { if (!G) return; const g = G; G = null; clearTimeout(g.timer); g.wake?.(null); g.S?.dispose(); g.late?.dispose(); g.room?.dispose(); g.S = g.late = null; }
 const live = g => G === g;
 // Solange ein Fenster offen ist (Aufstehen?, Fairness, Reihenfolge), wartet der Tisch – sonst liefe dahinter schon die nächste Hand
-const hold = g => { let done; g.hold = new Promise(r => { done = r; }); g.S?.still(true); return () => { g.hold = null; g.S?.still(false); done(); }; };
+const hold = g => { let done; g.hold = new Promise(r => { done = r; }); g.room?.still(true); return () => { g.hold = null; g.room?.still(false); done(); }; };
 // Pause, die sich durch Antippen oder Verlassen sofort beenden lässt
 const pause = async (g, ms) => { if (!g.skip || g.skip !== g.h) await wait(g, ms); while (live(g) && g.hold) await g.hold; };
 const wait = (g, ms) => new Promise(res => { if (!live(g)) return res(); const end = () => { clearTimeout(g.timer); g.wake = null; res(); }; g.wake = end; g.timer = setTimeout(end, fx.pace(g.fast ? ms * .4 : ms)); });
@@ -111,12 +117,12 @@ const coins = n => `<span class="chip-ico"></span><b>${fmt(n)}</b>`;
 export function pokerTablePage() {
   const s = P.poker.seat; if (!s) return redirect("poker");
   topbar("none"); setFour(P.settings.fourColor);
-  const t = pokerTable(s.m), V = VARIANTS[s.variant];
-  const root = screen(`<div class="pk ${s.variant} at-${s.place}"><div class="pk-gl"></div><div class="pk-felt"></div>
+  const t = pokerTable(s.m), V = VARIANTS[s.variant], look = applyLook(lookNow(s));
+  const root = screen(`<div class="pk ${s.variant} at-${s.place} look-${look}"><div class="pk-room"></div><div class="pk-gl"></div><div class="pk-felt"></div>
     <div class="pk-top"><button class="icon-btn" data-menu aria-label="Pause und Optionen">${ICON.gear}</button>
-      <span class="pk-info"><b>${V.name}</b><small><span class="pk-at">${PLACES[s.place].name} · </span>${t.m ? `×${t.m}` : "Übung"} · Blinds ${fmt(t.sb)} / ${fmt(t.bb)}</small></span><span class="grow"></span>
+      <span class="pk-info">${s.story ? goalLine(s) : `<b>${V.name}</b><small><span class="pk-at">${PLACES[s.place].name} · </span>${t.m ? `×${t.m}` : "Übung"} · Blinds ${fmt(t.sb)} / ${fmt(t.bb)}</small>`}</span><span class="grow"></span>
       <button class="icon-btn" data-ranks aria-label="Reihenfolge der Hände">${ICON.book}</button></div>
-    <div class="pk-deck" aria-hidden="true">${BACK_SVG}</div><div class="pk-mid"><div class="pk-pot" aria-live="off"></div><div class="pk-board">${s.variant === "holdem" ? "<i></i>".repeat(5) : ""}</div><div class="pk-msg" aria-live="polite"></div></div>
+    <div class="pk-deck" aria-hidden="true">${pback(BACK_SVG)}</div><div class="pk-mid"><div class="pk-pot" aria-live="off"></div><div class="pk-board">${s.variant === "holdem" ? "<i></i>".repeat(5) : ""}</div><div class="pk-msg" aria-live="polite"></div></div>
     ${[1, 2, 3, 4].map(p => `<div class="pk-seat s${p}" data-p="${p}"><div class="pk-cards"></div><span class="avatar" data-foe="${p}" role="button" tabindex="0" aria-label="${esc(s.names[p])}">${gaunerSvg(s.names[p])}</span><span class="pk-plate"><b translate="no">${esc(s.names[p])}</b><span class="pk-stack"></span></span><span class="pk-act"></span><span class="pk-odds"></span></div>`).join("")}
     ${[0, 1, 2, 3, 4].map(p => `<div class="pk-bet b${p}" data-b="${p}"></div>`).join("")}<span class="pk-dealer" translate="no">D</span>
     <div class="pk-me" data-p="0"><span class="avatar ${frameCls()}">${myFace()}</span><span class="pk-plate"><b translate="no">${esc(P.name)}</b><span class="pk-stack"></span></span><span class="pk-act"></span><span class="pk-odds"></span></div>
@@ -133,37 +139,42 @@ export function pokerTablePage() {
 }
 
 // ---------- 3D-Tisch ----------
-// Erst die Szene, dann die Karten. Ist sie nach 7 s nicht da, geht es flach los und sie kommt zwischen zwei Händen dazu.
+// Erst der Raum und die Szene, dann die Karten. Ist die Szene nach 5 s nicht da, geht es mit HTML-Karten los und sie kommt zwischen zwei Händen dazu.
 async function enter(g) {
   const s = P.poker.seat; let p = null;
-  if (glWanted()) {
-    g.root.insertAdjacentHTML("beforeend", `<div class="pk-veil"><span class="avatar">${gaunerSvg(s.names[2])}</span><b>Tisch wird gedeckt …</b></div>`);
-    p = import("./pokerscene.js").then(m => m.createPoker(g.root.querySelector(".pk-gl"), { place: s.place, onLost: () => flat(g), onSlow: lsGet("fk:gl") === "1" ? null : () => flat(g), onResize: () => place3(g) }))
+  g.root.insertAdjacentHTML("beforeend", `<div class="pk-veil"><span class="avatar">${gaunerSvg(s.names[2])}</span><b>Tisch wird gedeckt …</b></div>`);
+  g.room = createRoom(g.root, s.place, { look: lookNow(s), moving: P.settings.ambient, onResize: () => place3(g) });
+  const room = await Promise.race([g.room.ready.then(() => true, e => { console.error("Poker", e); return false; }), new Promise(r => setTimeout(r, 6000))]); if (!live(g)) return;
+  if (room) { g.root.classList.add("room"); place3(g); }               // ohne Bild (offline, nie geladen): gezeichneter Filztisch
+  if (room && glWanted()) {
+    p = import("./pokerscene.js").then(m => m.createPoker(g.root.querySelector(".pk-gl"), { place: s.place, look: lookNow(s), onLost: () => flat(g), onSlow: lsGet("fk:gl") === "1" ? null : () => flat(g) }))
       .then(S => { if (!live(g)) S.dispose(); else if (g.gone) g.late = S; else use(g, S); }, e => console.error("Poker 3D", e));
-    await Promise.race([p, new Promise(r => setTimeout(r, 7000))]); g.gone = true;
-    const v = g.root.querySelector(".pk-veil"); if (v) { v.classList.add("off"); setTimeout(() => v.remove(), 350); }
+    await Promise.race([p, new Promise(r => setTimeout(r, 5000))]); g.gone = true;
   }
+  const v = g.root.querySelector(".pk-veil"); if (v) { v.classList.add("off"); setTimeout(() => v.remove(), 350); }
   if (live(g)) await loop(g);
 }
-function use(g, S) { g.S = S; g.late = null; const s = P.poker.seat; S.setUp(s.variant, pokerTable(s.m).sb); S.plain(!P.settings.ambient); g.root.classList.add("gl3"); place3(g); if (lsGet("fk:test") === "1") window.__pk3 = S; }
-// zu langsam: zurück zum flachen Tisch, mitten in der Hand ohne Verlust
-function flat(g) { if (!live(g) || !g.S) return; const S = g.S; g.S = null; S.dispose(true); g.root.classList.remove("gl3"); g.root.querySelectorAll("[style]").forEach(e => { if (e.matches(".pk-seat,.pk-bet,.pk-mid,.pk-msg,.pk-pot")) e.removeAttribute("style"); }); paint(g); }
-// HTML-Teile auf die Punkte der Szene legen (nur beim Aufbau und wenn sich die Fläche ändert)
+function use(g, S) { g.S = S; g.late = null; const s = P.poker.seat; S.setUp(s.variant, pokerTable(s.m).sb); g.root.classList.add("gl3"); if (lsGet("fk:test") === "1") window.__pk3 = S; }
+// zu langsam oder Grafikspeicher weg: Karten als HTML auf demselben Bild, mitten in der Hand ohne Verlust
+function flat(g) { if (!live(g) || !g.S) return; const S = g.S; g.S = null; S.dispose(true); g.root.classList.remove("gl3"); g.root.querySelector(".pk-hand.gone")?.classList.replace("gone", "shown"); repaint(g); }
+// HTML-Teile auf die Punkte des Tischs legen (nur beim Aufbau und wenn sich die Fläche ändert)
 function place3(g) {
-  const S = g.S; if (!S || !live(g)) return; const R = g.root, W = R.clientWidth, put = (el, q) => { el.style.left = q.x.toFixed(1) + "px"; el.style.top = q.y.toFixed(1) + "px"; };
-  for (let p = 1; p < 5; p++) { const q = S.at("seat", p), el = seatEl(g, p), av = el.querySelector(".avatar").offsetWidth, m = Math.max(av * .56, el.querySelector(".pk-plate").offsetWidth / 2 + 4); el.style.setProperty("--x", Math.min(W - m, Math.max(m, q.x)).toFixed(1) + "px"); el.style.setProperty("--y", Math.max(av * .62, q.y).toFixed(1) + "px"); }
-  for (let p = 0; p < 5; p++) put(R.querySelector(`[data-b="${p}"]`), S.at("bet", p));
-  put(R.querySelector(".pk-pot"), S.at("pot")); const m = R.querySelector(".pk-msg"), w = S.at("won"); put(m, S.at("msg")); m.style.setProperty("--wx", w.x.toFixed(1) + "px"); m.style.setProperty("--wy", w.y.toFixed(1) + "px");
+  const v = g.room?.view(); if (!v || !live(g) || !g.root.classList.contains("room")) return; const R = g.root, W = R.clientWidth, vr = P.poker.seat.variant, at = (k, p) => spot(v, k, p, vr), put = (el, q) => { el.style.left = q.x.toFixed(1) + "px"; el.style.top = q.y.toFixed(1) + "px"; };
+  for (let p = 1; p < 5; p++) { const q = at("seat", p), el = seatEl(g, p), av = el.querySelector(".avatar").offsetWidth, m = Math.max(av * .56, el.querySelector(".pk-plate").offsetWidth / 2 + 4); el.style.setProperty("--x", Math.min(W - m, Math.max(m, q.x)).toFixed(1) + "px"); el.style.setProperty("--y", Math.max(av * .62, q.y).toFixed(1) + "px"); }
+  for (let p = 0; p < 5; p++) put(R.querySelector(`[data-b="${p}"]`), at("bet", p));
+  put(R.querySelector(".pk-pot"), at("pot")); const m = R.querySelector(".pk-msg"), w = at("won"); put(m, at("msg")); m.style.setProperty("--wx", w.x.toFixed(1) + "px"); m.style.setProperty("--wy", w.y.toFixed(1) + "px");
+  // HTML-Karten (ohne 3D) so groß und so flach wie ihre Plätze auf dem Bild
+  const b = spot(v, "cards"), d = spot(v, "stack"); for (const [k, n] of [["--bw", b.w], ["--bg", b.gap], ["--dw", d.w]]) R.style.setProperty(k, n.toFixed(1) + "px"); R.style.setProperty("--bk", b.k.toFixed(3)); put(R.querySelector(".pk-board"), b); put(R.querySelector(".pk-deck"), d);
+  for (let p = 0; p < 5; p++) { const q = at("dealer", p); R.style.setProperty("--dx" + p, q.x.toFixed(1) + "px"); R.style.setProperty("--dy" + p, q.y.toFixed(1) + "px"); }
 }
 // Stand in die Szene übernehmen (am Ende von paint)
 function sync3(g, stacks, { open, hold, dealing, win, hots, still }) {
-  const S = g.S; if (!S) return; const h = g.h, inBets = g.bets.reduce((a, b) => a + b, 0);
+  const S = g.S, h = g.h; g.room?.mood(!!h && !win && !h.done && h.allin.some((x, p) => x && !h.folded[p])); if (!S) return; const inBets = g.bets.reduce((a, b) => a + b, 0);
   // Stapel und Ablage: gegeben sind h.at Karten; was niemand mehr hält und nicht offen liegt, ist abgelegt
   if (h) { const k = h.holes[0].length, hidden = h.board.length - g.shown, act = h.holes.filter((x, p) => !p || !h.folded[p]).length * k; S.stock(h.deck.length - h.at + hidden, Math.max(0, h.at - hidden - act - g.shown)); }
   S.piles(stacks, g.bets, h && !win ? Math.max(0, potOf(h) - inBets) : 0); S.dealer(h ? h.button : P.poker.seat.button);
   if (!dealing) for (let p = 1; p < 5; p++) S.hole(p, h?.holes[p] || null, { out: !!h?.folded[p], show: open[p], hot: win && open[p] ? (win.includes(p) ? bestFive([...h.holes[p], ...h.board]) : []) : open[p] && g.beat.has(p) ? [] : null });
   S.board(h ? h.board.slice(0, g.shown) : [], hots, still);
-  S.mood(h && !win && !h.done && h.allin.some((x, p) => x && !h.folded[p]) ? "allin" : null);
 }
 // Sprüche der Runde: selten, kurz und ohne Hinweis auf Karten (aus mit „Sprüche & Emojis“ in den Einstellungen)
 function talk(g, p, what, chance = .14) {
@@ -195,6 +206,7 @@ async function loop(g) {
   g.h = openHand(P);
   if (g.h) { for (const p of g.bets.keys()) g.bets[p] = g.h.bets[p]; g.shown = g.h.board.length; paint(g, { still: true }); }
   while (live(g)) {
+    if (!g.h && P.poker.seat.story) { const z = storyState(P.poker.seat); if (z.done || z.lost) { tellEnd(endStory(P, z.done)); save(); stopPoker(); return redirect("story"); } }
     if (!g.h) { if (P.poker.seat.stacks[0] <= 0) { paint(g); return broke(g); } if (!await deal(g)) return; }
     while (live(g) && !g.h.done) {
       const h = g.h, p = h.turn; let a;
@@ -212,7 +224,7 @@ async function loop(g) {
 }
 
 // Wo der Kartenstapel auf dem Bildschirm liegt (3D: Punkt der Szene, flach: das Bild neben den offenen Karten)
-function deckRect(g) { if (!g.S) return g.root.querySelector(".pk-deck").getBoundingClientRect(); const q = g.S.at("deck"), r = g.root.getBoundingClientRect(); return { left: r.left + q.x, top: r.top + q.y - 20, width: 0, height: 0 }; }
+function deckRect(g) { if (!g.S) return g.root.querySelector(".pk-deck").getBoundingClientRect(); const q = spot(g.room.view(), "deck"), r = g.root.getBoundingClientRect(); return { left: r.left + q.x, top: r.top + q.y - 20, width: 0, height: 0 }; }
 const fromDeck = (g, el) => { const a = deckRect(g), r = el.getBoundingClientRect(); return `translate(${a.left + a.width / 2 - r.left - r.width / 2}px, ${a.top + a.height / 2 - r.top - r.height / 2}px) scale(.5) rotate(-40deg)`; };
 async function deal(g) {
   const s = P.poker.seat;
@@ -225,7 +237,7 @@ async function deal(g) {
   const h = await dealHand(P, g.fair, P.settings.playerSeed || randomHex(8)); if (!live(g) || !h) return false;
   await Promise.all([swept, moved]); if (!live(g)) return false; g.old0 = h.holes[0].length;
   if (g.late) use(g, g.late);                                        // Szene war beim Start noch nicht fertig: jetzt, zwischen zwei Händen
-  g.h = h; save();
+  g.h = h; save(); if (s.story) set(g.root.querySelector(".pk-info"), goalLine(s));
   for (const p of g.bets.keys()) g.bets[p] = h.bets[p];
   paint(g, { dealing: true }); snd("pkdeal");
   // Karten kommen reihum vom Geber: nur eine kurze, gestaffelte Bewegung je Karte
@@ -239,14 +251,15 @@ async function deal(g) {
   if (!s.hi) { const p = [1, 2, 3, 4].find(p => P.poker.foes[s.names[p]]?.out) || 0, q = p || [1, 2, 3, 4].find(p => P.poker.foes[s.names[p]]?.by) || 0; s.hi = true; if (q) { g.saidAt = -1e9; talk(g, q, p ? "again" : "rob", 1); } }
   return true;
 }
-// Wer pleite ist (oder genug hat), steht auf; eine andere Figur setzt sich. Namen und Stapel sind schon getauscht.
+// Wer pleite ist, kauft nach oder steht auf (pokerseat.js); dann setzt sich eine andere Figur. Namen und Stapel sind schon getauscht.
 async function swapSeats(g, list) {
   if (!list.length) return; save();
-  await Promise.all(list.map(async ({ p, gone, next, rich }, i) => { const el = seatEl(g, p), av = el.querySelector(".avatar");
+  await Promise.all(list.map(async ({ p, gone, next, rich, again }, i) => { const el = seatEl(g, p), av = el.querySelector(".avatar");
     await wait2(i * 200); if (!live(g)) return;
+    if (again) { snd("pkchip", { p }); if (P.settings.chat !== false && Math.random() < .6) fx.bubble(quip(again, P.poker.seat.place, "rebuy"), fx.rectOf(av), "pkb", 1700); return wait2(350); }   // kauft sich neu ein
     if (P.settings.chat !== false) { fx.bubble(quip(gone, P.poker.seat.place, rich ? "rich" : "bye"), fx.rectOf(av), "pkb", 1700); await wait2(1100); if (!live(g)) return; }
     el.classList.add("swap"); await wait2(300); if (!live(g)) return;
-    av.innerHTML = gaunerSvg(next); av.setAttribute("aria-label", next); el.querySelector(".pk-plate b").textContent = next; if (g.S) place3(g);
+    av.innerHTML = gaunerSvg(next); av.setAttribute("aria-label", next); el.querySelector(".pk-plate b").textContent = next; place3(g);
     el.classList.remove("swap"); await wait2(250); }));
 }
 
@@ -305,7 +318,7 @@ function paint(g, { reveal = false, hold = false, dealing = false, actor = -1, w
     set(root.querySelector(`[data-b="${p}"]`), g.bets[p] ? coins(g.bets[p]) : "");
     if (p) { const open = (win || reveal && (!g.open || g.open.has(p))) && h?.result?.show && !out; opened[p] = !!open;
       const hot = win && open && win.includes(p) ? bestFive([...h.holes[p], ...h.board]) : null;
-      set(el.querySelector(".pk-cards"), h && !out ? h.holes[p].map(c => `<span class="${open ? "o" : ""}${hot ? hot.includes(c) ? " hot" : " dim" : ""}">${open ? pcard(c) : BACK_SVG}</span>`).join("") : "");
+      set(el.querySelector(".pk-cards"), h && !out ? h.holes[p].map(c => `<span class="${open ? "o" : ""}${hot ? hot.includes(c) ? " hot" : " dim" : ""}">${open ? pcard(c) : pback(BACK_SVG)}</span>`).join("") : "");
       el.classList.toggle("open", !!open); }
   }
   const mine = h?.holes[0] || [], canSel = !!h && !h.done && h.drawing && h.turn === 0 && !hold;
@@ -367,11 +380,11 @@ async function finish(g) {
   const winners = [...new Set(R.pots.flatMap(x => x.winners))], mine = h.holes[0], won = winners.includes(0);
   // „Ass im Ärmel“: gewinnst du beim Aufdecken mit einem eigenen Ass, kommt es zuletzt auf den Tisch
   const best = won && R.show ? bestFive([...mine, ...h.board]) : null, ace = best ? mine.find(c => c >= 48 && best.includes(c)) ?? null : null;
-  const S = g.S, mineOn = R.show && !h.folded[0], bb = h.bb; let shown = null;
+  const S = g.S, mineOn = R.show && !h.folded[0], bb = h.bb; let shown = null; g.rush = false;   // frühere Tipps auf den Tisch zählen hier nicht mehr
   // Aufdecken der Reihe nach: zuerst, wer zuletzt gesetzt hat, dann reihum, du am Schluss. Wer schon geschlagen ist, wird dunkel. Erst
   // danach wandert der Topf. Nur wenn es spannend ist (du bist dabei oder viel im Topf) und die Hände nicht ohnehin schon offen liegen.
   if (R.show && !g.odds && (mineOn || potOf(h) >= bb * 20)) {
-    const from = h.aggressor >= 0 && !h.folded[h.aggressor] ? h.aggressor : (h.button + 1) % h.n, seq = [...Array(h.n).keys()].map(i => (from + i) % h.n).filter(p => p && !h.folded[p]); let top = -1; g.open = new Set(); g.rush = false;
+    const from = h.aggressor >= 0 && !h.folded[h.aggressor] ? h.aggressor : (h.button + 1) % h.n, seq = [...Array(h.n).keys()].map(i => (from + i) % h.n).filter(p => p && !h.folded[p]); let top = -1; g.open = new Set();
     for (const p of seq) { const v = R.values[p]; g.open.add(p); for (const q of g.open) if (R.values[q] < Math.max(top, v)) g.beat.add(q); top = Math.max(top, v); snd("pkflip"); paint(g, { reveal: true, hold: true }); if (!g.rush) await pause(g, 620); if (!live(g)) return; }
   } else if (g.odds) paint(g, { reveal: true, hold: true });
   if (mineOn) { shown = table(g, { ace }); if (!g.rush) await Promise.race([shown, new Promise(r => setTimeout(r, 1900))]); if (!live(g)) return; }
@@ -386,14 +399,14 @@ async function finish(g) {
   snd(winners.includes(0) ? "pkwin" : "pkchip");
   if (ace != null && mineOn) aceLine(g, h);
   for (let p = 1; p < h.n; p++) { const av = seatEl(g, p).querySelector(".avatar"); if (winners.includes(p)) fx.react(av, "joy"); else if (R.show && !h.folded[p] && -R.delta[p] >= bb * 20) fx.react(av, "ouch"); }
-  const rival = winners.find(p => p) ?? [1, 2, 3, 4].find(p => !h.folded[p]) ?? 1 + Math.floor(Math.random() * 4);
-  if (!won) talk(g, rival, "win", .35); else if (ace == null) talk(g, rival, "lose", R.show ? .35 : .12);
+  const rival = winners.find(p => p) ?? [1, 2, 3, 4].find(p => !h.folded[p]) ?? [1, 2, 3, 4].sort((a, b) => h.put[b] - h.put[a])[0];   // sonst: wer am meisten im Topf hatte
+  if (!won) talk(g, rival, "win", .35); else if (ace == null && R.show && !h.folded[rival]) talk(g, rival, "lose", .35);
   if (winners.includes(0) && s.m && R.delta[0] >= pokerTable(s.m).bb * 20) fx.confetti({ n: 60, chips: true });
   g.fast = false;
   // ohne Aufdecken gewonnen: zeigen, womit (oder womit nicht)
   const tease = won && !R.show && !h.folded[0];
   set(g.root.querySelector(".pk-bar"), `${tease ? `<button class="btn ghost" data-show>Karten zeigen</button>` : ""}<button class="btn gold" data-next>Nächste Hand</button>`);
-  if (tease) g.root.querySelector("[data-show]").onclick = e => { e.currentTarget.remove(); const a = mine.find(c => c >= 48) ?? null; table(g, { ace: a }).then(() => { if (a != null) aceLine(g, h); }); if (a == null) { talk(g, rival, "show", 1); for (let p = 1; p < h.n; p++) if (h.put[p] >= bb * 3) fx.react(seatEl(g, p).querySelector(".avatar"), "ouch"); } g.more = true; };
+  if (tease) g.root.querySelector("[data-show]").onclick = e => { e.currentTarget.remove(); const a = mine.find(c => c >= 48) ?? null; table(g, { ace: a }).then(() => { if (a != null) aceLine(g, h); }); if (a == null) { const q = showStrength(mine, h.board.slice(0, g.shown)); talk(g, rival, q > .62 ? "strong" : q < .46 ? "bluff" : "soso", 1); for (let p = 1; p < h.n; p++) if (q < .46 && h.put[p] >= bb * 3) fx.react(seatEl(g, p).querySelector(".avatar"), "ouch"); } g.more = true; };
   g.root.querySelector("[data-next]").onclick = () => g.wake?.();
   g.more = false; await pause(g, h.folded[0] ? R.show ? 2400 : 1400 : R.show ? 4200 : tease ? 3400 : 2000);
   if (g.more && live(g)) { g.more = false; await pause(g, 2600); }
@@ -413,11 +426,13 @@ function clearTable(g, keep) { g.h = null; if (!keep) g.S?.clear(); g.root.query
 // Stapel leer: nachkaufen, erst Schulden zahlen, beim Kredithai leihen oder aufstehen – je nachdem, was gerade geht. Das Fenster bleibt, bis
 // wirklich wieder Chips am Tisch liegen.
 function broke(g) {
-  const s = P.poker.seat, t = pokerTable(s.m), w = P.wallet, debt = debtBlocks(w, t), can = !t.m || canEnter(w, t), pay = Math.min(w.debt || 0, w.chips), loan = !can && !debt && loanOpen(w) && t.m <= LOAN.maxM && w.chips + LOAN.amount >= t.entry;   // nur, wenn es damit für diesen Tisch reicht
+  if (P.poker.seat.story) { const sh = modal.open(`<h2>Zweite Chance</h2><p>Dein Stapel ist leer. Einen neuen bekommst du noch, er kostet dich aber einen Stern.</p><div class="row two"><button class="btn ghost" data-up>Aufgeben</button><button class="btn gold" data-re>Neuer Stapel</button></div>`, { center: true, dismiss: false });
+    sh.querySelector("[data-up]").onclick = () => { modal.close(); leave(() => redirect("story")); }; sh.querySelector("[data-re]").onclick = () => { if (!rebuy(P)) return; modal.close(); save(); snd("pkchip"); loop(g).catch(e => console.error("Poker", e)); }; return; }
+  const s = P.poker.seat, t = pokerTable(s.m), w = P.wallet, debt = debtBlocks(w, t), can = !t.m || canEnter(w, t), pay = payable(w), loan = !can && loanOpen(w) && t.m <= LOAN.maxM && w.chips + LOAN.amount >= t.entry;   // nur, wenn es damit für diesen Tisch reicht
   const text = can ? t.m ? `Für ${fmt(t.entry)} Chips kaufst du dich wieder ein. Dein Guthaben: ${fmt(w.chips)} Chips.` : "Am Übungstisch bekommst du gratis einen neuen Stapel."
-    : debt ? `Erst den Kredithai bezahlen – bis dahin nur Tische bis ×${LOAN.maxM}. Du schuldest ihm ${fmt(w.debt)} Chips, dein Guthaben: ${fmt(w.chips)} Chips.`
+    : debt && !loan ? `Erst den Kredithai bezahlen – bis dahin nur Tische bis ×${LOAN.maxM}. Du schuldest ihm ${fmt(w.debt)} Chips, dein Guthaben: ${fmt(w.chips)} Chips.`
     : loan ? `Nichts mehr da? Der Kredithai leiht dir ${fmt(LOAN.amount)} Chips und will ${fmt(LOAN.owe)} zurück.` : `Für diesen Tisch brauchst du ${fmt(t.entry)} Chips. Dein Guthaben: ${fmt(w.chips)} Chips.`;
-  const main = can ? `<button class="btn gold" data-re>${t.m ? "Nachkaufen" : "Neuer Stapel"}</button>` : debt && pay ? `<button class="btn gold" data-pay>${fmt(pay)} Chips zurückzahlen</button>` : loan ? `<button class="btn gold" data-loan>${fmt(LOAN.amount)} Chips leihen</button>` : "";
+  const main = can ? `<button class="btn gold" data-re>${t.m ? "Nachkaufen" : "Neuer Stapel"}</button>` : debt && pay && !loan ? `<button class="btn gold" data-pay>${fmt(pay)} Chips zurückzahlen</button>` : loan ? `<button class="btn gold" data-loan>${fmt(LOAN.amount)} Chips leihen</button>` : "";
   const sh = modal.open(`<h2>Dein Stapel ist leer</h2><div class="pk-shark" hidden></div><p>${text}</p><div class="row two"><button class="btn gold" data-up>Aufstehen</button>${main}</div>`, { center: true, dismiss: false });
   if (loan || debt) import("./kasse.js").then(m => { const b = sh.querySelector(".pk-shark"); b.innerHTML = m.sharkSvg(); b.hidden = false; });
   const act = (k, f) => sh.querySelector(`[data-${k}]`)?.addEventListener("click", f), again = () => { save(); snd("pkchip"); broke(g); };
@@ -430,20 +445,20 @@ function broke(g) {
 // ---------- Pause ----------
 // Gegen Bots wartet der Tisch, so lange du willst: Er ist samt laufender Hand gespeichert. „Später weiter“ geht ins Menü, der Platz bleibt.
 function pauseMenu(g) {
-  const s = P.poker.seat, t = pokerTable(s.m), stack = g.h && !g.h.done ? g.h.stacks[0] : s.stacks[0], net = stack + (g.h && !g.h.done ? g.h.put[0] : 0) - s.bought;
-  const sh = modal.open(`<h2>Pause</h2><p class="hint-s">${PLACES[s.place].name} · ${VARIANTS[s.variant].name} · ${stakeText(t)} · Hand ${Math.max(1, s.no)} · <b class="${net > 0 ? "pos" : net < 0 ? "neg" : ""}">${net > 0 ? "+" : net < 0 ? "−" : "±"}${fmt(Math.abs(net))}</b></p>
-    <div class="ig">${optsHtml("poker")}<div class="ig-go"><button class="btn gold wide" data-n>Weiterspielen</button>
+  const s = P.poker.seat, hub = s.story ? "story" : "poker", t = pokerTable(s.m), stack = g.h && !g.h.done ? g.h.stacks[0] : s.stacks[0], net = stack + (g.h && !g.h.done ? g.h.put[0] : 0) - s.bought;
+  const sh = modal.open(`<h2>Pause</h2><p class="hint-s">${PLACES[s.place].name} · ${VARIANTS[s.variant].name} · ${s.story ? "Story" : stakeText(t)} · Hand ${Math.max(1, s.no)} · <b class="${net > 0 ? "pos" : net < 0 ? "neg" : ""}">${net > 0 ? "+" : net < 0 ? "−" : "±"}${fmt(Math.abs(net))}</b></p>
+    <div class="ig">${optsHtml("poker")}<div class="ig-go">${s.look ? "" : `<button class="og-sw" data-oglook><span>Optik</span><b class="og-val">${LOOKS[lookNow(s)].name} ›</b></button>`}<button class="btn gold wide" data-n>Weiterspielen</button>
       <button class="btn ghost wide" data-later>Später weiter<small>Tisch, Stapel und Hand bleiben gespeichert</small></button>
       <div class="row two"><button class="btn ghost" data-fair>Fairness</button><button class="btn red" data-leave>Aufstehen</button></div></div></div>`, { center: true, cls: "ingame", onclose: hold(g) });
-  bindOpts(sh, k => { if (k === "ambient") g.S?.plain(!P.settings.ambient); if (k === "fourColor") { setFour(P.settings.fourColor); repaint(g); } });
+  bindOpts(sh, k => { if (k === "ambient") g.room?.plain(!P.settings.ambient); if (k === "fourColor") { setFour(P.settings.fourColor); repaint(g); } if (k === "look") { modal.close(); lookSheet(() => pokerTablePage(), { onclose: hold(g) }); } });
   sh.querySelector("[data-n]").onclick = () => modal.close();
-  sh.querySelector("[data-later]").onclick = () => { modal.close(); stopPoker(); save(); redirect("poker"); };
+  sh.querySelector("[data-later]").onclick = () => { modal.close(); stopPoker(); save(); redirect(hub); };
   sh.querySelector("[data-fair]").onclick = () => { modal.close(); fairSheet(g); };
-  sh.querySelector("[data-leave]").onclick = () => { modal.close(); leave(() => redirect("poker")); };
+  sh.querySelector("[data-leave]").onclick = () => { modal.close(); leave(() => redirect(hub)); };
 }
 // Kartenfarben gewechselt: Karten auf dem Tisch neu zeichnen, ohne den Zug anzufassen
 function repaint(g) {
-  const h = g.h; if (!h) return; g.S?.recolor();
+  const h = g.h; if (!h) return; g.S?.recolor(); g.root.querySelectorAll(".pk-cards").forEach(e => { e._h = null; });
   g.root.querySelectorAll(".pk-hand [data-c]").forEach(b => { b.innerHTML = pcard(+b.dataset.c); }); g.root.querySelector(".pk-hand")._h = null;
   g.root.querySelectorAll(".pk-board > i").forEach(e => { if (e._c != null) e.innerHTML = pcard(e._c); });
 }

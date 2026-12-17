@@ -1,5 +1,5 @@
 // Kasse: was du hast, welchen Rang das gibt, und der Kredithai für den Fall, dass nichts mehr da ist.
-import { LOAN, loanOpen, takeLoan, payDebt, rankOf, RANKS } from "../engine/economy.js";
+import { LOAN, loanOpen, takeLoan, payDebt, payable, rankOf, RANKS } from "../engine/economy.js";
 import { P, fmt, save } from "./shell.js";
 import { tableOf } from "./app.js";
 import { play as snd } from "./sound.js";
@@ -13,9 +13,9 @@ const SHARK = `<svg class="ka-shark" viewBox="0 0 64 64" aria-hidden="true"><cir
 export const sharkSvg = () => SHARK;
 
 export function kasse(redraw) {
-  const w = P.wallet, r = rankOf(w), lo = r.i ? RANKS[r.i][0] : 0, pct = r.next ? Math.max(0, Math.min(100, (r.worth - lo) / (r.next[0] - lo) * 100)) : 100, pay = Math.min(w.debt || 0, w.chips);
-  const loan = w.debt ? `<p>Du schuldest ihm noch <b>${fmt(w.debt)} Chips</b>. Von jedem Gewinn behält er ein Viertel. Bis alles bezahlt ist: kein Shop und keine Tische über ×${LOAN.maxM}.</p>${pay ? `<button class="btn gold wide" data-pay>${fmt(pay)} Chips zurückzahlen</button>` : ""}`
-    : loanOpen(w) ? `<p>Nichts mehr da? Er leiht dir ${fmt(LOAN.amount)} Chips und will <b>${fmt(LOAN.owe)}</b> zurück: ein Viertel von jedem Gewinn. Bis dahin gibt es keinen Shop und keine Tische über ×${LOAN.maxM}.</p><button class="btn gold wide" data-loan>${fmt(LOAN.amount)} Chips leihen</button>`
+  const w = P.wallet, r = rankOf(w), lo = r.i ? RANKS[r.i][0] : 0, pct = r.next ? Math.max(0, Math.min(100, (r.worth - lo) / (r.next[0] - lo) * 100)) : 100, pay = payable(w), lend = `<button class="btn gold wide" data-loan>${fmt(LOAN.amount)} Chips leihen</button>`;
+  const loan = w.debt ? `<p>Du schuldest ihm noch <b>${fmt(w.debt)} Chips</b>. Von jedem Gewinn behält er ein Viertel. Bis alles bezahlt ist: kein Shop und keine Tische über ×${LOAN.maxM}.</p>${pay ? `<button class="btn gold wide" data-pay>${fmt(pay)} Chips zurückzahlen</button>` : ""}${loanOpen(w) ? `<p>Nichts mehr da? Er leiht dir noch einmal ${fmt(LOAN.amount)} Chips. Dann schuldest du ihm ${fmt(w.debt + LOAN.owe)}.</p>${lend}` : ""}`
+    : loanOpen(w) ? `<p>Nichts mehr da? Er leiht dir ${fmt(LOAN.amount)} Chips und will <b>${fmt(LOAN.owe)}</b> zurück: ein Viertel von jedem Gewinn. Bis dahin gibt es keinen Shop und keine Tische über ×${LOAN.maxM}.</p>${lend}`
     : `<p>Er hilft erst, wenn du unter ${LOAN.below} Chips hast – und nicht umsonst.</p>`;
   const sh = modal.open(`<h2>Kasse</h2><div class="ka"><div>
     <div class="ka-rank"><small>Dein Rang</small><b>${r.name}</b><div class="bar"><i style="width:${pct.toFixed(0)}%"></i></div><small>${r.next ? `noch ${fmt(r.next[0] - r.worth)} Chips bis ${r.next[1]}` : "höher geht es nicht"}</small></div>

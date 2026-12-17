@@ -125,8 +125,8 @@ export const NAMES = [...ALL.keys()];
 
 // Sprüche: was passiert ist → was jemand dazu sagt. Jede Figur hat eigene (engine/pokercast.js), dazu die des Ortes und allgemeine.
 // Nie ein Hinweis auf die eigenen Karten.
-const ANY = { allin: ["Alles rein.", "Jetzt oder nie!", "Mir egal, alles."], lose: ["Das gibt’s doch nicht.", "Pech. Nur Pech.", "Noch eine Hand!"], win: ["Danke schön.", "Her damit!", "War mir ein Vergnügen."], ace: ["Woher kommt DAS denn?!", "Ärmel hoch, Freundchen!", "Das Ass war doch eben noch …"], show: ["Frech.", "Geblufft?!", "Sehr witzig."],
-  again: ["Du schon wieder."], rob: ["Na, noch was übrig?"], rich: ["Ich gehe, solange ich vorn liege."], loud: ["Dir glaub ich kein Wort mehr.", "Schon wieder alles? Na dann.", "So oft kann keiner was haben."] };
+const ANY = { allin: ["Alles rein.", "Jetzt oder nie!", "Mir egal, alles."], lose: ["Das gibt’s doch nicht.", "Pech. Nur Pech.", "Noch eine Hand!"], win: ["Danke schön.", "Her damit!", "War mir ein Vergnügen."], ace: ["Woher kommt DAS denn?!", "Ärmel hoch, Freundchen!", "Das Ass war doch eben noch …"], bluff: ["Frech.", "Geblufft?!", "Sehr witzig."], strong: ["Gut, dass ich raus bin.", "Dachte ich mir.", "Die hätte ich auch gespielt."], soso: ["Na ja. Hat gereicht.", "Das war knapp gedacht.", "Aha. So einer bist du."],
+  again: ["Du schon wieder."], rob: ["Na, noch was übrig?"], rebuy: ["Noch mal von vorn.", "Ich hab noch was im Stiefel.", "So leicht werdet ihr mich nicht los."], rich: ["Ich gehe, solange ich vorn liege."], loud: ["Dir glaub ich kein Wort mehr.", "Schon wieder so viel? Na dann.", "So oft kann keiner was haben."] };
 const SAY = {
   hof: { raise: ["Na, Schiss?", "Leg noch was drauf.", "Wird kalt hier."], fold: ["Ohne mich.", "Ich war nie hier."], win: ["Reicht für ’ne Wurst."] },
   keller: { raise: ["Der Keller merkt sich alles.", "Nicht so laut.", "Das kostet extra."], fold: ["Nicht mein Abend.", "Ich zähl nur das Geld."], win: ["Geht aufs Haus. Auf meins."] },
