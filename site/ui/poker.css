@@ -168,6 +168,8 @@
 .pk.gl3 .pk-seat.open { z-index: 3; } .pk.gl3 .pk-act:has(.val) { top: calc(var(--av) * -.5); left: 0; right: auto; transform: translate(-50%, -62%); }
 .pk.gl3 .s1 .pk-act:has(.val) { left: -3.1em; transform: translate(0, -62%); } .pk.gl3 .s4 .pk-act:has(.val) { left: auto; right: -3.1em; transform: translate(0, -62%); }
 .pk.room .pk-info { padding: 3px 11px 4px; border-radius: 12px; background: rgba(14,8,4,.62); } .pk:has(.pk-hand.gone) .pk-val { bottom: calc(var(--u) * 1.6 + env(safe-area-inset-bottom, 0px)); }
+/* Hochkant liegt unten die volle Knopfleiste: das Schild bleibt darüber neben dem eigenen Avatar statt den Knopf „Nächste Hand“ zu verdecken */
+@media (orientation: portrait) { .pk:has(.pk-hand.gone) .pk-val { bottom: calc(100px + env(safe-area-inset-bottom, 0px)); } }
 .pk-hand { transition: transform .25s, opacity .2s; } .pk-hand.gone { opacity: 0; transform: translateY(-40%) scale(.8); pointer-events: none; } .pk-hand.shown { transform: translateY(-14%) scale(1.06); } .pk:has(.pk-hand.shown) .pk-val { margin-bottom: calc(var(--pw) * .42); }
 .pk-veil { position: absolute; inset: 0; z-index: 9; display: grid; place-content: center; justify-items: center; gap: 12px; background: #120a06; transition: opacity .3s; } .pk-veil.off { opacity: 0; pointer-events: none; } .pk-veil .avatar { width: 92px; height: 92px; border-radius: 50%; overflow: hidden; border: 3px solid #f2dfbe; } .pk-veil b { font-size: 16px; color: #ffe2a0; }
 /* ohne 3D: Farben des Ortes */
@@ -249,3 +251,6 @@
 .st-box p { color: inherit; } .stmap .place b { hyphens: manual; } .stmap .st-ace span { position: static; display: block; padding: 0; background: none; }
 @media (orientation: landscape) and (max-width: 700px) { .stmap .place b { font-size: 10.5px; } .stmap .place span { padding: 20px 5px 6px; } .stmap .st-ace { width: 24px; } }
 #modal.center .sheet.looks { width: min(820px, 94vw); max-width: none; } @media (orientation: portrait) { .lk-grid { grid-template-columns: 1fr 1fr; } .lk:last-child { grid-column: 1 / 3; aspect-ratio: 16 / 7; } }
+
+/* Eigene Karten im Licht des Raums (Foto): leicht in der Farbe der Tischbeleuchtung */
+.pk.room .pk-hand .pc { position: relative; } .pk.room .pk-hand .pc::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--tone, transparent); mix-blend-mode: multiply; pointer-events: none; }

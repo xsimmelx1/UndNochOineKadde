@@ -7,6 +7,7 @@ from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from post import blur
 from film import T, TAU, PART, FIRE, N1, N2, factors, project, small
+from feuer import Feuer
 # Bildrate, Stärke des Lichtflackerns, Stärke der Flammenbewegung, Funken
 LOOK = { "foto": (20, 1, .34, True), "spiel": (20, .9, .34, True), "comic": (8, .7, .55, False), "trick": (8, .6, .55, False), "strich": (6, 0, .6, False) }
 BOX = { "keller-quer": [(.168, .425, .030, .058)] }                      # weitere Flammen als Anteile des Bildes: Mitte, Unterkante, halbe Breite, Höhe
@@ -48,15 +49,22 @@ def main(d, name, look, src, out):
     fl = [(cx * w, y0 * h, hw * w, ht * h) for cx, y0, hw, ht in BOX.get(name, [])]
     if place in FIRE: c, hw, ht = FIRE[place]; x0, y0, _ = project(fmt, c, w, h); x1, _, _ = project(fmt, [c[0] + hw, c[1], c[2]], w, h); _, y1, _ = project(fmt, [c[0], c[1] + ht, c[2]], w, h); fl.append((x0, y0, abs(x1 - x0), y0 - y1))
     fl = [f for f in fl if -f[2] < f[0] < w + f[2] and f[1] > 8 and f[3] > 8]
+    # FEUER=<Clip>: echtes Feuer aus einem animierten Clip desselben Bilds statt verschobener Bildpunkte und gemalter Funken
+    fe = None
+    if os.environ.get("FEUER") and fl:
+        full = np.asarray(im.resize((w, h), Image.LANCZOS)).astype(np.float32) / 255; fe = Feuer(os.environ["FEUER"], full, fl[-1], T); print("Feuer-Clip ausgerichtet, Abweichung", round(fe.err, 4), flush=True)
     fm = [flame(a, *f, look) for f in fl]; y = np.linspace(0, 1, ph); m = np.clip((.97 - y) / .2, 0, 1); m = (m * m * (3 - 2 * m))[:, None, None].astype(np.float32)
     col = np.clip((a[..., 0] - a[..., 2] - .35) * 4, 0, 1)[..., None]                                # Strich: nur die orangen Linien glimmen
     p = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{ph}", "-r", str(fps), "-i", "-", "-an", "-c:v", "libx264", "-profile:v", "main", "-preset", "veryslow", "-crf", "26", "-tune", "animation", "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv", "-vf", "scale=out_color_matrix=bt709:out_range=tv", "-bsf:v", "h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag=0", "-movflags", "+faststart", dst + ".mp4"], stdin=subprocess.PIPE)
     for i in range(T * fps):
         t = i / fps; x = a.copy()
-        for f, k in zip(fl, fm): sway(x, *f, t, amp, k)
+        for j, (f, k) in enumerate(zip(fl, fm)):
+            # Im Foto glimmt hinter Ofengittern (BOX) nur Glut: kein Verschieben, sonst wabern die Gitterstäbe – nur das Licht flackert
+            if not (fe and j == len(fl) - 1) and not (look == "foto" and j < len(BOX.get(name, []))): sway(x, *f, t, amp, k)
         if flick: r = (light(g, t, None) + .02) / L0; r = np.clip(1 + (r - 1) * flick, .25, 1.8) ** (1 / 2.2); x = x * np.stack([np.asarray(Image.fromarray(r[..., k].astype(np.float32)).resize((w, ph), Image.BICUBIC)) for k in range(3)], -1)
         else: x = x * (1 - col * (.16 + .16 * np.sin(TAU * (9 * t / T)) * np.sin(TAU * (4 * t / T) + 1)))
-        if spk and place in FIRE and fl: sparks(x, *fl[-1], t)
+        if fe: fe.apply(x, t)
+        elif spk and place in FIRE and fl: sparks(x, *fl[-1], t)
         p.stdin.write((np.clip(a + (x - a) * m, 0, 1) * 255 + .5).astype(np.uint8).tobytes())
     p.stdin.close(); p.wait(); print(name, look, os.path.getsize(dst + ".webp") // 1024, "KB Bild,", os.path.getsize(dst + ".mp4") // 1024, "KB Video", flush=True)
 if __name__ == "__main__": main(*sys.argv[1:6])

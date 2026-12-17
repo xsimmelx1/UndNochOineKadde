@@ -33,7 +33,7 @@ export function spot(v, kind, p, variant) {
   if (kind === "stack") { const [x, z, s] = lay.deck, l = at(x - .32 * s, .2, z), r = at(x + .32 * s, .2, z); return { x: (l.x + r.x) / 2, y: l.y, w: r.x - l.x }; }
   return at(lay.deck[0], .25, lay.deck[1]);
 }
-export const dealerAt = (lay, p) => p ? seatAt(lay, p, .56, lay.ang[p] < 0 ? 15 : -15) : [lay.me.bet[0] - 1.25, lay.me.bet[1] + .1];
+export const dealerAt = (lay, p) => p ? side(lay, p) && lay === LAY.quer ? seatAt(lay, p, .5, lay.ang[p] < 0 ? -15 : 15) : seatAt(lay, p, side(lay, p) ? .56 : .44, lay.ang[p] < 0 ? 15 : -15) : [lay.me.bet[0] - 1.25, lay.me.bet[1] + .1];
 // Wo welcher Chiphaufen liegt: "s0…4" Stapel, "b0…4" Einsatz, "pot"
 export function pileAt(lay, key, variant) {
   const p = +key[1]; if (key === "pot") return variant === "draw" ? [0, -.6] : lay.pot; if (p === 0) return key[0] === "b" ? lay.me.bet : lay.me.stack;

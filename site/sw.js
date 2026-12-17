@@ -2,7 +2,7 @@
 // Fassung (fk-version) wie dieser Speicher, kommen alle übrigen Dateien sofort aus dem Speicher – sonst aus dem Netz. So kommen
 // Updates weiter sofort an, ohne bei jedem Start über 50 Dateien einzeln nachzufragen. Ohne Verbindung: alles aus dem Speicher.
 // Beim Installieren wird alles frisch vom Server geholt (nicht aus dem HTTP-Cache), damit kein alter Stand eingefroren wird.
-const V = "fk-0.47.0";
+const V = "fk-0.48.0";
 const FACES = "fk-faces-2";                    // gespeicherte Kartenbilder (wie in ui/scene3d.js)
 // three.js liegt in einem eigenen Cache, der nur mit einer neuen three.js-Version wechselt – sonst lüde jedes
 // App-Update die Bibliothek neu. Neue three.js-Version → Namen ändern.
@@ -10,9 +10,9 @@ const FACES = "fk-faces-2";                    // gespeicherte Kartenbilder (wie
 const THREE_C = "fk-three-r187-min";
 const THREE_FILES = ["vendor/three/three.min.js", "vendor/three/LICENSE.txt"];
 // Pokerräume: große Bilder, ebenfalls in einem eigenen Cache. Neue Bilder → Namen ändern. Videoschleifen und die übrigen Optiken kommen erst beim Spielen dazu.
-const RAUM_C = "fk-raum-1";
+const RAUM_C = "fk-raum-2";
 const RAUM_FILES = ["hof", "keller", "casino"].flatMap(p => [`assets/poker/foto/${p}-quer.webp`, `assets/poker/foto/${p}-hoch.webp`, ...["foto", "comic", "spiel", "trick", "strich"].map(l => `assets/poker/${l}/${p}.webp`)]).concat("assets/poker/story.webp");
-const FILES = ["./", "index.html", "manifest.webmanifest", "ui/style.css", "ui/poker.css", "ui/app.js", "ui/shell.js", "ui/home.js", "ui/poker.js", "ui/pokerart.js", "ui/looks.js", "ui/story.js", "engine/story.js", "ui/gauner.js", "ui/ingame.js", "ui/kasse.js", "ui/pokerroom.js", "ui/pokerview.js", "ui/pokerscene.js", "ui/puzzles.js", "ui/meta.js", "ui/pages.js", "ui/settings.js", "ui/table.js", "ui/tableview.js", "ui/tablegl.js", "ui/tablechat.js", "ui/tableanim.js", "ui/online.js", "ui/cardart.js", "ui/fx.js", "ui/sound.js", "ui/soundpacks.js", "ui/i18n.js", "ui/lang/en.js", "ui/recorder.js", "ui/store.js", "ui/modal.js", "ui/avatar.js", "ui/scene3d.js",
+const FILES = ["./", "index.html", "manifest.webmanifest", "ui/style.css", "ui/poker.css", "ui/app.js", "ui/shell.js", "ui/home.js", "ui/poker.js", "ui/pokerart.js", "ui/pokerprops.js", "ui/looks.js", "ui/story.js", "engine/story.js", "ui/gauner.js", "ui/ingame.js", "ui/kasse.js", "ui/pokerroom.js", "ui/pokerview.js", "ui/pokerscene.js", "ui/puzzles.js", "ui/meta.js", "ui/pages.js", "ui/settings.js", "ui/table.js", "ui/tableview.js", "ui/tablegl.js", "ui/tablechat.js", "ui/tableanim.js", "ui/online.js", "ui/cardart.js", "ui/fx.js", "ui/sound.js", "ui/soundpacks.js", "ui/i18n.js", "ui/lang/en.js", "ui/recorder.js", "ui/store.js", "ui/modal.js", "ui/avatar.js", "ui/scene3d.js",
   "engine/game.js", "engine/cards.js", "engine/rng.js", "engine/bots.js", "engine/modes.js", "engine/economy.js", "engine/progress.js", "engine/skill.js", "engine/daily.js", "engine/puzzle.js", "engine/quests.js", "engine/review.js", "engine/cosmetics.js", "engine/room.js", "engine/net.js", "engine/link.js", "engine/client.js", "engine/remote.js", "engine/result.js", "engine/poker.js", "engine/pokerbots.js", "engine/pokercast.js", "engine/pokerseat.js",
   "assets/fonts/fredoka-latin.woff2", "assets/fonts/fredoka-latin-ext.woff2", "assets/icon.svg", "assets/icon-192.png", "assets/icon-512.png", "assets/icon-maskable-512.png",
   "assets/LIZENZEN.txt", "assets/fonts/OFL.txt",

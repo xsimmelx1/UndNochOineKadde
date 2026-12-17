@@ -7,8 +7,9 @@ import { canvasTex, card2Geo, dropParked, edgeMat, onDropOther, faceCanvas, pain
 import { LAY, view, seatAt, side, pileAt, dealerAt as dealerSpot } from "./pokerview.js";
 import { BACK_SVG, BACK_KEY } from "./cardart.js";
 import { isFour, pback, pcard } from "./pokerart.js";
+import { buildProps } from "./pokerprops.js";
 
-const KX = .64 / .6, TILT = .34;                                       // Kartenbreite (64:90 statt 2:3); offene Karten zum Betrachter geneigt
+const KX = .64 / .6;                                                   // Kartenbreite (64:90 statt 2:3)
 const coarse = () => !!window.matchMedia?.("(pointer: coarse)").matches;
 const CHIP_R = .2, CHIP_H = .062, VALUES = [1, 5, 25, 100, 500, 1000, 5000], COL_H = 10;
 // Chips je Ort: feste Werte in den üblichen Farben (1 weiß, 5 rot, 25 grün, 100 schwarz, 500 lila, ab 1000 gold). Im Hinterhof sind sie
@@ -132,24 +133,29 @@ async function make(host, { place = "keller", look = "foto", onSlow = null, onRe
   const shade = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), shMat, SH); shade.frustumCulled = false; shade.renderOrder = -2; scene.add(shade); const shC = new THREE.Color(1, 1, 1), shE = new THREE.Euler(), shQ = new THREE.Quaternion(), shP = V(), shS = V(); for (let i = 0; i < SH; i++) shade.setColorAt(i, shC);
   let shN = 0; const blob = (x, z, w, d, a, yaw = 0, y = .004) => { if (shN >= SH || a < .02 || Z.out) return; if (toon) { a = a < .3 ? a * 2.4 : .72; x += .07; z += .07; } shade.setMatrixAt(shN, m4.compose(shP.set(x, y, z), shQ.setFromEuler(shE.set(0, yaw, 0)), shS.set(w, 1, d))); shC.r = shC.g = shC.b = a; shade.setColorAt(shN++, shC); };
 
+  // Dinge auf dem Tisch: hinten am Rand, mit eigenem Schatten
+  const props = buildProps({ place, look, toon, Z, paint, tex: c => canvasTex(c, renderer) }); scene.add(props.group);
+
   // gezeichnete Plätze der fünf offenen Karten
   const slotsM = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ transparent: true, opacity: .5, depthWrite: false, toneMapped: false, map: canvasTex(paint(1024, 256, (g, w, h) => { g.strokeStyle = "rgba(255,236,190,.8)"; g.lineWidth = 4; for (let i = 0; i < 5; i++) { g.beginPath(); g.roundRect(w * (i + .5) / 5 - 80, 14, 160, h - 28, 16); g.stroke(); } }), renderer) })); slotsM.rotation.x = -Math.PI / 2; slotsM.position.y = .006; slotsM.renderOrder = -3; scene.add(slotsM);
 
   // ---------- Karten ----------
   const backT = canvasTex(await faceCanvas(pback(BACK_SVG)), renderer); upload(backT, renderer);
   const faces = new Map(); const faceTex = c0 => { const c = isFour() ? c0 + 52 : c0; if (!faces.has(c)) { const p = faceCanvas(pcard(c0).replace("<svg ", `<svg preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg" `).replace(/ xmlns="[^"]*"(?=[^>]* xmlns=)/, ""), 256, 360).then(cv => { const t = canvasTex(cv, renderer); upload(t, renderer); return t; }); faces.set(c, p); p.catch(() => faces.delete(c)); } return faces.get(c); };
-  const matOf = map => mat(map, .7, { alphaTest: .5 }), backMat = matOf(backT), LIT = toon ? 1 : .74, DIM = toon ? Z.dim : .2, edgeM = toon ? new THREE.MeshBasicMaterial({ color: Z.edge, toneMapped: false }) : edgeMat;
+  // Licht des Raumbilds auf dem Papier: Karten nehmen Farbe und Helligkeit der Platte an, statt neutral weiß darüber zu schweben
+  let tint = [1, 1, 1]; const lit = (m, k) => m.color.setRGB(k * tint[0], k * tint[1], k * tint[2]);
+  const matOf = map => mat(map, .7, { alphaTest: .5 }), backMat = matOf(backT), LIT = toon ? 1 : look === "foto" ? .64 : .74, DIM = toon ? Z.dim : .2, edgeM = toon ? new THREE.MeshBasicMaterial({ color: Z.edge, toneMapped: false }) : edgeMat.clone();
   const glowT = canvasTex(paint(96, 128, (g, w, h) => { g.filter = "blur(7px)"; g.fillStyle = "#fff"; g.beginPath(); g.roundRect(16, 16, w - 32, h - 32, 8); g.fill(); }), renderer), glowMat = new THREE.MeshBasicMaterial({ color: 0xffc23d, transparent: true, opacity: .95, depthWrite: false, toneMapped: false, map: glowT });
   // Eine Karte: Vorderseite +z, Rückseite −z; darunter goldener Schein für die Gewinnkarten
   const mkCard = () => { const g = new THREE.Group(), front = matOf(backT), m = new THREE.Mesh(card2Geo, [front, edgeM, backMat]); m.scale.x = KX; g.add(m);
-    const gl = new THREE.Mesh(new THREE.PlaneGeometry(.98, 1.26), glowMat); gl.position.z = -.012; gl.renderOrder = 1; gl.visible = false; g.add(gl); g.visible = false; scene.add(g); front.color.setScalar(LIT); return { g, front, glow: gl, card: null, pose: null, tok: 0 }; };
+    const gl = new THREE.Mesh(new THREE.PlaneGeometry(.98, 1.26), glowMat); gl.position.z = -.012; gl.renderOrder = 1; gl.visible = false; g.add(gl); g.visible = false; scene.add(g); lit(front, LIT); return { g, front, glow: gl, card: null, pose: null, tok: 0 }; };
   const holes = [0, 1, 2, 3, 4].map(() => [0, 1, 2, 3, 4].map(mkCard)), board = [0, 1, 2, 3, 4].map(mkCard), allCards = [...holes.flat(), ...board];
   const setFace = async (c, id) => { const key = isFour() ? id + 52 : id; c.id = id; if (c.card === key) return; c.card = key; const t = await faceTex(id).catch(() => null); if (t && c.card === key) { c.front.map = t; wake(); } };
   const apply = (c, p) => { c.g.position.copy(p.p); c.g.quaternion.copy(p.q); c.g.scale.setScalar(p.s); c.pose = p; wake(); };
   // Flug/Drehung von der jetzigen Lage zur neuen; lift: Bogenhöhe, spin: zusätzliche Drehungen um die Hochachse der Karte
   const qs = Q(), es = new THREE.Euler(), moveTo = (c, to, ms, { delay = 0, lift = .6, spin = 0, from = null, e = ease } = {}) => { const a = from || c.pose || to, tok = ++c.tok; c.g.visible = !(delay && from); if (from) apply(c, from); c.pose = to;
     return tween(ms, k => { if (tok !== c.tok) return; c.g.visible = true; const x = e(k); c.g.position.lerpVectors(a.p, to.p, x); c.g.position.y += Math.sin(Math.PI * x) * lift; c.g.quaternion.slerpQuaternions(a.q, to.q, x); if (spin) c.g.quaternion.multiply(qs.setFromEuler(es.set(0, 0, (1 - x) * spin))); c.g.scale.setScalar(a.s + (to.s - a.s) * x); }, delay); };
-  const mark = (c, hot) => { c.glow.visible = hot === true; c.front.color.setScalar(hot === false ? DIM : LIT); wake(); };
+  const mark = (c, hot) => { c.glow.visible = hot === true; c.dim = hot === false; lit(c.front, c.dim ? DIM : LIT); wake(); };
 
   // ---------- Chips: je Sorte eine vervielfältigte Form, Wert und Streifen im Bild ----------
   const CS = { ...(CHIPS[place] || CHIPS.keller), ...(Z.col ? { cap: false, plates: false, rough: .5, mess: .012, ...Z } : {}) }, chipG = chipGeo(CHIP_R, CHIP_R, CHIP_H, 28), MAXC = 110, isPlate = i => !!CS.plates && VALUES[i] >= 1000;
@@ -177,10 +183,12 @@ async function make(host, { place = "keller", look = "foto", onSlow = null, onRe
 
   // ---------- Plätze ----------
   const el = (p, r, d = 0) => seatAt(lay, p, r, d), far = p => side(lay, p);
-  // gehalten: Rücken zu uns, leicht gefächert vor dem Spieler; offen: groß und lesbar zur Kamera gedreht
-  const held = (p, i, n) => { const [x, z] = el(p, .83), a = -lay.ang[p] * Math.PI / 180, k = i - (n - 1) / 2, yaw = a * (far(p) ? .62 : 1), st = n > 2 ? .24 : .34, s = lay === LAY.quer ? 1.12 : 1; return { p: V(x + Math.cos(yaw) * k * st + Math.sin(yaw) * k * .03, .5 * s + .02 - Math.abs(k) * .02, z - Math.sin(yaw) * k * st + Math.cos(yaw) * k * .03), q: Q(-.22, yaw + Math.PI, 0).multiply(Q(0, 0, k * (n > 2 ? .11 : .14))), s }; };
-  const open = (p, i, n) => { const [x, z] = el(p, far(p) ? .8 : .67), k = i - (n - 1) / 2, s = lay === LAY.quer ? 1.42 : 1.2, st = (n > 2 ? .4 : .7) * s, sx = n > 2 && far(p) ? -Math.sign(lay.ang[p]) * (lay === LAY.quer ? .35 : .75) : 0; return { p: V(x + sx + k * st, .5 * s + .02, z + k * .03), q: Q(-.5, 0, 0), s }; };
-  const slot = i => { const [z, s, st] = lay.board; return { p: V((i - 2) * st, .03 + Math.sin(TILT) * .45 * s, z), q: Q(-Math.PI / 2 + TILT, 0, 0), s }; };
+  // Alles liegt flach auf der Platte wie an einem echten Tisch: verdeckt leicht gefächert vor dem Spieler, offen zur Kamera ausgerichtet
+  // Karten vom Chipstapel weggerückt: hinten zur Mitte hin, an der Seite nach hinten – der Stapel steht davor und verdeckte sie sonst
+  const sg = p => lay.ang[p] < 0 ? -1 : 1;
+  const held = (p, i, n) => { const [x, z] = el(p, .76, -sg(p) * (far(p) ? 12 : 16)), yaw = -lay.ang[p] * Math.PI / 180, k = i - (n - 1) / 2, st = n > 2 ? .2 : .3, s = lay === LAY.quer ? 1 : .92; return { p: V(x + Math.cos(yaw) * k * st, .022 + i * .006, z - Math.sin(yaw) * k * st), q: Q(Math.PI / 2, yaw, -k * (n > 2 ? .1 : .16)), s }; };
+  const open = (p, i, n) => { const [x, z] = el(p, .74, -sg(p) * (far(p) ? 16 : lay === LAY.quer ? 8 : 14)), k = i - (n - 1) / 2, s = lay === LAY.quer ? 1.3 : 1.15, st = (n > 2 ? .4 : .7) * s, sx = n > 2 && far(p) ? -Math.sign(lay.ang[p]) * (lay === LAY.quer ? .35 : .75) : 0; return { p: V(x + sx + k * st, .03 + i * .006, z), q: Q(-Math.PI / 2, 0, 0), s }; };
+  const slot = i => { const [z, s, st] = lay.board; return { p: V((i - 2) * st, .03, z), q: Q(-Math.PI / 2, 0, 0), s }; };
   // Kartenstapel (52) und Ablage: je eine vervielfältigte Karte. Wie viele liegen, gibt der Tisch vor (stock); Karten, die gerade
   // fliegen, zählen bis zum Abheben noch zum Stapel (wait) und erst ab der Landung zur Ablage (air)
   const TH = .0052, SQ = .42, pileM = () => { const m = new THREE.InstancedMesh(card2Geo, [backMat, edgeM, backMat], 52); m.frustumCulled = false; m.count = 0; scene.add(m); return m; };
@@ -205,12 +213,14 @@ async function make(host, { place = "keller", look = "foto", onSlow = null, onRe
       const w = Math.hypot(rt.x, rt.z) * .64 * s, d = Math.hypot(up.x, up.z) * .9 * s, h = Math.max(0, y - Math.abs(up.y) * .45 * s), soft = .16 + h * .35; blob(x, z, (w + soft) * 1.16, (Math.max(d, .2) + soft) * 1.16, .62 / (1 + h * 1.5), Math.atan2(-rt.z, rt.x)); }
     for (const [key, p] of piles) { const seen = new Set(); for (let i = 0; i < VALUES.length; i++) { const n = shown(p, i), H = colH(i); for (let a = 0; a < n; a += H) { const q = chipPos(key, p, i, a); if (seen.has(q[4])) continue; seen.add(q[4]); const h = Math.min(H, n - a), w = isPlate(i) ? .78 : .56 + h * .016; blob(q[0], q[2] + .03, w, w, .5 + h * .03, 0, .003); } } }
     for (const f of flying) if (f.on) blob(f.x, f.z, .5 + f.y * .4, .5 + f.y * .4, .5 / (1 + f.y * 2), 0, .003);
+    if (props.group.visible) for (const s of props.spots) blob(s.p.position.x, s.p.position.z + .03, s.rad * 2.5, s.rad * 2.5, .6, 0, .003);
     if (dealer.visible) blob(dealer.position.x, dealer.position.z + .02, .74, .74, .6, 0, .003);
     const [dx, dz, ds] = lay.deck; if (deckM.count) blob(dx, dz + .02, .64 * ds * 1.55, .9 * ds * 1.42, .5 + deckM.count * .006, -.1); if (muckM.count) blob(lay.muck[0], lay.muck[1], 1.5 * ds, 1.5 * ds, .45);
     shade.count = shN; shade.instanceMatrix.needsUpdate = true; shade.instanceColor.needsUpdate = true; }
 
   const api = {
     renderer, info: () => ({ piles: [...piles].map(([k, p]) => [k, p.amount, worth(p.c), p.c.reduce((a, b) => a + b, 0), p.hide.reduce((a, b) => a + (b || 0), 0)]), tweens: tweens.size, running: !!raf, flying: flying.size }),
+    tone(t) { if (!t || look === "strich") return; const w = toon ? .45 : 1; tint = t.map(x => 1 + (x - 1) * w); lit(backMat, 1); if (!toon) lit(edgeM, 1); for (const c of allCards) lit(c.front, c.dim ? DIM : LIT); wake(); },
     setUp(v, sb) { variant = v; unit = sb < 5 ? 1 : 5; slotsM.visible = v === "holdem"; piles.clear(); relayout(); },
     // Stand setzen (ohne Bewegung): Stapel, Einsätze, Topf
     piles(stacks, bets, pot) { let ch = false; for (let p = 0; p < 5; p++) { ch = setPile("s" + p, stacks[p]) || ch; ch = setPile("b" + p, bets[p]) || ch; } ch = setPile("pot", pot) || ch; if (ch) chipsChanged(); },
@@ -239,7 +249,7 @@ async function make(host, { place = "keller", look = "foto", onSlow = null, onRe
     // sie kommt nach einer kleinen Pause, höher, mit Lichtblitz und Ring.
     async showMine(cards, { ace = null, hot = null } = {}) { const k = cards.length, [X0, Z, s] = lay.show, X = X0 - (k > 2 ? .4 : 0), ord = ace == null ? cards : [...cards.filter(c => c !== ace), ace]; state[0].out = false;
       const from = { p: V(...lay.hand), q: Q(-1, .3, 0), s: s * .9 }, st = (k > 2 ? .46 : .72) * s; await Promise.all(ord.map(faceTex)).catch(() => { });
-      await Promise.all(ord.map(async (id, n) => { const c = holes[0][n], i = cards.indexOf(id), to = { p: V(X + (i - (k - 1) / 2) * st, .04 + Math.sin(.42) * .45 * s + i * .012, Z), q: Q(-Math.PI / 2 + .42, 0, 0), s }, A = id === ace; setFace(c, id); mark(c, hot ? hot.includes(id) : null); if (A) mark(c, null);
+      await Promise.all(ord.map(async (id, n) => { const c = holes[0][n], i = cards.indexOf(id), to = { p: V(X + (i - (k - 1) / 2) * st, .04 + i * .006, Z), q: Q(-Math.PI / 2, 0, 0), s }, A = id === ace; setFace(c, id); mark(c, hot ? hot.includes(id) : null); if (A) mark(c, null);
         await moveTo(c, to, A ? 620 : 420, { delay: A ? k * 110 + 420 : n * 110, from, lift: A ? 2.4 : 1, spin: A ? 12 : 5 }); if (A) { mark(c, true); api.flare(to.p.x, to.p.z); } })); },
     // Stand von Stapel und Ablage (was fliegt, rechnet die Szene selbst dazu)
     stock(deck, muck) { if (deck === deckN && muck === muckN) return; deckN = deck; muckN = muck; drawDeck(); drawMuck(); wake(); },
@@ -266,7 +276,7 @@ async function make(host, { place = "keller", look = "foto", onSlow = null, onRe
   // ---------- Format: Ausschnitt der festen Kamera ----------
   let layKey = "", ro = null;
   function relayout() {
-    const [z, s, st] = lay.board; slotsM.scale.set(5 * st, 1.02 * s, 1); slotsM.position.z = z; chipsChanged(); const d = dealerAt; dealerAt = -1; if (d >= 0) api.dealer(d); drawDeck(); drawMuck();
+    const [z, s, st] = lay.board; props.place(lay); slotsM.scale.set(5 * st, 1.02 * s, 1); slotsM.position.z = z; chipsChanged(); const d = dealerAt; dealerAt = -1; if (d >= 0) api.dealer(d); drawDeck(); drawMuck();
     for (let p = 1; p < 5; p++) if (!state[p].out) holes[p].forEach((c, i) => { if (i < state[p].n) { c.tok++; c.g.visible = true; apply(c, (state[p].open ? open : held)(p, i, state[p].n)); } }); board.forEach((c, i) => { if (c.g.visible) { c.tok++; apply(c, slot(i)); } });
   }
   function resize() {

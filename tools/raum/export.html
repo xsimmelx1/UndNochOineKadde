@@ -18,7 +18,7 @@ window.go = async (place, fmt) => {
   const n = 132, sg = new THREE.SphereGeometry(.045, 14, 8), sm = new THREE.MeshStandardMaterial({ color: room.stud, metalness: .9, roughness: .22 });
   for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2, s = new THREE.Mesh(sg, sm); s.position.set(Math.sin(a) * (R + .16), .21, Math.cos(a) * (R + .16)); s.scale.set(1 / lay.sx, 1, 1 / lay.sz); table.add(s); }
   for (let p = 1; p < 5; p++) { const c = await room.stuhl(); const [x, z] = seatAt(lay, p, side(lay, p) ? 1.42 : 1.5), g = new THREE.Group(); g.add(c); g.position.set(x, FLOOR, z); g.rotation.y = -lay.ang[p] * Math.PI / 180 * .86; root.add(g); }
-  const props = new THREE.Group(); root.add(props); await room.top(props, (a, r) => { const b = a * Math.PI / 180; return [Math.sin(b) * R * lay.sx * r, -Math.cos(b) * R * lay.sz * r]; });
+  // Die Platte bleibt leer: Gläser, Geld und Aschenbecher wären im Bild festgemalt, Karten und Chips lägen darauf.
   root.updateMatrixWorld(true);
   // ---- einsammeln ----
   const pos = [], nor = [], uv = [], mid = [], mats = [], texs = [], mi = new Map(), ti = new Map();

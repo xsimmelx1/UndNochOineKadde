@@ -143,7 +143,7 @@ export function pokerTablePage() {
 async function enter(g) {
   const s = P.poker.seat; let p = null;
   g.root.insertAdjacentHTML("beforeend", `<div class="pk-veil"><span class="avatar">${gaunerSvg(s.names[2])}</span><b>Tisch wird gedeckt …</b></div>`);
-  g.room = createRoom(g.root, s.place, { look: lookNow(s), moving: P.settings.ambient, onResize: () => place3(g) });
+  g.room = createRoom(g.root, s.place, { look: lookNow(s), moving: P.settings.ambient, onResize: () => place3(g), onTone: t => { g.tone = t; g.S?.tone(t); if (t && lookNow(s) === "foto") g.root.style.setProperty("--tone", `rgb(${t.map(x => Math.round(255 * Math.min(1, (1 + (x - 1) * .95) * .94) ** (1 / 2.2))).join(",")})`); } });
   const room = await Promise.race([g.room.ready.then(() => true, e => { console.error("Poker", e); return false; }), new Promise(r => setTimeout(r, 6000))]); if (!live(g)) return;
   if (room) { g.root.classList.add("room"); place3(g); }               // ohne Bild (offline, nie geladen): gezeichneter Filztisch
   if (room && glWanted()) {
@@ -154,7 +154,7 @@ async function enter(g) {
   const v = g.root.querySelector(".pk-veil"); if (v) { v.classList.add("off"); setTimeout(() => v.remove(), 350); }
   if (live(g)) await loop(g);
 }
-function use(g, S) { g.S = S; g.late = null; const s = P.poker.seat; S.setUp(s.variant, pokerTable(s.m).sb); g.root.classList.add("gl3"); if (lsGet("fk:test") === "1") window.__pk3 = S; }
+function use(g, S) { g.S = S; g.late = null; const s = P.poker.seat; S.setUp(s.variant, pokerTable(s.m).sb); S.tone(g.tone); g.root.classList.add("gl3"); if (lsGet("fk:test") === "1") window.__pk3 = S; }
 // zu langsam oder Grafikspeicher weg: Karten als HTML auf demselben Bild, mitten in der Hand ohne Verlust
 function flat(g) { if (!live(g) || !g.S) return; const S = g.S; g.S = null; S.dispose(true); g.root.classList.remove("gl3"); g.root.querySelector(".pk-hand.gone")?.classList.replace("gone", "shown"); repaint(g); }
 // HTML-Teile auf die Punkte des Tischs legen (nur beim Aufbau und wenn sich die Fläche ändert)
